@@ -51,8 +51,8 @@ def test_errors_are_printed_without_a_traceback(app, run, capsys):
     assert capsys.readouterr().err == "vuln-agent: Could not check web1: connection failed\n"
 
 
-@pytest.mark.parametrize("value", ["", "data", "/nonexistent"])
-def test_data_directory_must_exist_and_be_absolute(run, monkeypatch, capsys, value):
+@pytest.mark.parametrize("value", ["", "data"])
+def test_data_directory_must_be_absolute(run, monkeypatch, capsys, value):
     monkeypatch.setattr(cli, "load_dotenv", lambda path: None)
     monkeypatch.setenv("VULN_AGENT_DATA_DIR", value)
     assert run("server", "list") == 1

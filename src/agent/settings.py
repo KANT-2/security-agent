@@ -10,9 +10,14 @@ def first_missing(*names: str) -> str | None:
 
 
 def data_dir() -> Path:
-    """The directory for everything the agent stores. Must already exist."""
+    """The directory for everything the agent stores. Created if it does not exist."""
     path = Path(os.getenv("VULN_AGENT_DATA_DIR", ""))
     # Timers start commands elsewhere, where a relative path would point to different data.
-    if not path.is_absolute() or not path.is_dir():
-        raise ValueError("Set VULN_AGENT_DATA_DIR to the absolute path of an existing directory")
+    if not path.is_absolute():
+        raise ValueError("Set VULN_AGENT_DATA_DIR to the absolute path of a directory")
+    try:
+        # It holds vulnerability data, so other accounts must not be able to read it.
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError as error:
+        raise ValueError(f"Could not create VULN_AGENT_DATA_DIR: {error.strerror}") from error
     return path
