@@ -1,0 +1,12 @@
+"""Installed packages of a server.
+
+Other code depends only on PackageCollector. Each *_collector.py file handles one package manager.
+To add one, implement PackageCollector in a new file and add it to COLLECTORS in registry.py.
+"""
+
+from agent.packages.inventory import Inventory
+from agent.packages.package import Package
+from agent.packages.package_collector import PackageCollector
+from agent.packages.registry import COLLECTORS, collectors_for
+
+__all__ = ["COLLECTORS", "Inventory", "Package", "PackageCollector", "collectors_for"]

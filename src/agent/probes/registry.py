@@ -1,0 +1,18 @@
+"""The available probes and how to select one."""
+
+from agent.probes.file_probe import FileProbe
+from agent.probes.http_probe import HttpProbe
+from agent.probes.probe import Probe
+from agent.probes.service_probe import ServiceProbe
+from agent.probes.tcp_probe import TcpProbe
+
+PROBES: dict[str, Probe] = {
+    probe.name: probe for probe in (FileProbe(), ServiceProbe(), TcpProbe(), HttpProbe())
+}
+
+
+def get_probe(name: str) -> Probe:
+    probe = PROBES.get(name)
+    if probe is None:
+        raise ValueError(f"Unknown probe {name!r}. Available: {', '.join(PROBES)}")
+    return probe

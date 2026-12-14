@@ -21,6 +21,9 @@ dev = [
     "ruff>=0.14",
 ]
 
+[project.scripts]
+vuln-agent = "agent.cli:main"
+
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"

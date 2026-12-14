@@ -1,0 +1,24 @@
+"""The available collectors and how to select them."""
+
+from agent.access import OperatingSystem
+from agent.packages.apk_collector import ApkCollector
+from agent.packages.dpkg_collector import DpkgCollector
+from agent.packages.npm_collector import NpmCollector
+from agent.packages.package_collector import PackageCollector
+from agent.packages.python_collector import PythonCollector
+from agent.packages.rpm_collector import RpmCollector
+
+COLLECTORS: dict[str, PackageCollector] = {
+    collector.name: collector
+    for collector in (
+        DpkgCollector(),
+        RpmCollector(),
+        ApkCollector(),
+        PythonCollector(),
+        NpmCollector(),
+    )
+}
+
+
+def collectors_for(system: OperatingSystem) -> list[PackageCollector]:
+    return [collector for collector in COLLECTORS.values() if collector.supports(system)]
