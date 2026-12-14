@@ -1,0 +1,96 @@
+# 요구사항 목록
+
+요구사항 하나에 문서 하나이며, 형식은 [TEMPLATE.md](TEMPLATE.md)를 따른다.
+
+| 상태 | 뜻 | 개수 |
+|---|---|---|
+| 확정 | 사용자가 직접 정했다 | 14 |
+| 초안 | 작성자가 넣었고 사용자가 따로 확인하지 않았다 | 13 |
+| 제안 | 사용자의 결정을 기다린다 | 3 |
+| 설계 필요 | 내용을 아직 정하지 않았다 | 1 |
+
+## 구현 단계
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 0 | 개발환경, 모델 계층 | 완료. 실제 모델 호출은 키가 없어 미확인 |
+| 1 | 점검 언어 | 설계 필요 |
+| 2a | 서버 등록과 승인, SSH·외부 조회 | 시작 전 |
+| 2b | root 권한 요청 | 방식 확인 대기 |
+| 3a | 배포판 취약점 대조 (deb, rpm, apk) | 자료 조사 완료 |
+| 3b | 언어별 패키지 대조 (Python, npm) | 자료 조사 완료 |
+| 4 | 에이전트 | 시작 전 |
+| 5 | 웹 화면, 모델 선택 | 시작 전 |
+| 6 | 정기 실행과 알림 | 알림 채널 완료, 정기 실행은 시작 전 |
+| 7 | Ruby, PHP, Java, Go 등 | 시작 전 |
+
+## 서버 등록과 접속 (SRV)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [SRV-01](SRV-01-server-registration.md) | 서버 등록 | 확정 | 2a |
+| [SRV-02](SRV-02-ssh-host-verification.md) | SSH 접속과 호스트 키 확인 | 초안 | 2a |
+| [SRV-03](SRV-03-ssh-key-restriction.md) | SSH 키 용도 제한 | 제안 | 2a |
+| [SRV-04](SRV-04-server-approval.md) | LLM이 작성한 점검의 서버 승인 | 확정 | 2a |
+| [SRV-05](SRV-05-root-access-request.md) | root 권한 요청 | 제안 | 2b |
+
+## 점검 (CHK)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [CHK-01](CHK-01-internal-checks.md) | 서버 내부 상태 점검 | 확정 | 2a |
+| [CHK-02](CHK-02-external-checks.md) | 외부 점검 | 확정 | 2a |
+| [CHK-03](CHK-03-check-language.md) | 점검 언어 | 설계 필요 | 1 |
+| [CHK-04](CHK-04-unknown-results.md) | 확인 불가 보고 | 초안 | 2a |
+| [CHK-05](CHK-05-command-line.md) | 명령줄 실행 | 초안 | 2a, 3a, 3b |
+
+## 취약점 대조 (VUL)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [VUL-01](VUL-01-vulnerability-data.md) | 취약점 자료 수집 | 초안 | 3a |
+| [VUL-02](VUL-02-distro-package-matching.md) | 배포판 패키지 대조 | 확정 | 3a |
+| [VUL-03](VUL-03-library-discovery.md) | 언어별 패키지 수집 | 확정 | 3b, 7 |
+| [VUL-04](VUL-04-library-matching.md) | 언어별 패키지 대조 | 확정 | 3b, 7 |
+| [VUL-05](VUL-05-malicious-packages.md) | 악성 패키지 탐지 | 초안 | 3b |
+| [VUL-06](VUL-06-new-vulnerability-alerts.md) | 새 취약점 알림 | 확정 | 3a, 3b |
+
+## 에이전트 (AGT)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [AGT-01](AGT-01-write-checks.md) | 자연어로 점검 작성 | 확정 | 4 |
+| [AGT-02](AGT-02-explain-results.md) | 결과 설명과 조치 안내 | 초안 | 4 |
+| [AGT-03](AGT-03-deterministic-verdicts.md) | 판정에 LLM을 쓰지 않음 | 초안 | 2a, 3a, 3b |
+
+## 모델 (MDL)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [MDL-01](MDL-01-model-selection.md) | 모델 선택 | 확정 | 5 |
+| [MDL-02](MDL-02-openai-compatible.md) | OpenAI API 호환 서버 지원 | 확정 | 0 |
+| [MDL-04](MDL-04-no-automatic-fallback.md) | 모델 자동 전환 금지 | 초안 | 4, 5 |
+
+## 보안과 제약 (SEC)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [SEC-01](SEC-01-read-only.md) | 대상 서버 읽기 전용 | 확정 | 모든 단계 |
+| [SEC-02](SEC-02-registered-servers-only.md) | 등록된 서버만 점검 | 초안 | 2a |
+| [SEC-03](SEC-03-no-attacks-or-load.md) | 공격과 부하 금지 | 초안 | 2a, 3b |
+| [SEC-04](SEC-04-model-data-minimization.md) | 모델로 보내는 정보 제한 | 초안 | 4 |
+| [SEC-05](SEC-05-langsmith-redaction.md) | LangSmith 기록 가리기 | 초안 | 0 |
+| [SEC-06](SEC-06-untrusted-input.md) | 외부 입력을 믿지 않음 | 초안 | 2a, 4 |
+
+## 웹 (WEB)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [WEB-01](WEB-01-web-interface.md) | 웹 화면 | 확정 | 5 |
+
+## 운영 (OPS)
+
+| 번호 | 요구사항 | 상태 | 구현 단계 |
+|---|---|---|---|
+| [OPS-01](OPS-01-scheduled-scans.md) | 정기 점검 | 제안 | 6 |
+| [OPS-02](OPS-02-notification-channels.md) | 알림 채널 | 확정 | 6 |

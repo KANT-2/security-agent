@@ -1,0 +1,36 @@
+import os
+from typing import Any
+from urllib.parse import urlsplit
+
+from langchain_core.language_models import BaseChatModel
+from langchain_openai import ChatOpenAI
+
+from agent.models.model_provider import ModelProvider
+from agent.settings import first_missing
+
+
+class OpenAICompatibleProvider(ModelProvider):
+    """An OpenAI-compatible server (vLLM, Ollama, OpenRouter, etc.)."""
+
+    name = "openai_compatible"
+    label = "OpenAI-compatible server"
+
+    @property
+    def destination(self) -> str:
+        # Leave out any credentials embedded in the URL.
+        return urlsplit(os.getenv("OPENAI_COMPATIBLE_BASE_URL", "")).netloc.rpartition("@")[2]
+
+    def missing_setting(self) -> str | None:
+        return first_missing("OPENAI_COMPATIBLE_BASE_URL")
+
+    def create(self, model: str, **kwargs: Any) -> BaseChatModel:
+        return ChatOpenAI(
+            model=model,
+            base_url=os.environ["OPENAI_COMPATIBLE_BASE_URL"],
+            # If this is empty, ChatOpenAI falls back to OPENAI_API_KEY and would leak the real key
+            # to another server, so always set it.
+            api_key=os.getenv("OPENAI_COMPATIBLE_API_KEY") or "not-needed",
+            # Most compatible servers only support Chat Completions.
+            use_responses_api=False,
+            **kwargs,
+        )
