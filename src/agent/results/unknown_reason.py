@@ -10,4 +10,6 @@ class UnknownReason(StrEnum):
     NO_ADVISORY_DATA = "no advisory data"
     ADVISORIES_OUTDATED = "advisories outdated"
     INCOMPLETE = "incomplete"
-    NOT_APPROVED = "not approved"
+    NOT_COLLECTED = "not collected"
+    COLLECTION_FAILED = "collection failed"
+    CHECK_FAILED = "check failed"

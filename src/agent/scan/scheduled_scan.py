@@ -1,12 +1,8 @@
-from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import replace
 
-from agent.checks import Check, CheckStore
 from agent.notify import Notification, send_all
-from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
+from agent.results import ServerReport
 from agent.scan.alert import build_alert
-from agent.scan.approval_required_error import ApprovalRequiredError
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.servers import ServerStore
@@ -15,18 +11,24 @@ from agent.servers import ServerStore
 class ScheduledScan:
     """One unattended scan of all servers. A timer outside the agent starts it (OPS-01)."""
 
-    def __init__(
-        self, servers: ServerStore, checks: CheckStore, scanner: Scanner, reports: ReportStore
-    ) -> None:
+    def __init__(self, servers: ServerStore, scanner: Scanner, reports: ReportStore) -> None:
         self.servers = servers
-        self.checks = checks
         self.scanner = scanner
         self.reports = reports
 
-    async def run(self, channels: Iterable[str]) -> list[ServerReport]:
+    async def run(self, channels: Iterable[str], *, collect: bool = True) -> list[ServerReport]:
+        """Report what is new on every server.
+
+        With `collect` off, only the vulnerability data is updated and the latest snapshots are
+        evaluated again, without connecting to any server (OPS-01, CHK-06).
+        """
         channels = list(channels)
         try:
-            reports = await self._scan()
+            names = [server.name for server in self.servers.all()]
+            if collect:
+                reports = await self.scanner.scan(names, scheduled=True)
+            else:
+                reports = await self.scanner.reevaluate(names)
             alert = build_alert([self.reports.only_new(report) for report in reports])
         except Exception as error:
             # Only the type: the message may contain addresses or secrets.
@@ -38,19 +40,3 @@ class ScheduledScan:
         for report in reports:
             self.reports.save(report)
         return reports
-
-    async def _scan(self) -> list[ServerReport]:
-        names = [server.name for server in self.servers.all()]
-        reports = await self.scanner.scan(names, scheduled=True)
-        results: defaultdict[str, list[CheckResult]] = defaultdict(list)
-        for check, server in self.checks.scheduled():
-            if server in names:
-                results[server].append(await self._run_check(check, server))
-        return [replace(r, check_results=tuple(results[r.server])) for r in reports]
-
-    async def _run_check(self, check: Check, server: str) -> CheckResult:
-        try:
-            return await self.scanner.run_check(check, server, scheduled=True)
-        except ApprovalRequiredError:
-            unknown = Unknown(check.name, UnknownReason.NOT_APPROVED)
-            return CheckResult(server, check.name, Status.UNKNOWN, unknown=unknown)

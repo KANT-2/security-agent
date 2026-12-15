@@ -1,12 +1,6 @@
 import pytest
 
 
-@pytest.mark.skip(reason="SRV-03: to do")
-def test_key_runs_nothing_but_the_helper():
-    """Shells, other commands, file transfer and port forwarding are refused; allowed reads work."""
-    raise NotImplementedError
-
-
 @pytest.mark.parametrize("path", ["/etc/../root/.bashrc", "/allowed/link-to-outside"])
 @pytest.mark.skip(reason="SRV-05: to do")
 def test_paths_outside_the_allow_list_are_refused(path):

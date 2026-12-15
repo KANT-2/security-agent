@@ -36,3 +36,15 @@ def test_unresponsive_server_ends_within_the_time_limit():
 def test_scan_leaves_the_server_unchanged():
     """File contents and modes on the test server are the same before and after."""
     raise NotImplementedError
+
+
+@pytest.mark.skip(reason="SRV-03: to do")
+def test_restricted_key_still_collects():
+    """With only the documented account and `restrict` key on the test server, collection works."""
+    raise NotImplementedError
+
+
+@pytest.mark.skip(reason="SRV-03: to do")
+def test_restricted_key_cannot_forward_or_get_a_terminal():
+    """Port forwarding and pty allocation are refused by the test server."""
+    raise NotImplementedError

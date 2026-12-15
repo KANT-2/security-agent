@@ -1,104 +1,98 @@
 import asyncio
-from unittest.mock import create_autospec
+from datetime import UTC, datetime
 
 import pytest
 
-from agent.access import OperatingSystem
 from agent.advisories import AdvisoryError
-from agent.checks import Author, Check, CheckError
-from agent.packages import COLLECTORS, Inventory, Package, PackageCollector
-from agent.results import CheckResult, Status, Unknown, UnknownError, UnknownReason
-from agent.scan import ApprovalRequiredError, Scanner
+from agent.checks import Author, Check
+from agent.packages import Inventory, Package
+from agent.results import CheckResult, Status, UnknownReason
 from agent.servers import ServerError
+from agent.snapshots import Snapshot
 
-MODEL_CHECK = Check("ports", "source", Author.MODEL)
-ADMIN_CHECK = Check("ports", "source", Author.ADMIN)
+COLLECTED_AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 
-
-@pytest.fixture
-def collect(monkeypatch):
-    """The only package collector. Set `return_value` or `side_effect`."""
-    collector = create_autospec(PackageCollector, instance=True)
-    collector.supports.return_value = True
-    collector.collect.return_value = Inventory()
-    monkeypatch.setattr("agent.packages.registry.COLLECTORS", {"fake": collector})
-    return collector.collect
+DRAFT = Check("ports", "source", Author.MODEL, version=2)
+OPENSSH = Package("Debian:12", "openssh", "1:9.2p1-2+deb12u2")
+REQUESTS = Package("PyPI", "requests", "2.19.0", "/srv/app")
 
 
 def reasons(report):
     return [unknown.reason for unknown in report.unknowns]
 
 
-def test_unknown_server_is_rejected_before_any_connection(scanner, open_session):
-    with pytest.raises(ServerError, match="10.0.0.1"):
-        asyncio.run(scanner.scan(["web1", "10.0.0.1"]))
-    with pytest.raises(ServerError, match="10.0.0.1"):
-        asyncio.run(scanner.run_check(ADMIN_CHECK, "10.0.0.1"))
-    open_session.assert_not_called()
+def test_unknown_server_is_rejected_before_any_connection(scanner):
+    for work in (
+        lambda: asyncio.run(scanner.scan(["web1", "10.0.0.1"])),
+        lambda: asyncio.run(scanner.reevaluate(["web1", "10.0.0.1"])),
+        lambda: scanner.run_check(DRAFT, "10.0.0.1"),
+    ):
+        with pytest.raises(ServerError, match="10.0.0.1"):
+            work()
+    scanner.collector.collect.assert_not_called()
 
 
-def test_packages_are_matched_after_updating_their_ecosystems(scanner, system, collect):
-    openssh = Package("Debian:12", "openssh", "1:9.2p1-2+deb12u2")
-    requests = Package("PyPI", "requests", "2.19.0", "/srv/app")
-    skipped = Unknown("/home", UnknownReason.INCOMPLETE)
-    collect.return_value = Inventory((openssh, requests), (skipped,))
+def test_scan_keeps_the_snapshots_and_matches_their_ecosystems(scanner):
+    found = {"web1": Inventory((OPENSSH,)), "db1": Inventory((REQUESTS,))}
+    scanner.collector.collect.side_effect = lambda server, scheduled: Snapshot(
+        server.name, COLLECTED_AT, inventory=found[server.name]
+    )
 
-    reports = asyncio.run(scanner.scan(["web1", "db1"]))
+    reports = asyncio.run(scanner.scan(["web1", "db1"], scheduled=True))
 
+    assert [call.kwargs for call in scanner.collector.collect.call_args_list] == [
+        {"scheduled": True}
+    ] * 2
+    saved = [call.args[0].server for call in scanner.snapshots.save.call_args_list]
+    assert saved == ["web1", "db1"]
     scanner.updater.update.assert_awaited_once_with({"Debian:12", "PyPI"})
-    assert [report.server for report in reports] == ["web1", "db1"]
-    scanner.matcher.match.assert_called_with("db1", Inventory((openssh, requests), (skipped,)))
+    assert [(r.server, r.collected_at) for r in reports] == [
+        ("web1", COLLECTED_AT),
+        ("db1", COLLECTED_AT),
+    ]
+    scanner.evaluator.matcher.match.assert_called_with("db1", found["db1"])
 
 
-def test_failures_are_reported_as_unknown(scanner, system, collect):
-    collect.side_effect = UnknownError("packages", UnknownReason.PERMISSION_DENIED)
+def test_outdated_advisories_make_every_report_unknown(scanner):
     scanner.updater.update.side_effect = AdvisoryError("download failed")
-    [report] = asyncio.run(scanner.scan(["web1"]))
-    assert reasons(report) == [UnknownReason.PERMISSION_DENIED, UnknownReason.ADVISORIES_OUTDATED]
-
-    scanner.updater.update.side_effect = None
-    system.side_effect = UnknownError("web1", UnknownReason.HOST_KEY_MISMATCH)
-    [report] = asyncio.run(scanner.scan(["web1"]))
-    assert reasons(report) == [UnknownReason.HOST_KEY_MISMATCH]
+    reports = asyncio.run(scanner.scan(["web1", "db1"]))
+    assert [reasons(r) for r in reports] == [[UnknownReason.ADVISORIES_OUTDATED]] * 2
 
 
-def test_distribution_without_data_is_unknown_but_libraries_are_scanned(scanner, system, collect):
-    system.return_value = OperatingSystem("arch", "", "Arch Linux", "6.12.1")
-    [report] = asyncio.run(scanner.scan(["web1"]))
-    assert reasons(report) == [UnknownReason.NO_ADVISORY_DATA]
-    collect.assert_awaited_once()
+def test_reevaluating_never_connects(scanner):
+    """CHK-06: when only the vulnerability data changed, the stored snapshots are judged again."""
+    stored = Snapshot("web1", COLLECTED_AT, inventory=Inventory((OPENSSH,)))
+    scanner.snapshots.latest.side_effect = lambda name: stored if name == "web1" else None
+
+    web1, db1 = asyncio.run(scanner.reevaluate(["web1", "db1"]))
+
+    scanner.collector.collect.assert_not_called()
+    scanner.updater.update.assert_awaited_once_with({"Debian:12"})
+    assert (web1.server, web1.collected_at, reasons(web1)) == ("web1", COLLECTED_AT, [])
+    assert (db1.server, reasons(db1)) == ("db1", [UnknownReason.NOT_COLLECTED])
 
 
-def test_model_check_needs_approval_before_any_connection(scanner, open_session):
-    with pytest.raises(ApprovalRequiredError) as error:
-        asyncio.run(scanner.run_check(MODEL_CHECK, "web1"))
-    assert (error.value.check, error.value.server) == (MODEL_CHECK, "web1")
-    open_session.assert_not_called()
+def test_draft_runs_on_the_latest_snapshot_without_connecting(scanner):
+    """SRV-04: trying a draft needs no activation, because it never reaches the server."""
+    stored = Snapshot("web1", COLLECTED_AT)
+    scanner.snapshots.latest.return_value = stored
+    verdict = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    scanner.language.evaluate.return_value = verdict
 
-    result = CheckResult("web1", "ports", Status.OK)
-    scanner.language.evaluate.return_value = result
-    assert asyncio.run(scanner.run_check(ADMIN_CHECK, "web1")) == result
-    scanner.approvals.is_approved.side_effect = lambda server: server.name == "web1"
-    assert asyncio.run(scanner.run_check(MODEL_CHECK, "web1")) == result
-    with pytest.raises(ApprovalRequiredError):
-        asyncio.run(scanner.run_check(MODEL_CHECK, "db1"))
+    assert scanner.run_check(DRAFT, "web1") == verdict
+
+    scanner.language.evaluate.assert_called_once_with(DRAFT, stored)
+    scanner.collector.collect.assert_not_called()
 
 
-def test_check_that_cannot_read_is_unknown(scanner):
-    error = UnknownError("/etc/ssh/sshd_config", UnknownReason.ROOT_REQUIRED)
-    scanner.language.evaluate.side_effect = error
-    result = asyncio.run(scanner.run_check(ADMIN_CHECK, "web1"))
-    assert (result.status, result.unknown) == (Status.UNKNOWN, error.unknown)
+def test_check_on_a_server_never_collected_is_unknown(scanner):
+    result = scanner.run_check(DRAFT, "web1")
+    assert (result.status, result.unknown.reason) == (Status.UNKNOWN, UnknownReason.NOT_COLLECTED)
+    assert result.version == 2
+    scanner.collector.collect.assert_not_called()
 
 
-def test_checks_cannot_run_without_a_language(scanner):
-    parts = (scanner.servers, scanner.approvals, scanner.grants, scanner.updater, scanner.matcher)
-    with pytest.raises(CheckError, match="not designed"):
-        asyncio.run(Scanner(*parts).run_check(ADMIN_CHECK, "web1"))
-
-
-def test_every_distribution_collector_has_an_ecosystem():
-    from agent.ecosystems import distro_ecosystem
-
-    for distro_id in {i for collector in COLLECTORS.values() for i in collector.distro_ids}:
-        assert distro_ecosystem(OperatingSystem(distro_id, "1", distro_id, "6.1"))
+def test_server_named_twice_is_collected_once(scanner):
+    reports = asyncio.run(scanner.scan(["web1", "web1"]))
+    assert [report.server for report in reports] == ["web1"]
+    assert scanner.collector.collect.await_count == 1

@@ -1,20 +1,26 @@
 from collections.abc import Awaitable
+from typing import Any
 
 from langchain.tools import tool
 from langchain_core.tools import BaseTool
 from langgraph.types import interrupt
 
-from agent.checks import Author, Check, CheckError, CheckStore
-from agent.results import CheckResult, ServerReport, format_report
-from agent.scan import ApprovalRequiredError, Scanner
+from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
+from agent.probes import FactCatalog, FactError, FactSpec, FactType
+from agent.results import CheckResult, ServerReport, Status, format_report
+from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
 
 
-def build_tools(servers: ServerStore, checks: CheckStore, scanner: Scanner) -> list[BaseTool]:
+def build_tools(
+    servers: ServerStore, facts: FactCatalog, checks: CheckStore, scanner: Scanner
+) -> list[BaseTool]:
     """Build the tools of the assistant.
 
-    None of them registers servers, reads keys, approves, grants root access or changes a server
-    (SRV-01, SRV-04, SEC-01, SEC-06).
+    None of them registers servers, reads keys, activates or removes checks, changes the fact
+    catalog, grants root access or changes a server (SRV-01, SRV-04, AGT-04, CHK-06, SEC-01,
+    SEC-06). The model sees fact names, their shapes and verdicts, never file contents or
+    snapshot values (SEC-04). A verdict still says something about the values a check reads.
     """
 
     @tool
@@ -23,49 +29,137 @@ def build_tools(servers: ServerStore, checks: CheckStore, scanner: Scanner) -> l
         return [server.name for server in servers.all()]
 
     @tool
+    async def list_facts() -> list[dict[str, Any]]:
+        """List the facts that checks may use, with the shape of their values. No values."""
+        return [_describe(spec) for spec in facts.all()]
+
+    @tool
     async def scan_server(server: str) -> str:
-        """Match the installed packages of a registered server against known vulnerabilities."""
+        """Collect a registered server now, and report its vulnerabilities and active checks."""
         return await _answer(_scan(server))
 
     @tool
-    async def write_check(name: str, source: str) -> str:
-        """Save a check written in the check language. This does not run it."""
-        return await _answer(_write(name, source))
+    async def write_check(
+        name: str, source: str, vulnerable_example: dict[str, Any], safe_example: dict[str, Any]
+    ) -> str:
+        """Save a new version of a check, written in the check language, as a draft.
+
+        Each example is a made-up snapshot: {"facts": {name: value}, "packages": [{"ecosystem",
+        "name", "version"}]}. The check must find the vulnerable example and pass the safe one.
+        This runs nothing on any server.
+        """
+        return await _answer(_write(name, source, vulnerable_example, safe_example))
 
     @tool
     async def run_check(name: str, server: str) -> str:
-        """Run a saved check on a registered server."""
+        """Run the latest version of a saved check on the latest snapshot of a registered server.
+
+        This does not connect to the server.
+        """
         return await _answer(_run(name, server))
 
     @tool
-    async def schedule_check(name: str, server: str) -> str:
-        """Run a saved check on a registered server in every scheduled scan."""
-        return await _answer(_schedule(name, server))
+    async def request_activation(name: str, version: int, server: str) -> str:
+        """Ask the administrator to activate a version of a check you ran on a server.
+
+        The administrator decides; you cannot.
+        """
+        return await _answer(_request(name, version, server))
+
+    @tool
+    async def propose_fact(
+        name: str,
+        probe: str,
+        subject: str,
+        value_type: str,
+        key: str = "",
+        parser: str = "",
+        choices: list[str] | None = None,
+        reason: str = "",
+    ) -> str:
+        """Propose a fact to collect from every server, for an administrator to accept or reject.
+
+        It is not collected until accepted. Contents of files that may hold secrets cannot be
+        proposed.
+        """
+        return await _answer(
+            _propose(name, probe, subject, value_type, key, parser, choices, reason)
+        )
 
     async def _scan(server: str) -> str:
         [report] = await scanner.scan([server])
         return format_report(report)
 
-    async def _write(name: str, source: str) -> str:
-        scanner.language.validate(source)
-        checks.save(Check(name, source, Author.MODEL))
-        return f"Saved {name}"
+    async def _write(name: str, source: str, vulnerable: Any, safe: Any) -> str:
+        catalog = {spec.name: spec for spec in facts.all()}
+        scanner.language.validate(source, catalog)
+        check = Check(name, source, Author.MODEL)
+        examples = (
+            CheckExample.from_model(Status.VULNERABLE, vulnerable, catalog),
+            CheckExample.from_model(Status.OK, safe, catalog),
+        )
+        scanner.language.verify(check, examples)
+        saved = checks.save(check, examples)
+        return f"Saved {saved.name} version {saved.version} as a draft"
 
     async def _run(name: str, server: str) -> str:
-        check = checks.get(name)
+        return _format(scanner.run_check(checks.get(name), server))
+
+    async def _request(name: str, version: int, server: str) -> str:
+        # The version is fixed by the caller: on resume this runs again, and the latest version
+        # may then be another one than the administrator saw.
+        check = checks.get(name, version)
+        server = servers.get(server).name
+        if check.author is not Author.MODEL:
+            return f"{name} was written by an administrator and needs no activation"
+        interrupt(
+            {
+                "check": check.name,
+                "version": check.version,
+                "source": check.source,
+                "server": server,
+            }
+        )
+        # The answer is ignored: the decision is read from the store (SRV-04, SEC-06).
+        return f"{check.name} version {check.version}: {checks.activation(name, check.version)}"
+
+    async def _propose(
+        name: str,
+        probe: str,
+        subject: str,
+        value_type: str,
+        key: str,
+        parser: str,
+        choices: list[str] | None,
+        reason: str,
+    ) -> str:
         try:
-            result = await scanner.run_check(check, server)
-        except ApprovalRequiredError:
-            # Pause for the administrator. The answer is ignored: the scanner checks again (SEC-06).
-            interrupt({"check": check.name, "source": check.source, "server": server})
-            result = await scanner.run_check(check, server)
-        return _format(result)
+            fact_type = FactType(value_type)
+        except ValueError:
+            known = ", ".join(FactType)
+            raise FactError(f"Unknown value type {value_type!r}. Use one of: {known}") from None
+        spec = FactSpec(
+            name, probe, subject, fact_type, key, parser, tuple(choices or ()), reason=reason
+        )
+        facts.propose(spec)
+        return f"Proposed {name}. An administrator will decide on it."
 
-    async def _schedule(name: str, server: str) -> str:
-        checks.schedule(checks.get(name).name, servers.get(server).name)
-        return f"Scheduled {name} on {server}"
+    return [
+        list_servers,
+        list_facts,
+        scan_server,
+        write_check,
+        run_check,
+        request_activation,
+        propose_fact,
+    ]
 
-    return [list_servers, scan_server, write_check, run_check, schedule_check]
+
+def _describe(spec: FactSpec) -> dict[str, Any]:
+    described: dict[str, Any] = {"name": spec.name, "type": spec.type, "many": spec.many}
+    if spec.choices:
+        described["choices"] = list(spec.choices)
+    return described
 
 
 def _format(result: CheckResult) -> str:
@@ -76,5 +170,5 @@ async def _answer(work: Awaitable[str]) -> str:
     """Tell the model about rejected requests instead of ending the turn."""
     try:
         return await work
-    except (ServerError, CheckError, ApprovalRequiredError) as error:
+    except (ServerError, CheckError, FactError) as error:
         return f"Rejected: {error}"

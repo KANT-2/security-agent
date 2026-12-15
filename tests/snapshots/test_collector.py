@@ -1,0 +1,161 @@
+import asyncio
+from datetime import UTC
+from unittest.mock import create_autospec
+
+import pytest
+
+from agent.access import OperatingSystem, RootGrantStore
+from agent.packages import COLLECTORS, Inventory, Package, PackageCollector
+from agent.probes import FactCatalog, FactSpec, FactType, Probe
+from agent.probes import registry as probe_registry
+from agent.results import Unknown, UnknownError, UnknownReason
+from agent.snapshots import Collector
+
+PASSWORDS = FactSpec(
+    "sshd.password_authentication",
+    "file",
+    "/etc/ssh/sshd_config",
+    FactType.BOOLEAN,
+    key="PasswordAuthentication",
+    parser="sshd_config",
+)
+SHADOW_MODE = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
+
+
+@pytest.fixture
+def collect(monkeypatch):
+    """The only package collector. Set `return_value` or `side_effect`."""
+    collector = create_autospec(PackageCollector, instance=True)
+    collector.supports.return_value = True
+    collector.collect.return_value = Inventory()
+    monkeypatch.setattr("agent.packages.registry.COLLECTORS", {"fake": collector})
+    return collector.collect
+
+
+@pytest.fixture
+def probe(monkeypatch):
+    """The probe every catalog entry uses. Set `read.return_value` or `read.side_effect`."""
+    fake = create_autospec(Probe, instance=True)
+    monkeypatch.setitem(probe_registry.PROBES, "file", fake)
+    return fake
+
+
+@pytest.fixture
+def collector(open_session):
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = [PASSWORDS, SHADOW_MODE]
+    return Collector(catalog, create_autospec(RootGrantStore, instance=True), open_session)
+
+
+def test_packages_and_catalog_facts_are_collected(collector, servers, system, collect, probe):
+    openssh = Package("Debian:12", "openssh", "1:9.2p1-2+deb12u2")
+    skipped = Unknown("/home", UnknownReason.INCOMPLETE)
+    collect.return_value = Inventory((openssh,), (skipped,))
+    probe.read.side_effect = lambda target, spec: {PASSWORDS: False, SHADOW_MODE: 0o640}[spec]
+
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+
+    assert (snapshot.server, snapshot.system) == ("web1", system.return_value)
+    assert snapshot.collected_at.tzinfo is UTC
+    assert snapshot.inventory == Inventory((openssh,), (skipped,))
+    assert snapshot.facts == {PASSWORDS.name: False, SHADOW_MODE.name: 0o640}
+    # Probes get the catalog entries and nothing else (CHK-06).
+    assert [call.args[1] for call in probe.read.call_args_list] == [PASSWORDS, SHADOW_MODE]
+
+
+def test_facts_that_cannot_be_read_are_missing_with_their_reason(
+    collector, servers, system, collect, probe
+):
+    denied = UnknownError("/etc/ssh/sshd_config", UnknownReason.ROOT_REQUIRED)
+    probe.read.side_effect = lambda target, spec: _raise(denied) if spec is PASSWORDS else 0o640
+    collect.side_effect = UnknownError("packages", UnknownReason.PERMISSION_DENIED)
+
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+
+    assert snapshot.facts == {SHADOW_MODE.name: 0o640}
+    assert snapshot.missing == {PASSWORDS.name: denied.unknown}
+    assert [u.reason for u in snapshot.inventory.unknowns] == [UnknownReason.PERMISSION_DENIED]
+
+
+def test_unidentified_server_has_every_fact_missing(collector, servers, system, collect, probe):
+    failed = UnknownError("web1", UnknownReason.HOST_KEY_MISMATCH)
+    system.side_effect = failed
+
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+
+    assert snapshot.system is None
+    assert snapshot.inventory.unknowns == (failed.unknown,)
+    assert snapshot.missing == {PASSWORDS.name: failed.unknown, SHADOW_MODE.name: failed.unknown}
+    collect.assert_not_awaited()
+    probe.read.assert_not_awaited()
+
+
+def test_unreachable_server_does_not_fail_the_scan(collector, servers, open_session, probe):
+    """Other servers in the same scan still get their reports."""
+    failed = UnknownError("web1", UnknownReason.CONNECTION_FAILED)
+    open_session.return_value.__aenter__.side_effect = failed
+
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+
+    assert (snapshot.system, snapshot.inventory.unknowns) == (None, (failed.unknown,))
+    assert set(snapshot.missing) == {PASSWORDS.name, SHADOW_MODE.name}
+    probe.read.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("result", "detail"),
+    [
+        (ValueError("PasswordAuthentication yes # hunter2"), "ValueError"),
+        ("PasswordAuthentication yes # hunter2", "not a boolean value"),
+    ],
+)
+def test_fact_a_probe_fails_on_is_missing_without_its_contents(
+    collector, servers, system, collect, probe, result, detail
+):
+    """CHK-06: a parser fault or a value of another shape never reaches the snapshot."""
+
+    def read(target, spec):
+        if spec is SHADOW_MODE:
+            return 0o640
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    probe.read.side_effect = read
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+
+    assert snapshot.facts == {SHADOW_MODE.name: 0o640}
+    missing = snapshot.missing[PASSWORDS.name]
+    assert (missing.reason, missing.detail) == (UnknownReason.COLLECTION_FAILED, detail)
+    assert "hunter2" not in repr(snapshot)
+
+
+def test_fact_of_a_removed_probe_is_missing(collector, servers, system, collect, probe):
+    collector.catalog.all.return_value = [PASSWORDS, FactSpec("x", "gone", "/x", FactType.TEXT)]
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.missing["x"].reason is UnknownReason.COLLECTION_FAILED
+
+
+def test_package_collector_fault_is_unknown(collector, servers, system, collect, probe):
+    collect.side_effect = KeyError("Package: openssh")
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    [unknown] = snapshot.inventory.unknowns
+    assert (unknown.reason, unknown.detail) == (UnknownReason.COLLECTION_FAILED, "KeyError")
+
+
+@pytest.mark.skip(reason="CHK-06: to do")
+def test_values_from_checks_or_the_model_never_reach_a_command():
+    """Commands run on the test server depend only on the catalog and the server registration."""
+    raise NotImplementedError
+
+
+def test_every_distribution_collector_has_an_ecosystem():
+    from agent.ecosystems import distro_ecosystem
+
+    for distro_id in {i for collector in COLLECTORS.values() for i in collector.distro_ids}:
+        assert distro_ecosystem(OperatingSystem(distro_id, "1", distro_id, "6.1"))
+
+
+def _raise(error):
+    raise error

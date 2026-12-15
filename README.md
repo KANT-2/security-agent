@@ -22,7 +22,8 @@
 - **읽기만 합니다.** 대상 서버를 바꾸는 기능이 없습니다. 조치는 안내만 하고 관리자가 직접 합니다.
 - **등록한 서버만 점검합니다.** 공격을 시도하거나 비밀번호를 대입하지 않습니다.
 - **LLM은 판정하지 않습니다.** 취약 여부는 점검 엔진이 정하므로 같은 상태에서는 같은 결과가 나옵니다.
-- **LLM이 작성한 점검은 승인이 필요합니다.** 관리자가 승인한 서버에서만 실행됩니다.
+- **점검은 서버에 접속하지 않습니다.** 서버에서는 정해진 항목만 읽어 스냅숏으로 남기고, 점검은 스냅숏으로 판정합니다. 서버에는 아무것도 설치하지 않습니다.
+- **LLM이 작성한 점검은 활성화가 필요합니다.** 관리자가 활성화한 범위의 서버에서만 정기 점검과 알림에 들어갑니다.
 - **모르면 모른다고 합니다.** 확인하지 못한 항목은 안전하다고 하지 않고 이유와 함께 `unknown`으로 보고합니다.
 - **서버 주소와 파일 내용은 모델로 보내지 않습니다.**
 
@@ -36,11 +37,12 @@ flowchart LR
     assistant --> scanner[점검 엔진]
     timer([정기 실행]) --> scanner
     osv[(OSV<br/>취약점 자료)] --> scanner
-    scanner -- "SSH, 읽기만" --> servers[등록된 서버]
+    scanner -- "SSH, 정해진 항목만 읽기" --> servers[등록된 서버]
+    scanner <--> snapshots[(스냅숏)]
     scanner -- "새 취약점" --> notify[이메일, Slack,<br/>웹훅, 콘솔]
 ```
 
-취약점 자료는 에이전트가 있는 컴퓨터로 내려받아 대조합니다. 서버의 패키지 목록을 OSV로 보내지 않습니다. 정기 실행에는 LLM을 쓰지 않으므로 모델 비용이 들지 않습니다.
+취약점 자료는 에이전트가 있는 컴퓨터로 내려받아 대조합니다. 서버의 패키지 목록을 OSV로 보내지 않습니다. 판정은 저장해 둔 스냅숏으로 하므로, 새 취약점 자료가 나오면 서버에 다시 접속하지 않고 영향받는 서버를 찾습니다. 정기 실행에는 LLM을 쓰지 않으므로 모델 비용이 들지 않습니다.
 
 ## 설치
 
@@ -84,15 +86,25 @@ python scripts/check_env.py
 # 서버 등록. 호스트 키 지문을 확인한 뒤 저장합니다.
 vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 
-# 점검. 이름을 생략하면 모든 서버를 점검합니다.
+# 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
 vuln-agent scan web1
 
-# LLM이 작성한 점검을 이 서버에서 실행하도록 승인하거나 취소합니다.
-vuln-agent server approve web1
-vuln-agent server revoke web1
+# LLM이 작성한 점검을 활성화합니다. 모든 서버에 적용하거나, 한 서버에만 적용하거나, 넘깁니다.
+vuln-agent check list
+vuln-agent check show ports 2
+vuln-agent check activate ports 2 --all
+vuln-agent check activate ports 2 --server web1
+vuln-agent check dismiss ports 2
+
+# LLM이 제안한 수집 항목을 받아들이거나 거절합니다.
+vuln-agent fact list
+vuln-agent fact accept sshd.password_authentication
 
 # 모든 서버를 점검하고 새로 나온 것만 알립니다. cron 같은 타이머로 실행합니다.
 vuln-agent scheduled-scan --notify email --notify slack
+
+# 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.
+vuln-agent scheduled-scan --notify email --advisories-only
 ```
 
 ## 개발
@@ -114,14 +126,15 @@ ruff format .
 | `models` | 모델 선택 |
 | `notify` | 알림 전송 |
 | `results` | 점검 결과의 형식 |
-| `servers` | 서버 등록과 승인 |
+| `servers` | 서버 등록 |
 | `access` | SSH 접속, 서버에서 실행할 수 있는 명령의 전체 목록 |
 | `ecosystems` | 배포판과 언어별 버전 비교 |
 | `packages` | 설치된 패키지 수집 |
 | `advisories` | 취약점 자료와 대조 |
-| `probes` | 파일, 서비스, 포트, 웹 응답 조회 |
-| `checks` | 점검과 점검 언어의 인터페이스 |
-| `scan` | 점검 실행, 정기 점검 |
+| `probes` | 사실 목록, 파일·서비스·포트·웹 응답 조회 |
+| `snapshots` | 서버를 읽는 유일한 부품인 수집기, 스냅숏과 그 저장소 |
+| `checks` | 점검과 점검 언어의 인터페이스, 점검의 판과 활성화 |
+| `scan` | 스냅숏으로 판정, 정기 점검 |
 | `assistant` | LLM 에이전트 |
 | `application.py`, `cli.py` | 부품 연결, `vuln-agent` 명령 |
 
@@ -139,7 +152,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 채운 뒤에는 같은 번호의 테스트 본문을 쓰고 `skip`을 지웁니다. 다음 순서로 채우면 중간에도 실행해 볼 수 있습니다.
 
 1. `servers`, `access`: `vuln-agent server`
-2. `ecosystems`, `packages`, `advisories`, `results`: `vuln-agent scan`
+2. `ecosystems`, `packages`, `advisories`, `results`, `probes/fact_catalog.py`, `snapshots/snapshot_store.py`: `vuln-agent scan`
 3. `scan`, `checks/check_store.py`: `vuln-agent scheduled-scan`
 4. `assistant`: 에이전트. 대화 화면은 아직 없습니다.
 5. `probes`, `CheckLanguage`: 점검 언어를 설계한 뒤에 채웁니다.
@@ -147,5 +160,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 ### 문서
 
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
-- [스냅숏 설계](docs/design/snapshot.md): 앞으로 바꿀 구조. 코드에는 아직 반영하지 않았습니다.
+- [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내

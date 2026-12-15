@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
@@ -5,7 +7,11 @@ import pytest
 from agent import cli
 from agent.access import HostKey, OperatingSystem
 from agent.application import Application
-from agent.results import UnknownError, UnknownReason
+from agent.checks import Activation, Author, Check, CheckExample, CheckStore
+from agent.probes import FactCatalog, FactSpec, FactType
+from agent.results import Status, UnknownError, UnknownReason
+from agent.servers import Server
+from agent.snapshots import Snapshot
 
 
 @pytest.fixture
@@ -62,6 +68,88 @@ def test_data_directory_must_be_absolute(run, monkeypatch, capsys, value):
 def test_scheduled_scan_accepts_only_known_channels(app, run, capsys):
     app.scheduled_scan.run = AsyncMock(return_value=[])
     assert run("scheduled-scan", "--notify", "email", "--notify", "slack") == 0
-    app.scheduled_scan.run.assert_awaited_once_with(["email", "slack"])
+    app.scheduled_scan.run.assert_awaited_once_with(["email", "slack"], collect=True)
     with pytest.raises(SystemExit):
         run("scheduled-scan", "--notify", "fax")
+
+
+def test_advisories_only_does_not_collect(app, run):
+    app.scheduled_scan.run = AsyncMock(return_value=[])
+    assert run("scheduled-scan", "--notify", "email", "--advisories-only") == 0
+    app.scheduled_scan.run.assert_awaited_once_with(["email"], collect=False)
+
+
+@pytest.fixture
+def checks(app, monkeypatch):
+    store = create_autospec(CheckStore, instance=True)
+    store.get.side_effect = lambda name, version: Check(
+        name, f"version {version}\n\x1b[2Jdone", Author.MODEL, version
+    )
+    store.activation.return_value = Activation()
+    snapshot = Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22})
+    store.examples.return_value = [CheckExample(Status.VULNERABLE, snapshot)]
+    monkeypatch.setattr(app, "checks", store)
+    return store
+
+
+@pytest.mark.parametrize(
+    ("arguments", "server"), [(["--all"], None), (["--server", "web1"], "web1")]
+)
+def test_check_is_activated_on_all_servers_or_one(
+    app, run, monkeypatch, capsys, checks, arguments, server
+):
+    """SRV-04: the check is shown first, and a server must be registered to be named."""
+    get = create_autospec(app.servers.get)
+    get.side_effect = lambda name: Server(name, f"{name}.internal", "scan", Path("/key"), "key")
+    monkeypatch.setattr(app.servers, "get", get)
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")
+
+    assert run("check", "activate", "ports", "2", *arguments) == 0
+    checks.activate.assert_called_once_with("ports", 2, server)
+    assert get.call_count == (server is not None)
+    shown = capsys.readouterr().out
+    assert "Changes from version 1:" in shown
+    assert "vulnerable: sshd.port=22" in shown
+    # Text the model wrote cannot drive the terminal (SEC-06).
+    assert "\x1b" not in shown and "\\x1b[2Jdone" in shown
+
+
+def test_activation_is_confirmed(run, monkeypatch, capsys, checks):
+    monkeypatch.setattr("builtins.input", lambda prompt: "no")
+    assert run("check", "activate", "ports", "2", "--all") == 1
+    checks.activate.assert_not_called()
+    assert "not confirmed" in capsys.readouterr().err
+
+
+def test_activation_needs_a_scope(run):
+    for arguments in ([], ["--all", "--server", "web1"]):
+        with pytest.raises(SystemExit):
+            run("check", "activate", "ports", "2", *arguments)
+
+
+def test_facts_are_listed_with_everything_the_administrator_decides_on(
+    app, run, monkeypatch, capsys
+):
+    """CHK-06: proposals show their parser, reason and whether the file is secret."""
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = []
+    facts.proposals.return_value = [
+        FactSpec(
+            "app.password",
+            "file",
+            "/srv/app/.env",
+            FactType.TEXT,
+            key="DB_PASSWORD",
+            parser="dotenv",
+            reason="needed\x1b]0;x",
+        )
+    ]
+    monkeypatch.setattr(app, "facts", facts)
+
+    assert run("fact", "list") == 0
+    shown = capsys.readouterr().out
+    assert "parser=dotenv" in shown and "secret" in shown
+    assert "\x1b" not in shown
+
+    assert run("fact", "accept", "app.password", "--root") == 0
+    facts.accept.assert_called_once_with("app.password", root=True)

@@ -7,8 +7,10 @@ from agent.access import OperatingSystem, RootGrantStore, SshSession
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
 from agent.assistant import Assistant, Redactor, build_tools
 from agent.checks import CheckLanguage, CheckStore
-from agent.scan import ReportStore, Scanner, ScheduledScan
-from agent.servers import ApprovalStore, Server, ServerStore, check_key_file
+from agent.probes import FactCatalog
+from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan
+from agent.servers import Server, ServerStore, check_key_file
+from agent.snapshots import Collector, SnapshotStore
 
 
 class Application:
@@ -17,26 +19,33 @@ class Application:
     def __init__(self, data: Path, language: CheckLanguage | None = None) -> None:
         database = data / "agent.db"
         self.servers = ServerStore(database)
-        self.approvals = ApprovalStore(database)
         self.grants = RootGrantStore(database)
+        self.facts = FactCatalog(database)
         self.checks = CheckStore(database)
+        self.snapshots = SnapshotStore(database)
         advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,
-            self.approvals,
-            self.grants,
+            Collector(self.facts, self.grants),
+            self.snapshots,
             AdvisoryUpdater(OsvClient(), advisories),
-            AdvisoryMatcher(advisories),
-            language,
+            Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
-        self.scheduled_scan = ScheduledScan(
-            self.servers, self.checks, self.scanner, ReportStore(database)
-        )
+        self.scheduled_scan = ScheduledScan(self.servers, self.scanner, ReportStore(database))
 
     def register(self, server: Server) -> None:
         """Register a server whose host key the administrator has confirmed (SRV-02)."""
         check_key_file(server.key_path)
         self.servers.add(server)
+
+    def unregister(self, name: str) -> None:
+        """Unregister a server, and drop the activations that applied only to it (SEC-02, SRV-04).
+
+        Activations go first: if removing the server then fails, it has only lost activations, and
+        a server registered later under the same name never inherits them.
+        """
+        self.checks.forget_server(name)
+        self.servers.remove(name)
 
     async def test_connection(self, name: str) -> OperatingSystem:
         """Raises UnknownError if the server cannot be reached."""
@@ -44,5 +53,5 @@ class Application:
             return await OperatingSystem.detect(session)
 
     def assistant(self, model: str, checkpointer: BaseCheckpointSaver[Any]) -> Assistant:
-        tools = build_tools(self.servers, self.checks, self.scanner)
+        tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
         return Assistant(model, tools, Redactor(self.servers), checkpointer)

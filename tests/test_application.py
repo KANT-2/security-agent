@@ -10,7 +10,9 @@ def test_scanning_needs_no_model(tmp_path):
     """The environment has no model keys here (CHK-05)."""
     app = Application(tmp_path)
     assert app.scanner.servers is app.scheduled_scan.servers is app.servers
-    assert app.scanner.approvals is app.approvals
+    assert app.scanner.collector.catalog is app.facts
+    assert app.scanner.snapshots is app.snapshots
+    assert app.scanner.evaluator.checks is app.checks
 
 
 def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, monkeypatch):
@@ -22,3 +24,13 @@ def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(app.servers, "add", lambda server: pytest.fail("saved"))
     with pytest.raises(ServerError, match="read the key"):
         app.register(Server("web1", "web1.internal", "scan", Path("/key"), "ssh-ed25519 AAAA"))
+
+
+def test_unregistered_server_loses_its_activations(tmp_path, monkeypatch):
+    app = Application(tmp_path)
+    calls = []
+    monkeypatch.setattr(app.servers, "remove", lambda name: calls.append(("remove", name)))
+    monkeypatch.setattr(app.checks, "forget_server", lambda name: calls.append(("forget", name)))
+    app.unregister("web1")
+    # Activations go first, so a server registered later under the name never inherits them.
+    assert calls == [("forget", "web1"), ("remove", "web1")]

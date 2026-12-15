@@ -3,10 +3,9 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
-from agent.checks import Author, Check, CheckStore
 from agent.notify import Notification, NotificationError
-from agent.results import CheckResult, ServerReport, Status, UnknownReason
-from agent.scan import ReportStore, ScheduledScan, scheduled_scan
+from agent.results import ServerReport
+from agent.scan import ReportStore, Scanner, ScheduledScan, scheduled_scan
 
 ALERT = Notification("1 new vulnerability", "web1: CVE-2024-6387")
 
@@ -26,14 +25,15 @@ def build_alert(monkeypatch):
 
 
 @pytest.fixture
-def scan(servers, scanner, monkeypatch, send_all, build_alert):
-    checks = create_autospec(CheckStore, instance=True)
-    checks.scheduled.return_value = []
+def scan(servers, send_all, build_alert):
+    scanner = create_autospec(Scanner, instance=True)
+    scanner.scan.return_value = scanner.reevaluate.return_value = [
+        ServerReport("db1"),
+        ServerReport("web1"),
+    ]
     reports = create_autospec(ReportStore, instance=True)
     reports.only_new.side_effect = lambda report: report
-    found = [ServerReport("db1"), ServerReport("web1")]
-    monkeypatch.setattr(scanner, "scan", AsyncMock(return_value=found))
-    return ScheduledScan(servers, checks, scanner, reports)
+    return ScheduledScan(servers, scanner, reports)
 
 
 def test_alert_is_sent_before_results_are_saved(scan, send_all):
@@ -43,6 +43,14 @@ def test_alert_is_sent_before_results_are_saved(scan, send_all):
     scan.scanner.scan.assert_awaited_once_with(["db1", "web1"], scheduled=True)
     send_all.assert_awaited_once_with(["email", "slack"], ALERT)
     assert [call.args[0] for call in scan.reports.save.call_args_list] == reports
+
+
+def test_advisories_only_judges_stored_snapshots(scan, send_all):
+    """OPS-01: new vulnerability data is reported without connecting to any server."""
+    asyncio.run(scan.run(["email"], collect=False))
+    scan.scanner.reevaluate.assert_awaited_once_with(["db1", "web1"])
+    scan.scanner.scan.assert_not_awaited()
+    send_all.assert_awaited_once_with(["email"], ALERT)
 
 
 def test_nothing_is_sent_without_new_results(scan, send_all, build_alert):
@@ -65,17 +73,3 @@ def test_failed_scan_is_reported_without_details(scan, send_all):
         asyncio.run(scan.run(["email"]))
     send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))
     scan.reports.save.assert_not_called()
-
-
-def test_scheduled_checks_run_only_on_registered_and_approved_servers(scan):
-    check = Check("ports", "source", Author.MODEL)
-    scan.checks.scheduled.return_value = [(check, "web1"), (check, "db1"), (check, "removed")]
-    scan.scanner.approvals.is_approved.side_effect = lambda server: server.name == "web1"
-    ok = CheckResult("web1", "ports", Status.OK)
-    scan.scanner.language.evaluate.return_value = ok
-
-    db1, web1 = asyncio.run(scan.run(["email"]))
-
-    assert web1.check_results == (ok,)
-    [result] = db1.check_results
-    assert (result.status, result.unknown.reason) == (Status.UNKNOWN, UnknownReason.NOT_APPROVED)

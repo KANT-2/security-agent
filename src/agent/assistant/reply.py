@@ -1,12 +1,14 @@
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
 class Reply:
-    """An answer, or a request the administrator has to decide on before `Assistant.resume`.
+    """An answer, or requests the administrator has to decide on before `Assistant.resume`.
 
-    `approval_request` has the keys check, source and server.
+    Each activation request has the keys check, version, source and server (SRV-04). The model may
+    ask for several in one turn.
     """
 
     text: str = ""
-    approval_request: dict[str, str] | None = None
+    activation_requests: tuple[dict[str, Any], ...] = ()

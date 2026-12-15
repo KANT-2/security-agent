@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import difflib
 import sys
 from pathlib import Path
 
@@ -9,7 +10,9 @@ from dotenv import find_dotenv, load_dotenv
 
 from agent.access import HostKey, render_root_helper
 from agent.application import Application
+from agent.checks import CheckError
 from agent.notify import CHANNELS, NotificationError
+from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
 from agent.settings import data_dir
@@ -31,24 +34,63 @@ async def add_server(app: Application, args: argparse.Namespace) -> None:
 
 async def list_servers(app: Application, args: argparse.Namespace) -> None:
     for server in app.servers.all():
-        approved = "approved" if app.approvals.is_approved(server) else "not approved"
-        print(f"{server.name}  {server.user}@{server.address}:{server.port}  {approved}")
+        print(f"{server.name}  {server.user}@{server.address}:{server.port}")
 
 
 async def remove_server(app: Application, args: argparse.Namespace) -> None:
-    app.servers.remove(args.name)
-    app.approvals.revoke(args.name)
+    app.unregister(args.name)
     print(f"Removed {args.name}")
 
 
-async def approve_server(app: Application, args: argparse.Namespace) -> None:
-    app.approvals.approve(app.servers.get(args.name))
-    print(f"Approved {args.name} for checks written by the model")
+async def list_checks(app: Application, args: argparse.Namespace) -> None:
+    for check in app.checks.all():
+        activation = app.checks.activation(check.name, check.version)
+        print(f"{_shown(check.name)}  version {check.version}  by {check.author}  {activation}")
 
 
-async def revoke_server(app: Application, args: argparse.Namespace) -> None:
-    app.approvals.revoke(args.name)
-    print(f"Revoked the approval of {args.name}")
+async def show_check(app: Application, args: argparse.Namespace) -> None:
+    _print_check(app, args.name, args.version)
+
+
+async def activate_check(app: Application, args: argparse.Namespace) -> None:
+    # Only a registered server can be named (SEC-02).
+    server = app.servers.get(args.server).name if args.server else None
+    where = server or "all servers"
+    # The administrator sees the check before deciding (SRV-04).
+    _print_check(app, args.name, args.version)
+    if input(f"Activate it on {where}? [yes/no] ").strip().lower() != "yes":
+        raise CheckError("The activation was not confirmed")
+    app.checks.activate(args.name, args.version, server)
+    print(f"Activated {_shown(args.name)} version {args.version} on {where}")
+
+
+async def dismiss_check(app: Application, args: argparse.Namespace) -> None:
+    app.checks.dismiss(args.name, args.version)
+    print(f"Dismissed {args.name} version {args.version}")
+
+
+async def deactivate_check(app: Application, args: argparse.Namespace) -> None:
+    app.checks.deactivate(args.name, args.version, args.server)
+    print(f"Deactivated {args.name} version {args.version} on {args.server or 'all servers'}")
+
+
+async def list_facts(app: Application, args: argparse.Namespace) -> None:
+    for title, specs in (("Collected", app.facts.all()), ("Proposed", app.facts.proposals())):
+        print(f"{title}:")
+        for spec in specs:
+            print(f"  {_describe_fact(spec)}")
+            if spec.reason:
+                print(f"    reason: {_shown(spec.reason)}")
+
+
+async def accept_fact(app: Application, args: argparse.Namespace) -> None:
+    app.facts.accept(args.name, root=args.root)
+    print(f"Accepted {_shown(args.name)}. It is collected from the next scan on.")
+
+
+async def reject_fact(app: Application, args: argparse.Namespace) -> None:
+    app.facts.reject(args.name)
+    print(f"Rejected {args.name}")
 
 
 async def print_root_helper(app: Application, args: argparse.Namespace) -> None:
@@ -62,8 +104,46 @@ async def scan(app: Application, args: argparse.Namespace) -> None:
 
 
 async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
-    for report in await app.scheduled_scan.run(args.notify):
+    for report in await app.scheduled_scan.run(args.notify, collect=not args.advisories_only):
         print(f"{report.server}: {report.status}")
+
+
+def _print_check(app: Application, name: str, version: int) -> None:
+    """Show a version as the administrator should see it before activating it (SRV-04)."""
+    check = app.checks.get(name, version)
+    activation = app.checks.activation(name, version)
+    print(f"{_shown(check.name)} version {check.version} by {check.author}: {activation}")
+    print("Source:")
+    for line in check.source.splitlines():
+        print(f"  {_shown(line)}")
+    if version > 1:
+        earlier = app.checks.get(name, version - 1).source.splitlines()
+        print(f"Changes from version {version - 1}:")
+        for line in difflib.unified_diff(earlier, check.source.splitlines(), lineterm="", n=1):
+            print(f"  {_shown(line)}")
+    print("Examples it was verified on:")
+    for example in app.checks.examples(name, version):
+        facts = [f"{_shown(n)}={_shown(repr(v))}" for n, v in example.snapshot.facts.items()]
+        packages = [
+            _shown(f"{p.ecosystem}/{p.name} {p.version}")
+            for p in example.snapshot.inventory.packages
+        ]
+        print(f"  {example.expected}: {', '.join(facts + packages) or 'nothing'}")
+
+
+def _describe_fact(spec: FactSpec) -> str:
+    shape = f"list of {spec.type}" if spec.many else str(spec.type)
+    if spec.choices:
+        shape += f" ({', '.join(spec.choices)})"
+    parts = [spec.name, shape, spec.probe, spec.subject]
+    parts += [f"{field}={value}" for field, value in (("key", spec.key), ("parser", spec.parser))]
+    parts += [flag for flag, on in (("root", spec.root), ("secret", spec.secret)) if on]
+    return "  ".join(_shown(part) for part in parts if not part.endswith("="))
+
+
+def _shown(text: str) -> str:
+    """Escape control characters in text the model may have written (SEC-06)."""
+    return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,20 +160,49 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--port", type=int, default=22)
     add.set_defaults(handler=add_server)
     actions.add_parser("list", help="list servers").set_defaults(handler=list_servers)
+    remove = actions.add_parser("remove", help="unregister a server")
+    remove.add_argument("name")
+    remove.set_defaults(handler=remove_server)
+
+    check = commands.add_parser("check", help="manage checks and their activation (SRV-04)")
+    actions = check.add_subparsers(required=True, metavar="ACTION")
+    actions.add_parser("list", help="list every version").set_defaults(handler=list_checks)
+    show = actions.add_parser("show", help="show a version, its changes and its examples")
+    activate = actions.add_parser("activate", help="apply a version written by the model")
+    scope = activate.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--all", action="store_true", help="apply to all servers")
+    scope.add_argument("--server", help="apply to this server")
+    dismiss = actions.add_parser("dismiss", help="leave a version inactive")
+    deactivate = actions.add_parser("deactivate", help="stop applying a version")
+    deactivate.add_argument("--server", help="default: everywhere")
+    for action, handler in (
+        (show, show_check),
+        (activate, activate_check),
+        (dismiss, dismiss_check),
+        (deactivate, deactivate_check),
+    ):
+        action.add_argument("name")
+        action.add_argument("version", type=int)
+        action.set_defaults(handler=handler)
+
+    fact = commands.add_parser("fact", help="review the fact catalog (CHK-06)")
+    actions = fact.add_subparsers(required=True, metavar="ACTION")
+    actions.add_parser("list", help="list facts and proposals").set_defaults(handler=list_facts)
     for name, handler, text in (
-        ("remove", remove_server, "unregister a server"),
-        ("approve", approve_server, "allow checks written by the model on a server"),
-        ("revoke", revoke_server, "withdraw that approval"),
+        ("accept", accept_fact, "collect a proposed fact"),
+        ("reject", reject_fact, "drop a proposed fact"),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument("name")
         action.set_defaults(handler=handler)
+        if name == "accept":
+            action.add_argument("--root", action="store_true", help="read it with the root helper")
 
     helper = commands.add_parser("root-helper", help="print the read helper to install on a server")
     helper.add_argument("name")
     helper.set_defaults(handler=print_root_helper)
 
-    scan_parser = commands.add_parser("scan", help="match packages against known vulnerabilities")
+    scan_parser = commands.add_parser("scan", help="collect servers and report vulnerabilities")
     scan_parser.add_argument("names", nargs="*", metavar="NAME", help="default: all servers")
     scan_parser.set_defaults(handler=scan)
 
@@ -102,6 +211,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scheduled.add_argument(
         "--notify", action="append", required=True, choices=CHANNELS, help="can be repeated"
+    )
+    scheduled.add_argument(
+        "--advisories-only",
+        action="store_true",
+        help="update vulnerability data and judge the latest snapshots without connecting",
     )
     scheduled.set_defaults(handler=scheduled_scan)
     return parser
@@ -112,7 +226,14 @@ def main() -> int:
     load_dotenv(find_dotenv(usecwd=True))
     try:
         asyncio.run(args.handler(Application(data_dir()), args))
-    except (ServerError, UnknownError, NotificationError, ValueError) as error:
+    except (
+        ServerError,
+        UnknownError,
+        CheckError,
+        FactError,
+        NotificationError,
+        ValueError,
+    ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)
         return 1
     return 0

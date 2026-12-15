@@ -13,28 +13,37 @@ from agent.assistant import (
     build_tools,
     model_failure_middleware,
 )
-from agent.checks import Author, Check, CheckStore
-from agent.results import CheckResult, Status
-from agent.scan import ApprovalRequiredError, Scanner
-from agent.servers import ServerStore
+from agent.checks import Activation, ActivationState, Author, Check, CheckStore
+from agent.probes import FactCatalog
+from agent.scan import Scanner
+from agent.servers import Server, ServerStore
 
-CHECK = Check("ports", "source", Author.MODEL)
-RUN_CHECK = AIMessage(
-    "", tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}]
+CHECK = Check("ports", "source", Author.MODEL, version=2)
+REQUEST = AIMessage(
+    "",
+    tool_calls=[
+        {
+            "name": "request_activation",
+            "args": {"name": "ports", "version": 2, "server": "web1"},
+            "id": "1",
+        }
+    ],
 )
 
 
 @pytest.fixture
-def scanner(monkeypatch):
-    monkeypatch.setattr("agent.assistant.tools.format_report", lambda report: str(report))
-    return create_autospec(Scanner, instance=True)
+def checks():
+    store = create_autospec(CheckStore, instance=True)
+    store.get.return_value = CHECK
+    store.activation.return_value = Activation()
+    return store
 
 
 @pytest.fixture
-def start(scanner, monkeypatch):
+def start(checks, monkeypatch):
     """Start an assistant. All of them share one checkpointer."""
-    checks = create_autospec(CheckStore, instance=True)
-    checks.get.return_value = CHECK
+    servers = create_autospec(ServerStore, instance=True)
+    servers.get.side_effect = lambda name: Server(name, "10.0.0.1", "scan", "/key", "key")
     redactor = create_autospec(Redactor, instance=True)
     redactor.redact.side_effect = lambda messages: [
         m.model_copy(update={"content": m.content.replace("10.0.0.1", "web1")}) for m in messages
@@ -44,7 +53,8 @@ def start(scanner, monkeypatch):
         "refusal_reason",
         lambda message: message.response_metadata.get("refusal"),
     )
-    tools = build_tools(create_autospec(ServerStore, instance=True), checks, scanner)
+    facts = create_autospec(FactCatalog, instance=True)
+    tools = build_tools(servers, facts, checks, create_autospec(Scanner, instance=True))
     checkpointer = InMemorySaver()
     return lambda model: Assistant(model, tools, redactor, checkpointer)
 
@@ -56,25 +66,45 @@ def test_everything_sent_to_the_model_is_redacted(start, add_model):
     assert [m.content for m in messages if isinstance(m, HumanMessage)] == ["Is web1 safe?"]
 
 
-def test_run_waits_for_the_administrator(start, scanner, add_model):
-    scanner.run_check.side_effect = ApprovalRequiredError(CHECK, "web1")
-    assistant = start(add_model("a", RUN_CHECK, AIMessage("Not approved")))
-    reply = asyncio.run(assistant.ask("t", "Check the ports"))
-    assert reply.approval_request == {"check": "ports", "source": "source", "server": "web1"}
+def test_activation_request_waits_for_the_administrator(start, checks, add_model):
+    assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
+    reply = asyncio.run(assistant.ask("t", "Activate the ports check"))
+    assert reply.activation_requests == (
+        {"check": "ports", "version": 2, "source": "source", "server": "web1"},
+    )
+    checks.get.assert_called_with("ports", 2)
 
-    # Resuming is not an approval: the scanner still refuses, and the model is told so.
-    assert asyncio.run(assistant.resume("t")).text == "Not approved"
-    assert add_model.sent[-1][-1].content.startswith("Rejected: ")
+    # Resuming is not an activation: the decision is read from the store.
+    assert asyncio.run(assistant.resume("t")).text == "Still a draft"
+    assert add_model.sent[-1][-1].content == "ports version 2: draft"
+    checks.activate.assert_not_called()
 
 
-def test_run_continues_after_approval(start, scanner, add_model):
-    scanner.run_check.side_effect = ApprovalRequiredError(CHECK, "web1")
-    assistant = start(add_model("a", RUN_CHECK, AIMessage("All ports are fine")))
-    asyncio.run(assistant.ask("t", "Check the ports"))
+def test_model_learns_what_the_administrator_decided(start, checks, add_model):
+    assistant = start(add_model("a", REQUEST, AIMessage("Active on web1")))
+    asyncio.run(assistant.ask("t", "Activate the ports check"))
 
-    scanner.run_check.side_effect = None
-    scanner.run_check.return_value = CheckResult("web1", "ports", Status.OK)
-    assert asyncio.run(assistant.resume("t")).text == "All ports are fine"
+    checks.activation.return_value = Activation(ActivationState.SOME_SERVERS, ("web1",))
+    assert asyncio.run(assistant.resume("t")).text == "Active on web1"
+    assert add_model.sent[-1][-1].content == "ports version 2: active on web1"
+
+
+def test_several_activation_requests_in_one_turn(start, checks, add_model):
+    checks.get.side_effect = lambda name, version: Check(name, "source", Author.MODEL, version)
+    calls = [
+        {"name": "request_activation", "args": {"name": n, "version": 1, "server": "web1"}, "id": n}
+        for n in ("ports", "banner")
+    ]
+    assistant = start(add_model("a", AIMessage("", tool_calls=calls), AIMessage("Both drafts")))
+
+    reply = asyncio.run(assistant.ask("t", "Activate both"))
+    assert [request["check"] for request in reply.activation_requests] == ["ports", "banner"]
+
+    assert asyncio.run(assistant.resume("t")).text == "Both drafts"
+    assert [m.content for m in add_model.sent[-1][-2:]] == [
+        "ports version 1: draft",
+        "banner version 1: draft",
+    ]
 
 
 @pytest.mark.parametrize(

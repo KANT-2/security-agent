@@ -1,0 +1,72 @@
+import posixpath
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+
+from agent.probes.fact_type import FactType
+
+Value = bool | int | str | tuple[bool | int | str, ...]
+
+# Files that may hold secrets: only their attributes are ever read (CHK-06).
+SECRET_PATHS = (
+    "/etc/shadow",
+    "/etc/gshadow",
+    "/etc/ssh/ssh_host_*_key",
+    "*/.ssh/id_*",
+    "*.key",
+    "*.pem",
+    "*/.env",
+    "*/.env.*",
+)
+
+
+@dataclass(frozen=True)
+class FactSpec:
+    """One entry of the fact catalog: what to read from every server, and how (CHK-06).
+
+    - `name`: how checks refer to the fact, such as sshd.password_authentication.
+    - `probe`, `subject`: the probe that reads it, and from where (a path, a service, a port or an
+      HTTP path).
+    - `key`: the attribute or setting to keep. `parser` names the parser for settings files.
+    - `type`, `choices`, `many`: the shape of the value. TEXT needs a `reason`.
+    - `root`: reading it needs the root read helper (SRV-05). Only an administrator sets it.
+
+    Only administrators write entries. The model may propose one for an administrator to accept.
+    """
+
+    name: str
+    probe: str
+    subject: str
+    type: FactType
+    key: str = ""
+    parser: str = ""
+    choices: tuple[str, ...] = ()
+    many: bool = False
+    reason: str = ""
+    root: bool = False
+
+    @property
+    def secret(self) -> bool:
+        """Whether the subject is a file that may hold secrets, judged by its path alone.
+
+        Whoever wrote the entry cannot change this. The probe judges the resolved path again on
+        the server, so a link to a secret file is secret too.
+        """
+        path = posixpath.normpath(self.subject)
+        return self.probe == "file" and any(fnmatchcase(path, p) for p in SECRET_PATHS)
+
+    def accepts(self, value: Value) -> bool:
+        """Whether a value has the shape this entry promises."""
+        if self.many:
+            return isinstance(value, tuple) and all(self._accepts_one(item) for item in value)
+        return self._accepts_one(value)
+
+    def _accepts_one(self, value: object) -> bool:
+        match self.type:
+            case FactType.BOOLEAN:
+                return isinstance(value, bool)
+            case FactType.NUMBER:
+                return isinstance(value, int) and not isinstance(value, bool)
+            case FactType.CHOICE:
+                return isinstance(value, str) and value in self.choices
+            case FactType.VERSION | FactType.TEXT:
+                return isinstance(value, str)

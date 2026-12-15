@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 초안. 2026-12-15에 방향을 정했고, 코드에는 아직 반영하지 않았다 |
+| 상태 | 2026-12-15에 방향을 정하고 코드 구조에 반영했다. 빈칸은 채우는 중이다 |
 | 관련 요구사항 | [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [AGT-04](../requirements/AGT-04-model-check-limits.md), [SRV-04](../requirements/SRV-04-check-activation.md) |
 
 ## 왜 바꾸는가
@@ -38,7 +38,7 @@ flowchart LR
 ## 규칙
 
 1. **서버에 접속하는 것은 수집기뿐이다.** 서버에서 실행하는 명령과 인자는 관리자가 관리하는 사실 목록에서만 나온다. 모델이나 점검이 정한 값은 명령에 들어가지 않는다.
-2. **스냅숏에는 비밀이 없다.** 설정 파일은 수집기 메모리에서 파싱해 사실 목록의 키만 남기고 본문은 바로 버린다. 값은 참·거짓, 숫자, 버전, 정해진 선택지처럼 타입이 있는 형태로만 담는다. 배너도 제품과 버전만 꺼내고 원문은 버린다. 대상 서버에는 아무것도 설치하지 않는다.
+2. **스냅숏에는 비밀이 없다.** 설정 파일은 수집기 메모리에서 파싱해 사실 목록의 키만 남기고 본문은 바로 버린다. 값은 참·거짓, 숫자, 버전, 정해진 선택지처럼 타입이 있는 형태로만 담고, 항목이 약속한 타입이 아닌 값은 수집기가 버린다. 비밀 파일인지는 경로로 정하므로 항목을 쓴 사람이 바꿀 수 없다. 배너도 제품과 버전만 꺼내고 원문은 버린다. 대상 서버에는 아무것도 설치하지 않는다.
 3. **점검은 스냅숏에 대한 식이다.** 입출력이 없으니 반드시 끝나고, 같은 스냅숏에서는 항상 같은 판정이 나온다.
 4. **모델이 쓴 점검은 결과를 더하기만 한다.** 발견을 추가하거나 우선순위를 올릴 수는 있지만, 취약점 대조 결과를 지우거나 낮출 수는 없다. 점검은 고칠 수 없고 새 판으로만 저장된다. 억제와 심각도 하향은 관리자만 하고 사유와 만료일을 남긴다.
 5. **모델은 서버의 원본 출력을 보지 않는다.** 점검을 쓸 때는 사실 목록(이름과 타입)과 합성 예시만 본다. 결과를 설명할 때는 판정과, 비밀이 아닌 것으로 분류된 사실 값만 본다.
@@ -84,25 +84,19 @@ flowchart LR
 - 서버 쪽에서 강제하지 않으므로, 에이전트 서버가 침해되면 점검 계정 권한으로 명령을 실행할 수 있다. 점검 계정은 일반 계정이라 피해는 그 권한 안에 머문다 (SRV-03).
 - 사실 목록에 넣은 키의 값에 비밀이 섞여 있으면 걸러지지 않는다. 값의 타입을 좁게 정해 줄인다.
 - root 권한까지 장악된 서버가 거짓으로 답하면 알 수 없다. 스냅숏끼리 비교해 버전이 내려가는 것 같은 이상한 변화를 찾는 정도다.
+- 모델은 초안 점검을 실제 스냅숏으로 판정해 볼 수 있으므로, 이를 반복하면 사실 값을 한 비트씩 알아낼 수 있다. 사실 목록의 값에는 비밀이 없다는 규칙 2에 기대며, 자유 문자열 사실을 모델 점검에 허용할지는 정하지 않았다 (AGT-04).
 
-## 코드에 반영할 것
+## 코드 구조
 
-아직 반영하지 않았다. 함수의 형태가 바뀌는 것이 있으므로 구현하기 전에 확인을 받는다.
-
-| 지금 | 바꿀 것 |
+| 모듈 | 맡은 일 |
 |---|---|
-| `CheckLanguage.evaluate(check, target)` | `evaluate(check, snapshot)`. 입출력이 없는 동기 함수 |
-| `Probe.read(target, subject)` | 사실 목록의 항목을 받아 사실을 낸다. 점검이 `subject`를 정하지 않는다 |
-| `commands.read_file(path)`처럼 인자를 받는 명령 | 사실 목록에 등록된 경로와 이름만 받는다 |
-| `Scanner` | 수집과 판정으로 나눈다. `Snapshot`, `SnapshotStore`, `FactCatalog`를 새로 만든다 |
-| `Inventory` | 지금 형태 그대로 스냅숏의 일부가 된다 |
-| `Observation.private_values` | 없앤다. 본문은 수집기 밖으로 나가지 않는다 |
-| `ApprovalStore` | `CheckStore`의 초안·활성 상태와 판으로 대체한다 |
-| 도구 `schedule_check` | 지운다. `list_facts`, `propose_fact`를 새로 둔다 |
-| 도구 `run_check` | 최신 스냅숏으로 판정한다. 서버에 접속하지 않는다 |
-| CLI `server approve`, `server revoke` | 점검 활성화·비활성화 명령으로 바꾼다 |
+| `probes` | `FactCatalog`(사실 목록과 모델의 제안), `FactSpec`(항목 하나), `Probe.read(target, spec)` |
+| `snapshots` | `Collector`(서버를 읽는 유일한 부품), `Snapshot`, `SnapshotStore` |
+| `checks` | `CheckLanguage.evaluate(check, snapshot)`, `verify`(예시 검사), `CheckStore`(판과 활성화), `CheckExample`, `Activation` |
+| `scan` | `Evaluator`(스냅숏으로 판정), `Scanner`(수집, 저장, 판정을 잇는다), `ScheduledScan` |
+| `assistant` | 도구: `list_servers`, `list_facts`, `scan_server`, `write_check`, `run_check`, `request_activation`, `propose_fact` |
 
-AGENTS.md의 "본문은 `Observation.private_values`에만 담는다" 규칙도 코드를 바꿀 때 함께 고친다.
+이전 구조에서 없앤 것은 `ApprovalStore`, `ApprovalRequiredError`, `Observation.private_values`, 도구 `schedule_check`, CLI `server approve`·`server revoke`다. 대신 CLI에 `check`(활성화. 활성화 전에 내용, 이전 판과의 차이, 예시를 보여 주고 확인받는다), `fact`(제안 검토), `scheduled-scan --advisories-only`(접속 없이 다시 판정)를 두었다.
 
 ## 요구사항 변경
 

@@ -1,6 +1,7 @@
 """The complete list of commands that may run on a server (SEC-01).
 
-All of them only read. Give each a time limit (SEC-03).
+All of them only read. Give each a time limit (SEC-03). Arguments come only from the fact catalog and
+the server registration, never from checks or the model (CHK-06).
 """
 
 from collections.abc import Iterable
@@ -50,6 +51,7 @@ def file_status(path: str) -> ReadCommand:
 
 
 def read_file(path: str) -> ReadCommand:
+    """Read a file. Its contents must not leave the probe that parses it (CHK-06)."""
     raise NotImplementedError
 
 

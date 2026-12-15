@@ -1,7 +1,9 @@
 """Read-only access to registered servers over SSH (SRV-02, SEC-01).
 
 Every command that may run on a server is defined in commands.py. Do not build commands elsewhere.
-Reading files as root (SRV-05) and restricting the SSH key (SRV-03) are still proposals.
+Only the collector in `snapshots` opens sessions; probes and package collectors read through the
+Target it gives them (CHK-06). Nothing is installed on servers (SRV-03), and the root read helper is
+optional (SRV-05).
 """
 
 from agent.access.command_result import CommandResult

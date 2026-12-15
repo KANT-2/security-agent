@@ -44,12 +44,22 @@ class Assistant:
         return await self._run(thread_id, None)
 
     async def resume(self, thread_id: str) -> Reply:
-        """Continue after the administrator has decided on an approval request."""
-        return await self._run(thread_id, Command(resume=True))
+        """Continue after the administrator has decided on the activation requests (SRV-04).
+
+        Every pending request is answered at once. The answer carries no decision: the tool reads
+        it from the store.
+        """
+        config = self._config(thread_id)
+        state = await self._agent.aget_state(config)
+        answers = {pending.id: True for pending in state.interrupts}
+        return await self._run(thread_id, Command(resume=answers))
 
     async def _run(self, thread_id: str, value: Any) -> Reply:
-        config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
-        result = await self._agent.ainvoke(value, config)
+        result = await self._agent.ainvoke(value, self._config(thread_id))
         if interrupts := result.get("__interrupt__"):
-            return Reply(approval_request=interrupts[0].value)
+            return Reply(activation_requests=tuple(pending.value for pending in interrupts))
         return Reply(result["messages"][-1].text)
+
+    @staticmethod
+    def _config(thread_id: str) -> RunnableConfig:
+        return {"configurable": {"thread_id": thread_id}}
