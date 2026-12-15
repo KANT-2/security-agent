@@ -168,3 +168,14 @@ def test_database_is_upgraded_with_the_owner_and_partitions_made_as_the_app(
 def test_unset_database_settings_are_named(app, run, capsys):
     assert run("db", "upgrade") == 1
     assert capsys.readouterr().err.startswith("vuln-agent: Set DATABASE_OWNER_URL to ")
+
+
+def test_first_administrator_is_made_once_from_the_command_line(
+    app, run, monkeypatch, capsys, postgres, no_users
+):
+    monkeypatch.setenv("DATABASE_URL", postgres.app_url)
+    assert run("user", "create-admin", "admin") == 0
+    assert run("user", "create-admin", "second") == 1
+    assert "An administrator exists" in capsys.readouterr().err
+    assert run("user", "list") == 0
+    assert capsys.readouterr().out == "admin  admin  approved\n"
