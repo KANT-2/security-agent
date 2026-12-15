@@ -27,6 +27,7 @@ def test_default_effort_of_each_task():
         ModelTask.CLASSIFY: LOW,
         ModelTask.WRITE_CHECK: HIGH,
         ModelTask.EXPLAIN: MEDIUM,
+        ModelTask.SUMMARIZE: LOW,
     }
 
 

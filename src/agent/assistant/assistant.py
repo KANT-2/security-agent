@@ -7,6 +7,7 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
+from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.assistant.hook_model import HookModel
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
@@ -16,8 +17,9 @@ from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
+from agent.assistant.summarizer import Summarizer
 from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
-from agent.assistant.task_context import TaskContext
+from agent.assistant.task_context import CURRENT_TASK, TaskContext
 from agent.assistant.task_end import TaskEnd
 from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_runner import TaskRunner
@@ -43,6 +45,8 @@ class Assistant:
     ) -> None:
         chat_model = create_model(model)
         effort = effort_settings(model, chat_model, ModelTask.CHAT)
+        summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
+        summarizer = Summarizer(HookModel(chat_model.bind(**summary_effort), redactor), redactor)
         self._model = model
         self._redactor = redactor
         self._agent = create_agent(
@@ -51,6 +55,7 @@ class Assistant:
             # Redaction runs right after the prompt is built, so nothing after it sees an address
             # (SEC-04).
             middleware=[
+                CompactionMiddleware(chat_model, summarizer.summarize),
                 SystemPromptMiddleware(PromptBuilder(tools)),
                 RedactionMiddleware(redactor),
                 ReasoningEffortMiddleware(effort),
@@ -109,13 +114,18 @@ class Assistant:
                 outcome,
                 tools=tuple(call["name"] for m in replies for call in m.tool_calls),
                 reports=tuple(context.reports),
-                input_tokens=sum(u["input_tokens"] for u in usage),
-                output_tokens=sum(u["output_tokens"] for u in usage),
+                # The context counts the calls outside the conversation: hooks and summaries.
+                input_tokens=sum(u["input_tokens"] for u in usage) + context.input_tokens,
+                output_tokens=sum(u["output_tokens"] for u in usage) + context.output_tokens,
                 failure=error.kind if isinstance(error, ModelFailureError) else None,
                 error=type(error).__name__ if error and not model_failed else "",
             )
 
-        end, result = await self._runner.run(start, work, finish)
+        task = CURRENT_TASK.set(context)
+        try:
+            end, result = await self._runner.run(start, work, finish)
+        finally:
+            CURRENT_TASK.reset(task)
         if result is None:
             return Reply(stop_reason=end.stop_reason)
         if interrupts := result.get("__interrupt__"):

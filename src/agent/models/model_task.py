@@ -19,6 +19,8 @@ class ModelTask(StrEnum):
     WRITE_CHECK = "write_check"
     # Explaining a verdict that code has already made (AGT-02).
     EXPLAIN = "explain"
+    # Summarizing the start of a long conversation. Verdicts are not carried over (#51).
+    SUMMARIZE = "summarize"
 
     @property
     def effort(self) -> ReasoningEffort:
@@ -27,4 +29,5 @@ class ModelTask(StrEnum):
             ModelTask.CLASSIFY: ReasoningEffort.LOW,
             ModelTask.WRITE_CHECK: ReasoningEffort.HIGH,
             ModelTask.EXPLAIN: ReasoningEffort.MEDIUM,
+            ModelTask.SUMMARIZE: ReasoningEffort.LOW,
         }[self]
