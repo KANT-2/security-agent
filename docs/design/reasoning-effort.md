@@ -1,0 +1,61 @@
+# 추론 강도 설계
+
+| 항목 | 값 |
+|---|---|
+| 상태 | 2026-12-15에 정했다. 대화(`chat`)와 대화 밖 호출 함수까지 만들었다 |
+| 관련 이슈 | #36, #41, #42, #43 |
+| 관련 요구사항 | [MDL-01](../requirements/MDL-01-model-selection.md), [MDL-04](../requirements/MDL-04-no-automatic-fallback.md) |
+
+## 원칙
+
+- 강도는 사용자가 고른 모델 안에서만 바꾼다. 모델은 바꾸지 않는다 (MDL-01).
+- 실패해도 강도를 올리거나 다른 모델로 다시 보내지 않는다. `ModelFailureError`로 알리고 사용자가 다시 시도한다 (MDL-04).
+- 모델이 그 강도를 지원하는지 모르면 보내지 않고 모델의 기본값으로 부른다. 모르는 옵션 때문에 오류가 나면 대화가 멈추기 때문이다.
+- 처음에는 사용자가 작업별 강도를 바꾸지 않는다. 모델 선택 화면(WEB-01)을 만들 때 다시 정한다.
+
+## 강도 단계
+
+공통 단계는 `low`, `medium`, `high` 세 가지다 (`ReasoningEffort`).
+
+| 제공사 | 지원하는 값 (설치된 버전에서 확인) |
+|---|---|
+| Anthropic (langchain-anthropic 1.9.1) | `low`, `medium`, `high`, `xhigh`, `max` |
+| OpenAI (langchain-openai 1.8.9) | `minimal`, `low`, `medium`, `high` |
+| Google (langchain-google-genai 4.6.0) | `minimal`, `low`, `medium`, `high`, `xhigh` |
+
+세 곳 모두 있는 값만 쓴다.
+
+## 작업별 기본값
+
+`ModelTask`에 둔다. 다른 모듈(분류, 점검 작성)도 불러올 수 있게 가장 앞 모듈인 `models`에 있다.
+
+| 작업 | `ModelTask` | 강도 | 이유 |
+|---|---|---|---|
+| 사용자와의 대화 | `chat` | `medium` | 대화 중에 강도가 바뀌면 프롬프트 캐시가 깨질 수 있어 하나로 둔다 |
+| 이벤트 분류 (#32) | `classify` | `low` | 정해진 세 가지 중 하나를 고르고 자주 돈다. 판정은 코드가 한다 (AGT-03) |
+| 점검 작성과 예시 (#33) | `write_check` | `high` | 점검 언어로 정확히 써야 하고 예시를 모두 맞혀야 저장된다 (AGT-04) |
+| 결과 설명 (AGT-02) | `explain` | `medium` | 판정은 이미 나와 있고 설명만 한다 |
+
+영향 분석(#34)은 모델을 쓰기로 정해지면 더한다.
+
+## 제공사마다 다른 옵션
+
+세 제공사 모두 같은 이름 `reasoning_effort`를 호출할 때마다 받고, 각자의 옵션으로 바꾼다. 그래서 변환 표는 두지 않는다.
+
+| 제공사 | `reasoning_effort="low"`가 바뀌는 옵션 |
+|---|---|
+| Anthropic | `output_config.effort = "low"`, `thinking = {"type": "adaptive"}` |
+| OpenAI | `reasoning_effort = "low"` (Responses API에서는 `reasoning.effort`) |
+| Google | `thinking_config.thinking_level = LOW` |
+
+남는 일은 그 모델이 그 강도를 지원하는지 보는 것이다. `ModelProvider.effort_settings()`가 한다.
+
+- `HostedProvider`: 모델 프로필(`model.profile["reasoning_effort_levels"]`)에 그 강도가 있을 때만 보낸다. 프로필이 비어 있는 모델(예: `claude-haiku-5-5`, `gpt-4.1`)과 일부 단계만 있는 모델(예: `gemini-3-pro-preview`는 `low`, `high`만)은 없는 단계를 보내지 않는다.
+- `OpenAICompatibleProvider`: vLLM, Ollama 같은 서버는 이 옵션을 모를 수 있다. `OPENAI_COMPATIBLE_REASONING_EFFORT=true`일 때만 보낸다.
+- 새 제공사는 기본 구현(`{}`)을 그대로 두면 강도 없이 불린다.
+
+## 부르는 방법
+
+- **대화 안:** `ReasoningEffortMiddleware`가 모델을 부를 때마다 `chat` 강도 설정을 `model_settings`에 더한다. LangChain은 `request.model.bind(**request.model_settings)`(도구가 있으면 `bind_tools(..., **model_settings)`)로 부르므로 모델 객체는 그대로이고 설정만 붙는다.
+- **미들웨어 순서:** 가림 → 강도 → 실패 처리. 가림이 가장 먼저 돈다 (SEC-04).
+- **대화 밖:** `create_task_model(spec, task)`가 같은 설정을 붙인 모델을 돌려준다. 분류(#32), 점검 작성(#33)처럼 따로 한 번 부르는 호출에 쓴다. 대화 밖 작업에 쓸 모델은 관리자가 설정에서 고른다 (AGT-05).
