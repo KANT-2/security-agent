@@ -1,6 +1,6 @@
 import pytest
 
-from agent.settings import data_dir
+from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 
 
 def test_missing_data_directory_is_created_for_this_account_only(tmp_path, monkeypatch):
@@ -26,3 +26,18 @@ def test_path_that_cannot_be_a_directory_is_rejected(tmp_path, monkeypatch):
         monkeypatch.setenv("VULN_AGENT_DATA_DIR", str(path))
         with pytest.raises(ValueError, match="Could not create VULN_AGENT_DATA_DIR"):
             data_dir()
+
+
+@pytest.mark.parametrize(
+    ("read", "name"), [(database_url, "DATABASE_URL"), (database_owner_url, "DATABASE_OWNER_URL")]
+)
+def test_missing_database_url_is_named(read, name):
+    with pytest.raises(ValueError, match=f"Set {name}"):
+        read()
+
+
+def test_app_role_has_a_default_and_must_be_plain(monkeypatch):
+    assert database_app_role() == "vuln_agent_app"
+    monkeypatch.setenv("DATABASE_APP_ROLE", "app; DROP TABLE servers")
+    with pytest.raises(ValueError, match="DATABASE_APP_ROLE"):
+        database_app_role()

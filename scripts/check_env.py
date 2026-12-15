@@ -1,4 +1,4 @@
-"""Check package versions, model and channel settings, and the LangSmith connection.
+"""Check package versions, model, channel and database settings, and the LangSmith connection.
 
 Never prints key values.
 """
@@ -14,6 +14,8 @@ from langsmith.utils import LangSmithError
 
 from agent.models import PROVIDERS
 from agent.notify import CHANNELS
+from agent.settings import database_url
+from agent.storage import Database, DatabaseError
 
 
 def main() -> int:
@@ -29,6 +31,16 @@ def main() -> int:
             missing = option.missing_setting()
             state = f"{missing} is not set" if missing else f"ready, sends to: {option.destination}"
             print(f"  {option.label}: {state}")
+
+    print("Database")
+    for name in ("DATABASE_URL", "DATABASE_OWNER_URL"):
+        print(f"  {name}: {'set' if os.getenv(name) else 'not set'}")
+    if os.getenv("DATABASE_URL"):
+        try:
+            with Database(database_url(), timeout=5):
+                print("  connected as the app role")
+        except DatabaseError as error:
+            print(f"  {error}")
 
     print("LangSmith")
     print(f"  tracing={os.getenv('LANGSMITH_TRACING', 'false')}")
