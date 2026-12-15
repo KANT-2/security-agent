@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import create_autospec
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.assistant import (
@@ -13,6 +13,7 @@ from agent.assistant import (
     build_tools,
     model_failure_middleware,
 )
+from agent.assistant.prompt_builder import PromptBuilder
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
 from agent.models import ModelTask, create_task_model
 from agent.probes import FactCatalog
@@ -168,3 +169,19 @@ def test_failure_is_not_retried_at_a_higher_effort(start, add_model):
     with pytest.raises(ModelFailureError):
         asyncio.run(assistant.ask("t", "Hi"))
     assert add_model.efforts == ["medium"]
+
+
+def test_model_gets_the_built_system_prompt(start, add_model):
+    asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
+    [[system, *_]] = add_model.sent
+    assert isinstance(system, SystemMessage)
+    assert system.content.startswith("You help administrators")
+    assert "- request_activation:" in system.content
+
+
+def test_system_prompt_is_redacted_too(start, add_model, monkeypatch):
+    # A summary of earlier turns could repeat an address the user typed.
+    monkeypatch.setattr(PromptBuilder, "build", lambda self: "<summary>10.0.0.1</summary>")
+    asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
+    [[system, *_]] = add_model.sent
+    assert system.content == "<summary>web1</summary>"

@@ -7,11 +7,12 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
+from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddleware
 from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
-from agent.assistant.system_prompt import SYSTEM_PROMPT
+from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
 from agent.models import ModelTask, create_model, effort_settings
 
 
@@ -33,9 +34,10 @@ class Assistant:
         self._agent = create_agent(
             chat_model,
             tools,
-            system_prompt=SYSTEM_PROMPT,
-            # Redaction runs first, so nothing after it sees an address (SEC-04).
+            # Redaction runs right after the prompt is built, so nothing after it sees an address
+            # (SEC-04).
             middleware=[
+                SystemPromptMiddleware(PromptBuilder(tools)),
                 RedactionMiddleware(redactor),
                 ReasoningEffortMiddleware(effort_settings(model, chat_model, ModelTask.CHAT)),
                 ModelFailureMiddleware(),
