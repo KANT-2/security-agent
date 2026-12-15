@@ -8,9 +8,13 @@ history.
 from agent.settings import ROLE_NAME
 
 
-def grant_state(table: str, role: str) -> str:
-    """Let the app role read, add, change and delete rows."""
-    return f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_name(table)} TO {_name(role)}"
+def grant_state(table: str, role: str, *, delete: bool = True) -> str:
+    """Let the app role read, add and change rows, and delete them unless `delete` is False.
+
+    Rows that logs point to, such as users, are kept: pass delete=False for those.
+    """
+    privileges = "SELECT, INSERT, UPDATE" + (", DELETE" if delete else "")
+    return f"GRANT {privileges} ON {_name(table)} TO {_name(role)}"
 
 
 def grant_log(table: str, role: str) -> str:

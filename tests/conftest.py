@@ -151,3 +151,12 @@ def database(postgres):
     """The database as the agent sees it: connected as the app role."""
     with Database(postgres.app_url, max_size=2) as database:
         yield database
+
+
+@pytest.fixture
+def no_users(postgres):
+    """Start without users. Truncating needs the owner: the app role may not delete history."""
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        owner.execute(
+            "TRUNCATE users, user_events, user_sessions, user_preferences RESTART IDENTITY"
+        )

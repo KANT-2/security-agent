@@ -123,6 +123,15 @@ vuln-agent scheduled-scan --notify email --notify slack
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
 
+### 사용자
+
+웹 화면은 관리자가 승인한 사용자만 쓸 수 있습니다. 첫 관리자는 명령줄에서 만들고, 그 뒤의 사용자는 웹 화면에서 가입한 뒤 관리자가 승인합니다. 로그인 방식(비밀번호, SSO)은 아직 정하지 않았습니다.
+
+```bash
+vuln-agent user create-admin admin   # 관리자가 아직 없을 때만 됩니다.
+vuln-agent user list
+```
+
 ## 개발
 
 ```bash
@@ -144,6 +153,7 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 | 모듈 | 하는 일 |
 |---|---|
 | `storage` | Postgres 연결, 마이그레이션 실행, 앱 역할의 권한과 월 파티션 |
+| `users` | 웹 화면의 사용자, 관리자 승인, 세션, 답변 설정 |
 | `models` | 모델 선택 |
 | `notify` | 알림 전송 |
 | `results` | 점검 결과의 형식 |

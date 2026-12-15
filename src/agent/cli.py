@@ -17,6 +17,7 @@ from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 from agent.storage import Database, DatabaseError, upgrade
+from agent.users import UserError, UserStore
 
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
@@ -114,6 +115,19 @@ async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
     with Database(database_url()) as database:
         created = database.ensure_partitions()
     print(f"The database is up to date. Created {created} monthly partitions.")
+
+
+async def create_admin(app: Application, args: argparse.Namespace) -> None:
+    with Database(database_url()) as database:
+        user = UserStore(database).create_admin(args.login)
+    print(f"Created the administrator {user.login}. They approve other users on the web page.")
+
+
+async def list_users(app: Application, args: argparse.Namespace) -> None:
+    with Database(database_url()) as database:
+        users = UserStore(database).all()
+    for user in users:
+        print(f"{user.login}  {user.role}  {user.status}")
 
 
 def _print_check(app: Application, name: str, version: int) -> None:
@@ -232,6 +246,15 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser(
         "upgrade", help="apply migrations and create the coming monthly partitions"
     ).set_defaults(handler=upgrade_database)
+
+    user = commands.add_parser("user", help="manage users of the web page")
+    actions = user.add_subparsers(required=True, metavar="ACTION")
+    admin = actions.add_parser(
+        "create-admin", help="add the first administrator; later ones are approved on the web page"
+    )
+    admin.add_argument("login")
+    admin.set_defaults(handler=create_admin)
+    actions.add_parser("list", help="list users").set_defaults(handler=list_users)
     return parser
 
 
@@ -247,6 +270,7 @@ def main() -> int:
         FactError,
         NotificationError,
         DatabaseError,
+        UserError,
         ValueError,
     ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)
