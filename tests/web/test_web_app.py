@@ -1,0 +1,261 @@
+import json
+from pathlib import Path
+from unittest.mock import create_autospec
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent.application import Application
+from agent.assistant import Redactor, model_failure_middleware
+from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
+from agent.models import PROVIDERS
+from agent.results import Status
+from agent.servers import Server, ServerError
+from agent.snapshots import Snapshot
+from agent.web import create_app
+
+GUARD = {"X-Vuln-Agent": "1"}
+END = ("end", {"reports": [], "stop_reason": ""})
+WEB1 = Server("web1", "10.0.0.1", "scan", Path("/home/admin/.ssh/scan"), "ssh-ed25519 AAAAHOSTKEY")
+
+
+@pytest.fixture
+def application(tmp_path, monkeypatch):
+    application = Application(tmp_path)
+    monkeypatch.setattr(application.servers, "all", lambda: [WEB1])
+    monkeypatch.setattr(application.servers, "get", lambda name: _get(name))
+    # Not filled in yet; the assistant tests stand in for them the same way.
+    monkeypatch.setattr(Redactor, "redact", lambda self, messages: messages)
+    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+    return application
+
+
+@pytest.fixture
+def client(application):
+    return TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+
+
+def events(response):
+    """Parse a server-sent event stream into (event, data) pairs."""
+    assert response.headers["content-type"].startswith("text/event-stream")
+    parsed = []
+    for block in response.text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        parsed.append((fields["event"], json.loads(fields["data"])))
+    return parsed
+
+
+def test_reply_is_streamed_as_events(client, add_model):
+    """WEB-01: text arrives in pieces, and the stream always ends with end."""
+    model = add_model("a", AIMessage("Hello there"))
+    response = client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
+    received = events(response)
+    assert [data["text"] for event, data in received if event == "text"] == ["Hello", " ", "there"]
+    assert received[-1] == END
+
+
+def test_model_failure_lets_the_user_pick_another_model(client, add_model):
+    """MDL-04: the failure is reported, and the same conversation can be retried."""
+    first = add_model("a", AIMessage("Hello"), TimeoutError("too slow"))
+    client.post("/api/chat/t1/messages", json={"model": first, "text": "Hi"})
+    response = client.post("/api/chat/t1/messages", json={"model": first, "text": "Scan web1"})
+    assert events(response)[-2:] == [
+        ("model_failure", {"kind": "error", "reason": "TimeoutError: too slow"}),
+        END,
+    ]
+
+    second = add_model("b", AIMessage("Done"))
+    received = events(client.post("/api/chat/t1/retry", json={"model": second}))
+    assert received == [("text", {"text": "Done"}), END]
+
+
+def test_picked_reasoning_effort_reaches_the_model(client, add_model):
+    """MDL-01: the level the user picked is used, and none is sent unless one is picked."""
+    model = add_model("a", AIMessage("Hello"), TimeoutError("too slow"))
+    client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
+    client.post("/api/chat/t1/messages", json={"model": model, "effort": "high", "text": "Hi"})
+    other = add_model("b", AIMessage("Again"))
+    response = client.post("/api/chat/t1/retry", json={"model": other, "effort": "low"})
+    assert events(response)[-1] == END
+    assert add_model.efforts == [None, "high", "low"]
+
+    body = {"model": model, "effort": "max", "text": "Hi"}
+    received = events(client.post("/api/chat/t1/messages", json=body))
+    assert received[-1][0] == "error"
+    assert "takes reasoning effort low, high" in received[-1][1]["detail"]
+
+
+def test_unknown_model_is_an_error_event(client):
+    response = client.post("/api/chat/t1/messages", json={"model": "nope:x", "text": "Hi"})
+    [(event, data)] = events(response)
+    assert event == "error" and "Unknown provider" in data["detail"]
+
+
+def test_conversation_ids_are_made_by_the_server(client):
+    first, second = (client.post("/api/chat").json()["id"] for _ in range(2))
+    assert first != second and len(first) == 32
+
+
+def test_activation_request_comes_with_its_id(client, add_model, checks):
+    call = {"name": "request_activation", "args": {"name": "ports", "version": 2, "server": "web1"}}
+    model = add_model("a", AIMessage("", tool_calls=[{**call, "id": "1"}]))
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    assert [event for event, _ in received] == ["tool_start", "activation_request", "end"]
+    [request] = received[1][1]["requests"]
+    assert request.pop("id")
+    assert request == {
+        "type": "activation",
+        "check": "ports",
+        "version": 2,
+        "source": "v2",
+        "server": "web1",
+    }
+
+
+def test_turn_of_a_busy_conversation_is_refused(application, add_model, monkeypatch):
+    """#48: a second tab cannot run the same conversation while a turn is still going."""
+    model = add_model("a", AIMessage("unused"))
+    conversations = Application.conversations(application, InMemorySaver())
+    monkeypatch.setattr(application, "conversations", lambda checkpointer: conversations)
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    running = conversations.start(model, "t1")
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    assert [event for event, _ in received] == ["error"]
+    assert "still answering" in received[0][1]["detail"]
+    running.close()
+
+
+def test_changes_need_the_header(application):
+    """CSRF: another site can send a form, but not a custom header."""
+    client = TestClient(create_app(application, hosts=["testserver"]))
+    assert client.post("/api/checks/ports/2/dismiss").status_code == 403
+    assert client.get("/api/servers").status_code == 200
+
+
+def test_other_host_names_are_refused(application):
+    """A site that points its own name at this computer cannot reach the app."""
+    client = TestClient(create_app(application), headers=GUARD)
+    refused = client.get("/api/servers", headers={"Host": "attacker.example:8000"})
+    assert refused.status_code == 400
+    assert "--allow-host attacker.example" in refused.text
+    for host in ("127.0.0.1:8000", "localhost", "LOCALHOST:5173"):
+        assert client.get("/api/servers", headers={"Host": host}).status_code == 200
+
+
+def test_trusted_proxy_name_can_be_allowed(application):
+    """VS Code port forwarding may bring its own host name."""
+    hosts = ["127.0.0.1", "localhost", "abc-8000.devtunnels.ms"]
+    client = TestClient(create_app(application, hosts=hosts), headers=GUARD)
+    assert client.get("/api/servers", headers={"Host": "abc-8000.devtunnels.ms"}).status_code == 200
+
+
+def test_browser_gets_no_keys(client, monkeypatch):
+    """WEB-01: neither model API keys nor SSH keys reach the browser."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-123")
+    servers = client.get("/api/servers")
+    models = client.get("/api/models")
+    assert servers.json() == [{"name": "web1", "user": "scan", "address": "10.0.0.1", "port": 22}]
+    for text in ("sk-ant-test-123", ".ssh/scan", "HOSTKEY"):
+        assert text not in servers.text + models.text
+    assert models.json()[0]["destination"] == "Anthropic"
+
+
+def test_only_configured_models_are_offered(client, monkeypatch):
+    """MDL-01: a provider without its setting is not in the list."""
+    assert client.get("/api/models").json() == []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-123")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_BASE_URL", "http://llm.internal:8000/v1")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_MODELS", "qwen3:8b")
+    models = client.get("/api/models").json()
+    assert {m["provider"] for m in models} == {"anthropic", "openai_compatible"}
+    opus = next(m for m in models if m["id"] == "anthropic:claude-opus-5-5")
+    assert (opus["name"], opus["provider_label"]) == ("Claude Opus 5.5", "Anthropic")
+    assert models[-1] == {
+        "id": "openai_compatible:qwen3:8b",
+        "name": "qwen3:8b",
+        "provider": "openai_compatible",
+        "provider_label": "OpenAI-compatible server",
+        "destination": "llm.internal:8000",
+        "efforts": [],
+        "default_effort": None,
+    }
+    # Effort levels are LangChain's, so updating LangChain updates them.
+    profile = PROVIDERS["anthropic"].profile("claude-opus-5-5")
+    assert opus["efforts"] == profile["reasoning_effort_levels"]
+
+
+def test_conversations_are_listed_read_and_deleted(client, add_model):
+    model = add_model("a", AIMessage("Hello there"))
+    client.post("/api/chat/t1/messages", json={"model": model, "text": "Is web1 safe?"})
+    [summary] = client.get("/api/chat").json()
+    assert (summary["thread_id"], summary["title"]) == ("t1", "Is web1 safe?")
+    transcript = client.get("/api/chat/t1").json()
+    assert [entry["role"] for entry in transcript["entries"]] == ["user", "agent"]
+    assert transcript["entries"][1]["parts"][0]["text"] == "Hello there"
+
+    assert client.delete("/api/chat/t1", headers={"X-Vuln-Agent": ""}).status_code == 403
+    assert client.delete("/api/chat/t1").status_code == 204
+    assert client.get("/api/chat/t1").status_code == 404
+    assert client.get("/api/chat").json() == []
+
+
+@pytest.fixture
+def checks(application, monkeypatch):
+    store = create_autospec(CheckStore, instance=True)
+    store.get.side_effect = lambda name, version: Check(name, f"v{version}", Author.MODEL, version)
+    store.activation.return_value = Activation(ActivationState.SOME_SERVERS, ("web1",))
+    example = Snapshot("example", _now(), facts={"sshd.port": 22})
+    store.examples.return_value = [CheckExample(Status.VULNERABLE, example)]
+    monkeypatch.setattr(application, "checks", store)
+    return store
+
+
+def test_check_is_shown_with_its_previous_version_and_examples(application, checks):
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    detail = client.get("/api/checks/ports/2").json()
+    assert (detail["source"], detail["previous_source"]) == ("v2", "v1")
+    assert detail["examples"] == [
+        {"expected": "vulnerable", "facts": {"sshd.port": 22}, "packages": []}
+    ]
+    assert detail["activation"] == "active on web1"
+
+
+@pytest.mark.parametrize(("body", "server"), [({"server": "web1"}, "web1"), ({}, None)])
+def test_check_is_activated_on_one_server_or_all(application, checks, body, server):
+    """SRV-04: the administrator's decision goes to the store, not through the conversation."""
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    assert client.post("/api/checks/ports/2/activate", json=body).status_code == 200
+    checks.activate.assert_called_once_with("ports", 2, server)
+
+
+def test_unregistered_server_cannot_be_named(application, checks):
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    response = client.post("/api/checks/ports/2/activate", json={"server": "10.0.0.9"})
+    assert (response.status_code, response.json()) == (400, {"detail": "Unknown server '10.0.0.9'"})
+    checks.activate.assert_not_called()
+
+
+def test_unfinished_parts_answer_501(client):
+    assert client.get("/api/checks").status_code == 501
+
+
+def test_built_frontend_is_served(application, tmp_path):
+    built = tmp_path / "dist"
+    built.mkdir()
+    (built / "index.html").write_text("<title>vuln-agent</title>")
+    client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
+    assert "vuln-agent" in client.get("/").text
+
+
+def _get(name):
+    if name != "web1":
+        raise ServerError(f"Unknown server {name!r}")
+    return WEB1
+
+
+def _now():
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC)

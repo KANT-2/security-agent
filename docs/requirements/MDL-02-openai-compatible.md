@@ -18,6 +18,7 @@ vLLM, Ollama, OpenRouter처럼 OpenAI API와 호환되는 서버의 모델을 �
 ## 세부 조건
 
 - 서버 주소와 키는 `OPENAI_COMPATIBLE_BASE_URL`과 `OPENAI_COMPATIBLE_API_KEY`로 설정한다.
+- 모델 선택 목록에 보일 모델은 `OPENAI_COMPATIBLE_MODELS`에 쉼표로 나누어 적는다.
 - 실제 OpenAI 키를 호환 서버로 보내지 않는다.
 
 ## 인수 기준

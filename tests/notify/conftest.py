@@ -10,7 +10,7 @@ from agent.notify import Notification, get_channel
 
 @pytest.fixture
 def notification():
-    return Notification("새 취약점 1건", "web1: CVE-2024-6387")
+    return Notification("1 new vulnerability", "web1: CVE-2024-6387")
 
 
 @pytest.fixture

@@ -115,6 +115,7 @@ def build_tools(
             return f"{name} was written by an administrator and needs no activation"
         interrupt(
             {
+                "type": "activation",
                 "check": check.name,
                 "version": check.version,
                 "source": check.source,

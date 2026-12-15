@@ -22,7 +22,7 @@ def closed():
 
 @pytest.fixture
 def created():
-    """The assistants built, by model, in order."""
+    """The assistants built, by model and effort, in order."""
     return {}
 
 
@@ -35,12 +35,13 @@ def conversations(created, closed):
         finally:
             closed.append(True)
 
-    def create(model):
-        assert model not in created, "built twice"
-        created[model] = create_autospec(Assistant, instance=True)
+    def create(model, effort):
+        key = (model, effort)
+        assert key not in created, "built twice"
+        created[key] = create_autospec(Assistant, instance=True)
         for name in ("stream_ask", "stream_retry", "stream_resume"):
-            getattr(created[model], name).side_effect = answer
-        return created[model]
+            getattr(created[key], name).side_effect = answer
+        return created[key]
 
     return Conversations(create)
 
@@ -52,10 +53,21 @@ def collect(stream):
     return asyncio.run(run())
 
 
-def test_assistant_is_built_once_per_model(conversations, created):
-    for model, thread in (("a:x", "1"), ("a:x", "2"), ("b:y", "1")):
-        assert collect(conversations.start(model, thread).ask("Hi"))[-1] == END
-    assert list(created) == ["a:x", "b:y"]
+def test_assistant_is_built_once_per_model_and_effort(conversations, created):
+    for model, thread, effort in (
+        ("a:x", "1", None),
+        ("a:x", "2", None),
+        ("b:y", "1", None),
+        ("a:x", "3", "high"),
+        ("a:x", "4", "high"),
+    ):
+        assert collect(conversations.start(model, thread, effort).ask("Hi"))[-1] == END
+    assert list(created) == [("a:x", None), ("b:y", None), ("a:x", "high")]
+
+
+def test_answers_go_with_the_continuation(conversations, created):
+    collect(conversations.start("a:x", "1").resume({"q1": ["web1"]}))
+    created["a:x", None].stream_resume.assert_called_once_with("1", {"q1": ["web1"]})
 
 
 def test_second_turn_of_a_running_conversation_is_rejected(conversations):
@@ -88,7 +100,7 @@ def test_conversation_is_free_when_the_turn_fails(conversations, created):
         yield
 
     turn = conversations.start("a:x", "1")
-    created["a:x"].stream_retry.side_effect = failing
+    created["a:x", None].stream_retry.side_effect = failing
     with pytest.raises(RuntimeError):
         collect(turn.retry())
     conversations.start("a:x", "1").close()

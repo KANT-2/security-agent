@@ -1,5 +1,6 @@
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import aclosing
+from typing import Any
 
 from agent.assistant.assistant import Assistant
 from agent.assistant.stream_event import StreamEvent
@@ -23,8 +24,9 @@ class Turn:
     def retry(self) -> AsyncGenerator[StreamEvent, None]:
         return self._released(self._assistant.stream_retry(self._thread_id))
 
-    def resume(self) -> AsyncGenerator[StreamEvent, None]:
-        return self._released(self._assistant.stream_resume(self._thread_id))
+    def resume(self, answers: Mapping[str, Any] | None = None) -> AsyncGenerator[StreamEvent, None]:
+        """`answers` holds the answers to questions by request id (see Assistant.resume)."""
+        return self._released(self._assistant.stream_resume(self._thread_id, answers))
 
     def close(self) -> None:
         self._release()

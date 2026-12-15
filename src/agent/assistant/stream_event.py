@@ -12,8 +12,8 @@ class StreamEvent:
 
     - TEXT: `text`
     - TOOL_START, TOOL_END: `tool`, the name only
-    - ACTIVATION_REQUEST: `activation_requests`, as in Reply. Their source was written by the
-      model, so show it as text, never as HTML (SEC-06).
+    - ACTIVATION_REQUEST: `activation_requests`, as in Reply, each with its `id` and `type`. Their
+      source was written by the model, so show it as text, never as HTML (SEC-06).
     - MODEL_FAILURE: `failure` and `reason`
     - END: `reports`, the verdicts the tools made, and `stop_reason` if a prehook stopped the turn
     """

@@ -11,4 +11,4 @@ class ConsoleChannel(NotificationChannel):
         return None
 
     async def send(self, notification: Notification) -> None:
-        print(f"[알림] {notification.title}\n{notification.body}", flush=True)
+        print(f"[Notification] {notification.title}\n{notification.body}", flush=True)

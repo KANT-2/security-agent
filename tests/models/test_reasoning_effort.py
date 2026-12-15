@@ -23,7 +23,7 @@ def keys(monkeypatch):
 
 def test_default_effort_of_each_task():
     assert {task: task.effort for task in ModelTask} == {
-        ModelTask.CHAT: MEDIUM,
+        ModelTask.CHAT: None,
         ModelTask.CLASSIFY: LOW,
         ModelTask.WRITE_CHECK: HIGH,
         ModelTask.EXPLAIN: MEDIUM,
@@ -38,10 +38,12 @@ def test_default_effort_of_each_task():
         ("openai:gpt-5", ModelTask.CLASSIFY, {"reasoning_effort": "low"}),
         ("google_genai:gemini-3-pro-preview", ModelTask.WRITE_CHECK, {"reasoning_effort": "high"}),
         # The profile lists only low and high for this model.
-        ("google_genai:gemini-3-pro-preview", ModelTask.CHAT, {}),
+        ("google_genai:gemini-3-pro-preview", ModelTask.EXPLAIN, {}),
         # The profile has no effort levels for these models, so nothing is sent.
-        ("anthropic:claude-haiku-5-5", ModelTask.CHAT, {}),
-        ("openai:gpt-4.1", ModelTask.CHAT, {}),
+        ("anthropic:claude-haiku-5-5", ModelTask.EXPLAIN, {}),
+        ("openai:gpt-4.1", ModelTask.EXPLAIN, {}),
+        # A conversation has no task default: the user picks its effort.
+        ("anthropic:claude-opus-5-5", ModelTask.CHAT, {}),
     ],
 )
 def test_effort_is_sent_only_when_the_model_lists_it(spec, task, expected):
@@ -70,10 +72,10 @@ def test_each_provider_turns_the_effort_into_its_own_option():
 def test_compatible_server_gets_the_effort_only_when_enabled(monkeypatch):
     spec = "openai_compatible:qwen3:8b"
     model = create_model(spec)
-    assert effort_settings(spec, model, ModelTask.CHAT) == {}
+    assert effort_settings(spec, model, ModelTask.EXPLAIN) == {}
 
     monkeypatch.setenv("OPENAI_COMPATIBLE_REASONING_EFFORT", "true")
-    assert effort_settings(spec, model, ModelTask.CHAT) == {"reasoning_effort": "medium"}
+    assert effort_settings(spec, model, ModelTask.EXPLAIN) == {"reasoning_effort": "medium"}
 
 
 def test_task_model_is_bound_to_the_task_effort():

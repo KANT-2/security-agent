@@ -27,6 +27,7 @@ from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
 from agent.assistant.run_log_hook import RunLogHook
 from agent.assistant.summary_prompt import SUMMARY_PROMPT
+from agent.assistant.system_prompt import TOOL_RULES
 from agent.assistant.system_prompt_middleware import SUMMARY_MOVED
 from agent.assistant.task_outcome import TaskOutcome
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
@@ -79,7 +80,7 @@ def start(checks, scanner, monkeypatch):
     facts = create_autospec(FactCatalog, instance=True)
     tools = build_tools(servers, facts, checks, scanner)
     checkpointer = InMemorySaver()
-    return lambda model: Assistant(model, tools, redactor, checkpointer)
+    return lambda model, effort=None: Assistant(model, tools, redactor, checkpointer, effort)
 
 
 def test_everything_sent_to_the_model_is_redacted(start, add_model):
@@ -92,9 +93,15 @@ def test_everything_sent_to_the_model_is_redacted(start, add_model):
 def test_activation_request_waits_for_the_administrator(start, checks, add_model):
     assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
     reply = asyncio.run(assistant.ask("t", "Activate the ports check"))
-    assert reply.activation_requests == (
-        {"check": "ports", "version": 2, "source": "source", "server": "web1"},
-    )
+    [request] = reply.activation_requests
+    assert request.pop("id"), "the screen answers each request by its id"
+    assert request == {
+        "type": "activation",
+        "check": "ports",
+        "version": 2,
+        "source": "source",
+        "server": "web1",
+    }
     checks.get.assert_called_with("ports", 2)
 
     # Resuming is not an activation: the decision is read from the store.
@@ -151,6 +158,31 @@ def test_user_picks_another_model_after_a_failure(start, add_model, failure, kin
     assert [m.content for m in add_model.sent[-1][1:]] == ["Hi", "Hello", "Scan web1"]
 
 
+def test_answers_reach_the_pending_questions(start, add_model, monkeypatch):
+    """A question the model asks gets the user's answer when the conversation goes on."""
+    from langchain.tools import tool
+    from langgraph.types import interrupt
+
+    @tool
+    async def ask(question: str) -> str:
+        """Ask the user."""
+        return f"The user chose {interrupt({'type': 'question', 'question': question})}"
+
+    call = AIMessage("", tool_calls=[{"name": "ask", "args": {"question": "Which?"}, "id": "1"}])
+    model = add_model("a", call, AIMessage("Thanks"))
+    redactor = create_autospec(Redactor, instance=True)
+    redactor.redact.side_effect = lambda messages: messages
+    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+    monkeypatch.setitem(TOOL_RULES, "ask", "When you need the user to choose.")
+    assistant = Assistant(model, [ask], redactor, InMemorySaver())
+    [request] = asyncio.run(assistant.ask("t", "Hi")).activation_requests
+    assert (request["type"], request["question"]) == ("question", "Which?")
+
+    reply = asyncio.run(assistant.resume("t", {request["id"]: ["web1"], "other": ["ignored"]}))
+    assert reply.text == "Thanks"
+    assert add_model.sent[-1][-1].content == "The user chose ['web1']"
+
+
 def test_conversation_needs_a_model(start):
     with pytest.raises(ValueError, match="Unknown provider"):
         start("")
@@ -163,33 +195,38 @@ def test_unknown_tool_is_rejected(start, add_model):
     assert "rm_rf is not a valid tool" in add_model.sent[-1][-1].content
 
 
-def test_conversation_uses_the_chat_effort(start, add_model):
-    assistant = start(add_model("a", REQUEST, AIMessage("Still a draft"), supports_effort=True))
+def test_conversation_uses_the_effort_the_user_picked(start, add_model):
+    """MDL-01: every call of the conversation, tools and continuing included."""
+    model = add_model("a", REQUEST, AIMessage("Still a draft"), supports_effort=True)
+    assistant = start(model, "high")
     asyncio.run(assistant.ask("t", "Activate the ports check"))
     asyncio.run(assistant.resume("t"))
-    assert add_model.efforts == ["medium", "medium"]
+    assert add_model.efforts == ["high", "high"]
 
 
-def test_model_without_effort_support_runs_at_its_default(start, add_model):
+def test_without_a_pick_the_model_runs_at_its_default(start, add_model):
+    """No task default is put in: the screen shows the model's own default as the one used."""
     add_model("b", AIMessage("unused"), supports_effort=True)
-    reply = asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
+    reply = asyncio.run(
+        start(add_model("a", AIMessage("Hello"), supports_effort=True)).ask("t", "Hi")
+    )
     assert reply.text == "Hello"
     assert add_model.efforts == [None], "another model was called"
 
 
 def test_same_model_gets_the_effort_of_each_task(start, add_model):
     spec = add_model("a", AIMessage("Hello"), AIMessage("check"), supports_effort=True)
-    asyncio.run(start(spec).ask("t", "Hi"))
+    asyncio.run(start(spec, "low").ask("t", "Hi"))
     create_task_model(spec, ModelTask.WRITE_CHECK).invoke("Write a check")
-    assert add_model.efforts == ["medium", "high"]
+    assert add_model.efforts == ["low", "high"]
 
 
 def test_failure_is_not_retried_at_a_higher_effort(start, add_model):
     add_model("b", AIMessage("unused"), supports_effort=True)
-    assistant = start(add_model("a", TimeoutError("too slow"), supports_effort=True))
+    assistant = start(add_model("a", TimeoutError("too slow"), supports_effort=True), "low")
     with pytest.raises(ModelFailureError):
         asyncio.run(assistant.ask("t", "Hi"))
-    assert add_model.efforts == ["medium"]
+    assert add_model.efforts == ["low"]
 
 
 def test_model_gets_the_built_system_prompt(start, add_model):
@@ -282,6 +319,18 @@ def test_reply_carries_the_verdicts_of_code(start, add_model, scanner, recorder,
     ]
     assert recorder.ends[0].reports == reply.reports
     assert add_model.sent[-1][-1].content == "web1: ports is vulnerable"
+
+
+def test_hook_calls_the_model_at_the_picked_effort(start, add_model, recorder, monkeypatch):
+    class Ask(PreHook):
+        async def before(self, start, model):
+            await model([HumanMessage("Duplicate?")])
+            return PreDecision()
+
+    monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Ask(),))
+    spec = add_model("a", AIMessage("no"), AIMessage("Hello"), supports_effort=True)
+    asyncio.run(start(spec, "high").ask("t", "Hi"))
+    assert add_model.efforts == ["high", "high"]
 
 
 def test_hook_calls_the_chosen_model_redacted(start, add_model, recorder, monkeypatch):
@@ -435,16 +484,20 @@ def test_streamed_activation_request_waits_for_the_administrator(start, checks, 
     assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
     streamed = events(assistant.stream_ask("t", "Activate the ports check"))
 
+    [request] = streamed[1].activation_requests
     assert streamed == [
         StreamEvent(EventKind.TOOL_START, tool="request_activation"),
-        StreamEvent(
-            EventKind.ACTIVATION_REQUEST,
-            activation_requests=(
-                {"check": "ports", "version": 2, "source": "source", "server": "web1"},
-            ),
-        ),
+        StreamEvent(EventKind.ACTIVATION_REQUEST, activation_requests=(request,)),
         StreamEvent(EventKind.END),
     ]
+    assert request == {
+        "id": request["id"],
+        "type": "activation",
+        "check": "ports",
+        "version": 2,
+        "source": "source",
+        "server": "web1",
+    }
     resumed = events(assistant.stream_resume("t"))
     assert resumed[0] == StreamEvent(EventKind.TOOL_END, tool="request_activation")
     assert text(resumed) == "Still a draft"

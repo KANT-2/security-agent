@@ -53,7 +53,7 @@ ruff check . && ruff format .
   `settings` → `storage` → `users` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `web` → `cli`
 - 다른 모듈에서는 패키지에서 불러온다. 예: `from agent.servers import Server`. 밖에서 쓸 이름은 `__init__.py`의 `__all__`에 넣는다.
 - 종류가 여럿인 것은 인터페이스를 구현하고 그 모듈의 `registry.py`에 등록한다. 쓰는 쪽은 인터페이스에만 의존한다.
-- 주석, docstring, 오류 메시지는 영어로, Markdown 문서는 한국어로 쓴다.
+- 주석, docstring, 오류 메시지, 알림 문구는 영어로, Markdown 문서는 한국어로 쓴다.
 - 의존성을 추가하면 `pyproject.toml`에 적고 `pip freeze --exclude-editable > requirements-lock.txt`로 lock을 갱신한다. lock은 Linux 기준이므로 다른 OS에서는 새 패키지 줄만 더한다.
 - 테이블은 저장소 맨 위의 `migrations/`에 Alembic 마이그레이션으로 만든다. 저장소 클래스는 `Database`를 받아 자기 테이블만 쓴다. 시간이 지나며 쌓이는 테이블은 `partition_monthly`로 월 단위 파티션을 나눈다.
 - 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다. DB가 필요한 테스트는 `database` 픽스처를 쓴다. `TEST_DATABASE_URL`이 없으면 PATH의 `initdb`, `pg_ctl`로 임시 서버를 띄우고, 둘 다 없으면 건너뛰지 않고 실패한다.

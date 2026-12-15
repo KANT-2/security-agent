@@ -1,0 +1,72 @@
+import type { components } from './schema'
+
+export type ModelSummary = components['schemas']['ModelSummary']
+export type ServerSummary = components['schemas']['ServerSummary']
+export type ConversationSummary = components['schemas']['ConversationSummary']
+export type Transcript = components['schemas']['Transcript']
+export type NewConversation = components['schemas']['NewConversation']
+export type CheckSummary = components['schemas']['CheckSummary']
+export type CheckDetail = components['schemas']['CheckDetail']
+
+// The server refuses changes without this header, which other sites cannot send (CSRF).
+const GUARD = { 'X-Vuln-Agent': '1' }
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function getJson<T>(path: string): Promise<T> {
+  return parse<T>(await fetch(path))
+}
+
+export async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
+  return parse<T>(await post(path, body))
+}
+
+export async function deleteJson(path: string): Promise<void> {
+  const response = await fetch(path, { method: 'DELETE', headers: GUARD })
+  if (!response.ok) throw new ApiError(response.status, await detail(response))
+}
+
+/** Start a request whose answer is a stream of server-sent events. */
+export async function postStream(path: string, body: unknown, signal?: AbortSignal) {
+  const response = await post(path, body, signal)
+  if (!response.ok || !response.body) {
+    throw new ApiError(response.status, await detail(response))
+  }
+  return response
+}
+
+function post(path: string, body: unknown, signal?: AbortSignal) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { ...GUARD, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+}
+
+async function parse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    throw new ApiError(response.status, await detail(response))
+  }
+  return (await response.json()) as T
+}
+
+async function detail(response: Response): Promise<string> {
+  const text = await response.text()
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && 'detail' in parsed) {
+      return String(parsed.detail)
+    }
+  } catch {
+    // Not JSON: show the text as it is.
+  }
+  return text || response.statusText
+}

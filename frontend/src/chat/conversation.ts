@@ -1,0 +1,122 @@
+import type { Transcript } from '../api/client'
+import type { ActivationRequest, PendingRequest, QuestionRequest } from '../api/events'
+
+/** A piece of one agent turn: text as it is written, or a tool it ran. */
+export type Part =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; tool: string; state: 'running' | 'done' | 'stopped' }
+
+/** The administrator's decision on an activation request (SRV-04). */
+export type Decision = { kind: 'all' } | { kind: 'server'; server: string } | { kind: 'dismissed' }
+
+export type AgentTurn = { kind: 'agent'; id: string; parts: Part[]; error: string | null }
+
+export type Item =
+  | { kind: 'user'; id: string; text: string }
+  | AgentTurn
+  | { kind: 'activation'; id: string; request: ActivationRequest; decision: Decision | 'pending' | 'skipped' }
+  | { kind: 'question'; id: string; request: QuestionRequest; answer: string[] | 'pending' | 'skipped' }
+  | { kind: 'unsupported'; id: string; type: string; settled: boolean }
+
+export interface Failure {
+  kind: string
+  reason: string
+}
+
+/** One conversation as this page knows it. */
+export interface Thread {
+  id: string
+  title: string
+  items: Item[]
+  busy: boolean
+  failure: Failure | null
+  /** Why the conversation could not be read from the server, if it could not. */
+  missing: string | null
+  loaded: boolean
+}
+
+export function isPending(item: Item): boolean {
+  switch (item.kind) {
+    case 'activation':
+      return item.decision === 'pending'
+    case 'question':
+      return item.answer === 'pending'
+    case 'unsupported':
+      return !item.settled
+    default:
+      return false
+  }
+}
+
+export function toItem(request: PendingRequest): Item {
+  if (request.type === 'activation') {
+    return { kind: 'activation', id: request.id, request: request as ActivationRequest, decision: 'pending' }
+  }
+  if (request.type === 'question') {
+    return { kind: 'question', id: request.id, request: request as QuestionRequest, answer: 'pending' }
+  }
+  return { kind: 'unsupported', id: request.id, type: request.type, settled: false }
+}
+
+/** A conversation read back from the server: its messages, tools and the requests still open. */
+export function fromTranscript(transcript: Transcript): Item[] {
+  const items: Item[] = transcript.entries.map((entry, i) => {
+    const id = `${transcript.thread_id}:${i}`
+    if (entry.role === 'user') return { kind: 'user', id, text: entry.parts.map((part) => part.text).join('') }
+    const parts: Part[] = entry.parts.map((part) =>
+      part.kind === 'tool' ? { kind: 'tool', tool: part.tool ?? '', state: 'done' } : { kind: 'text', text: part.text ?? '' },
+    )
+    return { kind: 'agent', id, parts, error: null }
+  })
+  return [...items, ...transcript.requests.map((request) => toItem(request as PendingRequest))]
+}
+
+export function appendText(parts: Part[], text: string): Part[] {
+  const last = parts.at(-1)
+  if (last?.kind === 'text') return [...parts.slice(0, -1), { ...last, text: last.text + text }]
+  return [...parts, { kind: 'text', text }]
+}
+
+export function finishTool(parts: Part[], tool: string): Part[] {
+  const index = parts.findIndex((part) => part.kind === 'tool' && part.tool === tool && part.state === 'running')
+  if (index < 0) return parts
+  return parts.map((part, i) => (i === index ? { ...part, state: 'done' as const } : part))
+}
+
+/** A tool still running at a normal end is one that asked the user something. */
+export function ended(part: Part, finished: boolean): Part {
+  if (part.kind !== 'tool' || part.state !== 'running') return part
+  return { ...part, state: finished ? 'done' : 'stopped' }
+}
+
+export function skipped(item: Item): Item {
+  if (!isPending(item)) return item
+  if (item.kind === 'activation') return { ...item, decision: 'skipped' }
+  if (item.kind === 'question') return { ...item, answer: 'skipped' }
+  if (item.kind === 'unsupported') return { ...item, settled: true }
+  return item
+}
+
+/** The answers to the questions of the last turn, by request id. */
+export function answersSinceLastTurn(items: Item[]): Record<string, string[]> {
+  const answers: Record<string, string[]> = {}
+  for (let i = items.length - 1; i >= 0 && items[i].kind !== 'agent'; i--) {
+    const item = items[i]
+    if (item.kind === 'question' && Array.isArray(item.answer)) answers[item.id] = item.answer
+  }
+  return answers
+}
+
+/** The text of an agent turn, for copying. */
+export function turnText(turn: AgentTurn): string {
+  return turn.parts
+    .flatMap((part) => (part.kind === 'text' ? [part.text] : []))
+    .join('\n\n')
+    .trim()
+}
+
+/** A title from the first message, as the server makes it. */
+export function titleOf(text: string): string {
+  const flat = text.split(/\s+/).filter(Boolean).join(' ')
+  return flat.length <= 40 ? flat : `${flat.slice(0, 39)}…`
+}

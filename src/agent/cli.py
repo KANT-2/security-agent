@@ -6,6 +6,7 @@ import difflib
 import sys
 from pathlib import Path
 
+import uvicorn
 from dotenv import find_dotenv, load_dotenv
 
 from agent.access import HostKey, render_root_helper
@@ -18,6 +19,10 @@ from agent.servers import Server, ServerError
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 from agent.storage import Database, DatabaseError, upgrade
 from agent.users import UserError, UserStore
+from agent.web import LOCAL_HOSTS, create_app
+
+# The built React app, when the agent runs from its repository.
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
@@ -108,6 +113,15 @@ async def scan(app: Application, args: argparse.Namespace) -> None:
 async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
     for report in await app.scheduled_scan.run(args.notify, collect=not args.advisories_only):
         print(f"{report.server}: {report.status}")
+
+
+async def serve_web(app: Application, args: argparse.Namespace) -> None:
+    # It listens only on this computer, until users and login are decided (WEB-01). A trusted
+    # proxy on this computer, such as VS Code port forwarding, may bring other host names.
+    hosts = [*LOCAL_HOSTS, *args.allow_host]
+    web = create_app(app, frontend=FRONTEND, hosts=hosts)
+    print(f"Open http://127.0.0.1:{args.port} on this computer.")
+    await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
 
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
@@ -255,6 +269,17 @@ def build_parser() -> argparse.ArgumentParser:
     admin.add_argument("login")
     admin.set_defaults(handler=create_admin)
     actions.add_parser("list", help="list users").set_defaults(handler=list_users)
+
+    web = commands.add_parser("web", help="open the web interface on this computer")
+    web.add_argument("--port", type=int, default=8000)
+    web.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also accept this host name, for a proxy you trust; can be repeated",
+    )
+    web.set_defaults(handler=serve_web)
     return parser
 
 

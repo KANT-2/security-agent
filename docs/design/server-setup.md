@@ -25,7 +25,7 @@
 |---|---|
 | `text` | 모델이 만든 글자 조각 |
 | `tool_start`, `tool_end` | 도구 이름만. 인자와 결과에는 서버에서 온 글이 있을 수 있어서 담지 않는다 (SEC-04, SEC-06) |
-| `activation_request` | `Reply.activation_requests`와 같은 값. 점검 내용은 모델이 쓴 글이라 화면에서 HTML로 해석하지 않는다 (SEC-06) |
+| `activation_request` | `Reply.activation_requests`와 같은 값. 요청마다 답할 때 쓰는 `id`와 종류(`type`)가 있고, 모델의 질문(`question`)도 여기 온다. 점검 내용은 모델이 쓴 글이라 화면에서 HTML로 해석하지 않는다 (SEC-06) |
 | `model_failure` | 거부와 오류 구분, 이유. 다른 모델로 넘기지 않는다 (MDL-04) |
 | `end` | 항상 마지막. 도구가 만든 판정(`reports`)과 prehook이 멈춘 이유(`stop_reason`) |
 
@@ -42,13 +42,13 @@
 
 서버가 켜질 때 하나 만든다. `Application.conversations(checkpointer)`로 만든다.
 
-- 모델은 사용자가 요청마다 고른다 (MDL-01). `Assistant`는 모델마다 한 번 만들고 다시 쓴다. 도구, 가림, 체크포인터가 모두 같기 때문이다.
+- 모델과 추론 노력은 사용자가 요청마다 고른다 (MDL-01). `Assistant`는 모델과 노력의 짝마다 한 번 만들고 다시 쓴다. 도구, 가림, 체크포인터가 모두 같기 때문이다.
 - 대화 번호는 `Conversations.new_thread()`로 서버가 만든다. 브라우저가 정한 번호는 새 대화에 쓰지 않는다.
 - 위치는 `assistant` 모듈이다. 설계 댓글에서는 `application` 모듈을 예로 들었지만, `Conversations`는 `Assistant`를 만드는 함수만 받으면 되어서 `assistant`에 두었다. `application.py`는 클래스 하나짜리 파일이라 거기에 더하지 않았다.
 
 ## 같은 대화를 동시에 돌리지 않기
 
-- `Conversations.start(model, thread_id)`가 그 대화를 한 턴 동안 잡고 `Turn`을 돌려준다. `Turn`의 `ask`, `retry`, `resume` 중 하나로 사건을 받는다.
+- `Conversations.start(model, thread_id, effort)`가 그 대화를 한 턴 동안 잡고 `Turn`을 돌려준다. `Turn`의 `ask`, `retry`, `resume(answers)` 중 하나로 사건을 받는다. `answers`는 질문의 답을 요청 `id`별로 담는다.
 - 그 대화의 턴이 아직 돌고 있으면 `ConversationBusyError`를 바로 던진다. 웹 경로는 SSE를 열기 전에 "진행 중"으로 거절할 수 있다.
 - 확인과 잡기 사이에 `await`가 없어서 두 요청이 함께 통과하지 못한다. 서버 프로세스 하나 안에서만 막는다.
 - 사건이 끝나거나, 받던 쪽이 닫거나, 오류가 나면 대화를 놓는다. 사건을 하나도 받지 않을 때는 `Turn.close()`를 부른다.

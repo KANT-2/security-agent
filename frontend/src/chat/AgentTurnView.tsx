@@ -1,0 +1,52 @@
+import { useTranslation } from 'react-i18next'
+import { AssistantText } from './AssistantText'
+import { toolName } from './toolNames'
+import type { AgentTurn, Part } from './conversation'
+
+/** One answer of the agent: its text and the tools it ran, in the order they happened. */
+export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boolean }) {
+  const { t } = useTranslation()
+  const groups = group(turn.parts)
+  return (
+    <>
+      {groups.map((parts, i) =>
+        parts[0].kind === 'text' ? (
+          <div key={i} className="agent-text">
+            <AssistantText text={parts[0].text} />
+          </div>
+        ) : (
+          <ul key={i} className="steps" aria-label={t('turn.steps')}>
+            {parts.map(
+              (part, j) =>
+                part.kind === 'tool' && (
+                  <li key={j} className={`step step-${part.state}`}>
+                    <span className="step-mark" aria-hidden="true" />
+                    {toolName(part.tool)}
+                    <span className="visually-hidden">{t(`turn.states.${part.state}`)}</span>
+                  </li>
+                ),
+            )}
+          </ul>
+        ),
+      )}
+      {writing && turn.parts.length === 0 && <p className="thinking">{t('turn.thinking')}</p>}
+      {writing && <span className="caret" aria-hidden="true" />}
+      {turn.error && (
+        <p role="alert" className="turn-error">
+          {t('turn.failed', { reason: turn.error })}
+        </p>
+      )}
+    </>
+  )
+}
+
+/** Runs of text stay one block; runs of tools become one list. */
+function group(parts: Part[]): Part[][] {
+  const groups: Part[][] = []
+  for (const part of parts) {
+    const last = groups.at(-1)
+    if (last && last[0].kind === 'tool' && part.kind === 'tool') last.push(part)
+    else groups.push([part])
+  }
+  return groups
+}

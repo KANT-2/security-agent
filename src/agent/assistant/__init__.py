@@ -2,6 +2,8 @@
 
 from agent.assistant.assistant import Assistant
 from agent.assistant.conversation_busy_error import ConversationBusyError
+from agent.assistant.conversation_history import ConversationHistory
+from agent.assistant.conversation_summary import ConversationSummary
 from agent.assistant.conversations import Conversations
 from agent.assistant.event_kind import EventKind
 from agent.assistant.failure_kind import FailureKind
@@ -10,11 +12,16 @@ from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.tools import build_tools
+from agent.assistant.transcript import Transcript
+from agent.assistant.transcript_entry import TranscriptEntry
+from agent.assistant.transcript_part import TranscriptPart
 from agent.assistant.turn import Turn
 
 __all__ = [
     "Assistant",
     "ConversationBusyError",
+    "ConversationHistory",
+    "ConversationSummary",
     "Conversations",
     "EventKind",
     "FailureKind",
@@ -22,6 +29,9 @@ __all__ = [
     "Redactor",
     "Reply",
     "StreamEvent",
+    "Transcript",
+    "TranscriptEntry",
+    "TranscriptPart",
     "Turn",
     "build_tools",
 ]

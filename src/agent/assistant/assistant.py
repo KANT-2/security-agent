@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from typing import Any
 
@@ -30,7 +30,7 @@ from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_start import TaskStart
 from agent.assistant.verdict_middleware import VerdictMiddleware
-from agent.models import ModelTask, create_model, effort_settings
+from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
 
 
 class Assistant:
@@ -39,6 +39,10 @@ class Assistant:
     To continue a conversation with another model, create an Assistant with the same checkpointer.
     Every method raises ModelFailureError if the model refuses or fails. Each turn runs between
     the prehooks and posthooks of the chat task (#45).
+
+    `effort` is the reasoning effort the user picked among the model's levels (MDL-01). It is a
+    setting of each call of the conversation, hooks included; without it the model runs at its
+    own default. Summaries keep the effort of their own task.
     """
 
     def __init__(
@@ -47,9 +51,10 @@ class Assistant:
         tools: list[BaseTool],
         redactor: Redactor,
         checkpointer: BaseCheckpointSaver[Any],
+        effort: str | None = None,
     ) -> None:
         chat_model = create_model(model)
-        effort = effort_settings(model, chat_model, ModelTask.CHAT)
+        chat_effort = chosen_effort_settings(model, chat_model, effort)
         summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
         summarizer = Summarizer(HookModel(chat_model.bind(**summary_effort), redactor), redactor)
         self._model = model
@@ -63,7 +68,7 @@ class Assistant:
                 CompactionMiddleware(chat_model, summarizer.summarize),
                 SystemPromptMiddleware(PromptBuilder(tools)),
                 RedactionMiddleware(redactor),
-                ReasoningEffortMiddleware(effort),
+                ReasoningEffortMiddleware(chat_effort),
                 ModelFailureMiddleware(),
                 VerdictMiddleware(),
             ],
@@ -73,7 +78,7 @@ class Assistant:
         self._runner = TaskRunner(
             PRE_HOOKS.get(ModelTask.CHAT, ()),
             POST_HOOKS.get(ModelTask.CHAT, ()),
-            HookModel(chat_model.bind(**effort), redactor),
+            HookModel(chat_model.bind(**chat_effort), redactor),
         )
 
     async def ask(self, thread_id: str, message: str) -> Reply:
@@ -84,13 +89,14 @@ class Assistant:
         """Answer the last message again after a failure, usually with another model."""
         return await self._run(thread_id, None)
 
-    async def resume(self, thread_id: str) -> Reply:
-        """Continue after the administrator has decided on the activation requests (SRV-04).
+    async def resume(self, thread_id: str, answers: Mapping[str, Any] | None = None) -> Reply:
+        """Continue after the user has settled the requests of the last reply.
 
-        Every pending request is answered at once. The answer carries no decision: the tool reads
-        it from the store.
+        Every pending request is answered at once. An activation request's answer carries no
+        decision: the tool reads it from the store (SRV-04). `answers` holds the answers to
+        questions by request id; ids that are not pending are ignored.
         """
-        return await self._run(thread_id, await self._resume_value(thread_id))
+        return await self._run(thread_id, await self._resume_value(thread_id, answers))
 
     def stream_ask(self, thread_id: str, message: str) -> AsyncGenerator[StreamEvent, None]:
         """Like ask, as events while the turn runs (#48). A failure is an event, not an error.
@@ -104,16 +110,22 @@ class Assistant:
         """Like retry, as events."""
         return self._streamed(thread_id, None)
 
-    async def stream_resume(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
+    async def stream_resume(
+        self, thread_id: str, answers: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[StreamEvent, None]:
         """Like resume, as events."""
-        value = await self._resume_value(thread_id)
+        value = await self._resume_value(thread_id, answers)
         async with aclosing(self._streamed(thread_id, value)) as events:
             async for event in events:
                 yield event
 
-    async def _resume_value(self, thread_id: str) -> Command[Any]:
+    async def _resume_value(
+        self, thread_id: str, answers: Mapping[str, Any] | None = None
+    ) -> Command[Any]:
         state = await self._agent.aget_state(self._config(thread_id))
-        return Command(resume={pending.id: True for pending in state.interrupts})
+        given = answers or {}
+        # A request without an answer, such as a skipped question, gets None.
+        return Command(resume={pending.id: given.get(pending.id) for pending in state.interrupts})
 
     async def _streamed(
         self, thread_id: str, value: Any, message: str = ""
@@ -205,7 +217,9 @@ class Assistant:
         if result is None:
             return Reply(stop_reason=end.stop_reason)
         if interrupts := result.get("__interrupt__"):
-            requests = _in_call_order([pending.value for pending in interrupts], result["messages"])
+            # The id lets the screen tell the requests apart and answer each one.
+            pending = [{"id": request.id, **request.value} for request in interrupts]
+            requests = _in_call_order(pending, result["messages"])
             return Reply(activation_requests=requests, reports=end.reports)
         return Reply(result["messages"][-1].text, reports=end.reports)
 
@@ -252,7 +266,8 @@ class Assistant:
 def _in_call_order(
     requests: list[dict[str, Any]], messages: list[AnyMessage]
 ) -> tuple[dict[str, Any], ...]:
-    """Activation requests in the order the model asked for them.
+    """Requests in the order the model asked for them. Activation requests are matched to their
+    tool calls; others go last.
 
     Tool calls run at the same time, so the requests can come in any order.
     """
@@ -260,7 +275,7 @@ def _in_call_order(
     calls = [(c["args"].get("name"), c["args"].get("version")) for c in asked.tool_calls]
 
     def position(request: dict[str, Any]) -> int:
-        key = (request["check"], request["version"])
+        key = (request.get("check"), request.get("version"))
         return calls.index(key) if key in calls else len(calls)
 
     return tuple(sorted(requests, key=position))

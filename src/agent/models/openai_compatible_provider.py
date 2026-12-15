@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 
+from agent.models.model_option import ModelOption
 from agent.models.model_provider import ModelProvider
 from agent.models.reasoning_effort import ReasoningEffort
 from agent.settings import first_missing
@@ -23,6 +24,11 @@ class OpenAICompatibleProvider(ModelProvider):
 
     def missing_setting(self) -> str | None:
         return first_missing("OPENAI_COMPATIBLE_BASE_URL")
+
+    def models(self) -> tuple[ModelOption, ...]:
+        """The models named in OPENAI_COMPATIBLE_MODELS, separated by commas."""
+        names = os.getenv("OPENAI_COMPATIBLE_MODELS", "").split(",")
+        return tuple(ModelOption(name.strip(), name.strip()) for name in names if name.strip())
 
     def create(self, model: str, **kwargs: Any) -> BaseChatModel:
         return ChatOpenAI(

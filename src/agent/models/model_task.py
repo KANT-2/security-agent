@@ -4,14 +4,15 @@ from agent.models.reasoning_effort import ReasoningEffort
 
 
 class ModelTask(StrEnum):
-    """What a model call is for. Each task has a default effort (docs/design/reasoning-effort.md).
+    """What a model call is for. It names the hooks and run logs of the call (#45), and gives
+    the default effort of a call outside a conversation (docs/design/reasoning-effort.md).
 
     The effort changes only how much the chosen model reasons. It never picks another model
     (MDL-01, MDL-04).
     """
 
-    # Answering the user and choosing tools. One effort for the whole conversation, because
-    # changing it mid-conversation can break the prompt cache.
+    # Answering the user and choosing tools. It has no default effort: the user picks one on the
+    # screen with the model (MDL-01).
     CHAT = "chat"
     # Picking one of three fixed outcomes for a new vulnerability. Code decides the verdict (AGT-03).
     CLASSIFY = "classify"
@@ -23,9 +24,10 @@ class ModelTask(StrEnum):
     SUMMARIZE = "summarize"
 
     @property
-    def effort(self) -> ReasoningEffort:
+    def effort(self) -> ReasoningEffort | None:
+        """None for CHAT, whose effort the user picks."""
         return {
-            ModelTask.CHAT: ReasoningEffort.MEDIUM,
+            ModelTask.CHAT: None,
             ModelTask.CLASSIFY: ReasoningEffort.LOW,
             ModelTask.WRITE_CHECK: ReasoningEffort.HIGH,
             ModelTask.EXPLAIN: ReasoningEffort.MEDIUM,
