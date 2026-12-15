@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
@@ -44,3 +47,66 @@ def test_new_provider_needs_only_the_interface(monkeypatch):
     monkeypatch.setitem(PROVIDERS, "custom", Custom())
     assert "custom" in [p.name for p in available_providers()]
     assert create_model("custom:m1").invoke("안녕").content == "m1"
+
+
+def test_each_hosted_provider_offers_its_current_models():
+    for name in ("anthropic", "openai", "google_genai"):
+        models = PROVIDERS[name].models()
+        assert models and all(m.id and m.name for m in models)
+    assert "claude-opus-5-5" in [m.id for m in PROVIDERS["anthropic"].models()]
+
+
+def test_each_offered_model_is_described_on_the_screen():
+    """The screen's language files hold the words about each model; none may be missing."""
+    words = json.loads((Path(__file__).parents[2] / "frontend/src/i18n/ko.json").read_text())
+    described = words["model"]["descriptions"]
+    for name in ("anthropic", "openai", "google_genai"):
+        for model in PROVIDERS[name].models():
+            assert f"{name}:{model.id}" in described
+
+
+def test_reasoning_effort_levels_come_from_the_langchain_profile(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder")
+    profile = PROVIDERS["anthropic"].profile("claude-opus-5-5")
+    assert {"low", "xhigh"} <= set(profile["reasoning_effort_levels"])
+    assert "reasoning_effort_levels" not in PROVIDERS["anthropic"].profile("claude-unlisted")
+
+
+@pytest.mark.parametrize(
+    ("spec", "effort", "field"),
+    [
+        ("anthropic:claude-opus-5-5", "xhigh", "reasoning_effort"),
+        ("openai:gpt-6-luna", "none", "reasoning_effort"),
+        ("google_genai:gemini-4-neon", "low", "reasoning_effort"),
+    ],
+)
+def test_reasoning_effort_reaches_the_model(monkeypatch, spec, effort, field):
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(key, "placeholder")
+    assert getattr(create_model(spec, effort), field) == effort
+    assert getattr(create_model(spec), field) is None
+
+
+@pytest.mark.parametrize(
+    ("spec", "effort", "message"),
+    [
+        ("google_genai:gemini-4-carbon", "xhigh", "takes reasoning effort low, medium, high"),
+        ("anthropic:claude-opus-5-5", "minimal", "not 'minimal'"),
+        ("anthropic:claude-unlisted", "high", "no reasoning effort levels"),
+    ],
+)
+def test_reasoning_effort_the_model_does_not_take_is_refused(monkeypatch, spec, effort, message):
+    for key in ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(key, "placeholder")
+    with pytest.raises(ValueError, match=message):
+        create_model(spec, effort)
+
+
+def test_compatible_server_offers_the_models_named_in_settings(monkeypatch):
+    provider = PROVIDERS["openai_compatible"]
+    assert provider.models() == ()
+    monkeypatch.setenv("OPENAI_COMPATIBLE_MODELS", " qwen3:8b, ,llama4 ")
+    assert [(m.id, m.name) for m in provider.models()] == [
+        ("qwen3:8b", "qwen3:8b"),
+        ("llama4", "llama4"),
+    ]

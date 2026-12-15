@@ -1,0 +1,152 @@
+import type { TFunction } from 'i18next'
+import { PanelLeftClose, SquarePen, Trash2 } from 'lucide-react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+/** How many conversations the list shows at first, and adds as the user scrolls down. */
+export const LIST_PAGE = 100
+
+export interface ListedConversation {
+  id: string
+  title: string
+  updated: Date
+  busy: boolean
+}
+
+interface Props {
+  conversations: ListedConversation[]
+  current: string | null
+  failed: string | null
+  onNew: () => void
+  onOpen: (id: string) => void
+  onDelete: (id: string, title: string) => void
+  onClose: () => void
+}
+
+/**
+ * The conversations, newest first, grouped by when they last changed. A long list shows its
+ * newest conversations, and older ones as the user scrolls down. While an answer is written the
+ * list is drawn again each frame; only the rows that changed are.
+ */
+export function Sidebar(props: Props) {
+  const { conversations, current, failed, onNew, onClose } = props
+  const { t } = useTranslation()
+  // The same handlers on every render, calling the latest ones, so unchanged rows are skipped.
+  const latest = useRef(props)
+  useLayoutEffect(() => {
+    latest.current = props
+  })
+  const onOpen = useCallback((id: string) => latest.current.onOpen(id), [])
+  const onDelete = useCallback((id: string, title: string) => latest.current.onDelete(id, title), [])
+
+  const [limit, setLimit] = useState(LIST_PAGE)
+  const end = useRef<HTMLDivElement>(null)
+  const more = conversations.length > limit
+  // Scrolling near the end shows older conversations. If they do not fill the list, the new
+  // watcher sees the end again and shows more.
+  useEffect(() => {
+    const target = end.current
+    if (!target || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((entry) => entry.isIntersecting) && setLimit((current) => current + LIST_PAGE),
+      { root: target.closest('.conversations'), rootMargin: '0px 0px 400px 0px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [limit, more])
+  return (
+    <aside className="sidebar" aria-label={t('sidebar.label')}>
+      <div className="sidebar-top">
+        <span className="wordmark">{t('app.name')}</span>
+        <button type="button" className="icon-button" aria-label={t('sidebar.close')} onClick={onClose}>
+          <PanelLeftClose size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <button type="button" className="new-chat" onClick={onNew}>
+        <SquarePen size={17} aria-hidden="true" />
+        {t('sidebar.newChat')}
+      </button>
+      <nav className="conversations" aria-label={t('sidebar.conversations')}>
+        {groups(conversations.slice(0, limit), t).map(({ label, items }) => (
+          <section key={label}>
+            <h2>{label}</h2>
+            <ul>
+              {items.map((conversation) => (
+                <Row
+                  key={conversation.id}
+                  id={conversation.id}
+                  title={conversation.title}
+                  busy={conversation.busy}
+                  current={conversation.id === current}
+                  onOpen={onOpen}
+                  onDelete={onDelete}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {more && <div ref={end} className="conversations-more" aria-hidden="true" />}
+        {conversations.length === 0 && <p className="conversations-empty">{t('sidebar.empty')}</p>}
+        {failed && <p className="conversations-empty">{t('sidebar.failed', { reason: failed })}</p>}
+      </nav>
+      <p className="sidebar-note">{t('sidebar.note')}</p>
+    </aside>
+  )
+}
+
+interface RowProps {
+  id: string
+  title: string
+  busy: boolean
+  current: boolean
+  onOpen: (id: string) => void
+  onDelete: (id: string, title: string) => void
+}
+
+const Row = memo(function Row({ id, title, busy, current, onOpen, onDelete }: RowProps) {
+  const { t } = useTranslation()
+  return (
+    <li className="conversation" aria-current={current ? 'page' : undefined}>
+      <a
+        href={`#/c/${id}`}
+        onClick={(event) => {
+          event.preventDefault()
+          onOpen(id)
+        }}
+      >
+        {busy && <span className="conversation-busy" aria-label={t('sidebar.busy')} />}
+        <span className="conversation-title">{title || t('sidebar.untitled')}</span>
+      </a>
+      <button
+        type="button"
+        className="icon-button conversation-delete"
+        aria-label={t('sidebar.delete', { title })}
+        disabled={busy}
+        onClick={() => onDelete(id, title)}
+      >
+        <Trash2 size={15} aria-hidden="true" />
+      </button>
+    </li>
+  )
+})
+
+function groups(conversations: ListedConversation[], t: TFunction) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const day = 24 * 60 * 60 * 1000
+  const bounds: [string, number][] = [
+    [t('sidebar.groups.today'), today.getTime()],
+    [t('sidebar.groups.yesterday'), today.getTime() - day],
+    [t('sidebar.groups.week'), today.getTime() - 7 * day],
+    [t('sidebar.groups.older'), -Infinity],
+  ]
+  return bounds
+    .map(([label, since], i) => ({
+      label,
+      items: conversations.filter((c) => {
+        const time = c.updated.getTime()
+        return time >= since && (i === 0 || time < bounds[i - 1][1])
+      }),
+    }))
+    .filter((group) => group.items.length > 0)
+}

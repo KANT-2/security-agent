@@ -52,6 +52,8 @@ class Application:
         async with SshSession(self.servers.get(name)) as session:
             return await OperatingSystem.detect(session)
 
-    def assistant(self, model: str, checkpointer: BaseCheckpointSaver[Any]) -> Assistant:
+    def assistant(
+        self, model: str, checkpointer: BaseCheckpointSaver[Any], effort: str | None = None
+    ) -> Assistant:
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
-        return Assistant(model, tools, Redactor(self.servers), checkpointer)
+        return Assistant(model, tools, Redactor(self.servers), checkpointer, effort)

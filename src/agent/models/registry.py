@@ -5,15 +5,40 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 
 from agent.models.hosted_provider import HostedProvider
+from agent.models.model_option import ModelOption
 from agent.models.model_provider import ModelProvider
 from agent.models.openai_compatible_provider import OpenAICompatibleProvider
+
+# The current models with tool calling, from each provider's model page on 2026-12-15:
+# platform.claude.com/docs/en/about-claude/models/overview, developers.openai.com/api/docs/models
+# and aistudio.google.com/docs/models. Update them when the providers change their models, and add
+# their descriptions to the screen's language files (frontend/src/i18n). Their reasoning effort
+# levels come from LangChain's model profiles.
+ANTHROPIC_MODELS = (
+    ModelOption("claude-fable-5-2", "Claude Fable 5.2"),
+    ModelOption("claude-opus-5-5", "Claude Opus 5.5"),
+    ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    ModelOption("claude-haiku-5-5", "Claude Haiku 5.5"),
+)
+OPENAI_MODELS = (
+    ModelOption("gpt-6.3-astra", "GPT-6.3 Astra"),
+    ModelOption("gpt-6.2-sol", "GPT-6.2 Sol"),
+    ModelOption("gpt-6.1-terra", "GPT-6.1 Terra"),
+    ModelOption("gpt-6-luna", "GPT-6 Luna"),
+)
+GOOGLE_MODELS = (
+    ModelOption("gemini-4-carbon", "Gemini 4 Carbon"),
+    ModelOption("gemini-4-neon", "Gemini 4 Neon"),
+    ModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+)
 
 PROVIDERS: dict[str, ModelProvider] = {
     provider.name: provider
     for provider in (
-        HostedProvider("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
-        HostedProvider("openai", "OpenAI", "OPENAI_API_KEY"),
-        HostedProvider("google_genai", "Google", "GOOGLE_API_KEY"),
+        HostedProvider("anthropic", "Anthropic", "ANTHROPIC_API_KEY", ANTHROPIC_MODELS),
+        HostedProvider("openai", "OpenAI", "OPENAI_API_KEY", OPENAI_MODELS),
+        HostedProvider("google_genai", "Google", "GOOGLE_API_KEY", GOOGLE_MODELS),
         OpenAICompatibleProvider(),
     )
 }
@@ -24,8 +49,12 @@ def available_providers() -> list[ModelProvider]:
     return [provider for provider in PROVIDERS.values() if provider.missing_setting() is None]
 
 
-def create_model(spec: str, **kwargs: Any) -> BaseChatModel:
-    """Create a model from '<provider>:<model ID>', e.g. anthropic:claude-opus-5-5."""
+def create_model(spec: str, effort: str | None = None, **kwargs: Any) -> BaseChatModel:
+    """Create a model from '<provider>:<model ID>', e.g. anthropic:claude-opus-5-5.
+
+    effort is one of the reasoning effort levels in the model's LangChain profile. Without it the
+    provider's default applies.
+    """
     name, _, model = spec.partition(":")
     provider = PROVIDERS.get(name)
     if provider is None:
@@ -34,4 +63,11 @@ def create_model(spec: str, **kwargs: Any) -> BaseChatModel:
         raise ValueError(f"Expected '{name}:<model ID>', got {spec!r}")
     if missing := provider.missing_setting():
         raise ValueError(f"Set {missing} to use {provider.label}")
+    if effort is not None:
+        levels = provider.profile(model).get("reasoning_effort_levels", [])
+        if not levels:
+            raise ValueError(f"{spec} has no reasoning effort levels to pick from")
+        if effort not in levels:
+            raise ValueError(f"{spec} takes reasoning effort {', '.join(levels)}, not {effort!r}")
+        kwargs["reasoning_effort"] = effort
     return provider.create(model, **kwargs)

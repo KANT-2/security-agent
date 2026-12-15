@@ -1,0 +1,371 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ChatApp } from './ChatApp'
+
+const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open', server: 'web1' }
+const QUESTION = {
+  id: 'q1',
+  type: 'question',
+  question: 'Which servers?',
+  multi_select: true,
+  options: [{ label: 'web1', description: 'Just judged' }, { label: 'db1' }],
+}
+const DETAIL = {
+  name: 'ports',
+  version: 2,
+  author: 'model',
+  activation: 'draft',
+  source: ACTIVATION.source,
+  previous_source: 'port 23 is open',
+  examples: [{ expected: 'vulnerable', facts: { 'port.23.open': true }, packages: [] }],
+}
+const MODELS = [
+  {
+    id: 'anthropic:claude-opus-5-5',
+    name: 'Claude Opus 5.5',
+    provider: 'anthropic',
+    provider_label: 'Anthropic',
+    destination: 'Anthropic',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    default_effort: 'medium',
+  },
+  {
+    id: 'openai:gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    destination: 'OpenAI',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    default_effort: null,
+  },
+  {
+    id: 'google_genai:gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    provider: 'google_genai',
+    provider_label: 'Google',
+    destination: 'Google',
+    efforts: ['low', 'medium', 'high'],
+    default_effort: 'medium',
+  },
+  {
+    id: 'openai_compatible:qwen3:8b',
+    name: 'qwen3:8b',
+    provider: 'openai_compatible',
+    provider_label: 'OpenAI-compatible server',
+    destination: 'llm.internal:8000',
+    efforts: [],
+    default_effort: null,
+  },
+]
+
+function sse(...events: [string, object][]) {
+  const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  return new Response(body.join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status })
+}
+
+type Route = (path: string, init?: RequestInit) => Response | undefined
+
+/** A fake server: the routes given here, plus the lists every page reads. */
+function serve(route: Route, { models = MODELS, conversations = [] as object[] } = {}) {
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    const response = route(path, init)
+    if (response) return response
+    if (path === '/api/models') return json(models)
+    if (path === '/api/servers') return json([{ name: 'web1', user: 'scan', address: 'x', port: 22 }])
+    if (path === '/api/chat') return json(conversations)
+    throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+function sent(fetch: ReturnType<typeof serve>, ending: string) {
+  const [, init] = fetch.mock.calls.find(([path]) => path.endsWith(ending))!
+  return { body: JSON.parse(init!.body as string), headers: init!.headers }
+}
+
+function show() {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatApp />
+    </QueryClientProvider>,
+  )
+}
+
+/** Open the page, pick Claude Opus 5.5 and send the first message. */
+async function start(message = 'Go') {
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await user.click(await screen.findByRole('menuitemradio', { name: /Claude Opus 5.5/ }))
+  await user.type(screen.getByLabelText('메시지'), `${message}{Enter}`)
+  return user
+}
+
+beforeEach(() => window.history.replaceState(null, '', '/'))
+afterEach(() => vi.unstubAllGlobals())
+
+it('offers models with their marks, grouped by provider, without asking for a provider first', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  expect(screen.queryByLabelText('제공사')).toBeNull()
+  expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '먼저 아래에서 모델을 고르세요')
+
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  const menu = await screen.findByRole('menu', { name: '모델' })
+  const google = within(menu).getByRole('group', { name: 'Google' })
+  expect(within(google).getByRole('menuitemradio', { name: /Gemini 4 Carbon/ })).toHaveTextContent('가장 강한 추론')
+  expect(within(menu).getByRole('group', { name: 'Anthropic' }).querySelector('img')).not.toBeNull()
+
+  await user.click(within(google).getByRole('menuitemradio', { name: /Gemini 4 Carbon/ }))
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(screen.getByRole('button', { name: /Gemini 4 Carbon/ })).toHaveFocus()
+  expect(screen.getByText('메시지와 점검 결과를 Google에 보냅니다.')).toBeInTheDocument()
+})
+
+it('offers the reasoning effort levels of the picked model, and sends the one picked', async () => {
+  const fetch = serve((path) => {
+    if (path.endsWith('/messages')) return sse(['done', { text: 'Hi', requests: [] }])
+  })
+  const user = userEvent.setup()
+  show()
+  expect(screen.queryByRole('button', { name: /추론 노력/ })).toBeNull()
+  const pick = async (name: RegExp) => {
+    await user.click(screen.getByRole('button', { name: /모델 선택|Claude|GPT|Gemini|qwen/ }))
+    await user.click(await screen.findByRole('menuitemradio', { name }))
+  }
+
+  // Until a level is picked, none is sent and the provider's default is shown.
+  await pick(/Claude Opus 5.5/)
+  await user.click(screen.getByRole('button', { name: '추론 노력: 중간' }))
+  const menu = screen.getByRole('menu', { name: '추론 노력' })
+  const levels = within(menu).getAllByRole('menuitemradio')
+  expect(levels.map((item) => item.getAttribute('aria-label'))).toEqual(['낮음', '중간 (기본)', '높음', '매우 높음', '최대'])
+  expect(within(menu).getByRole('menuitemradio', { name: '중간 (기본)' })).toHaveAttribute('aria-checked', 'true')
+  await user.click(within(menu).getByRole('menuitemradio', { name: '매우 높음' }))
+  expect(screen.getByRole('button', { name: '추론 노력: 매우 높음' })).toHaveFocus()
+
+  await user.type(screen.getByLabelText('메시지'), 'Go{Enter}')
+  expect(sent(fetch, '/messages').body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: 'xhigh', text: 'Go' })
+
+  // A model that takes the level keeps it; one that does not goes back to its default.
+  await pick(/GPT-6.2 Sol/)
+  expect(screen.getByRole('button', { name: '추론 노력: 매우 높음' })).toBeInTheDocument()
+  await pick(/Gemini 4 Carbon/)
+  expect(screen.getByRole('button', { name: '추론 노력: 중간' })).toBeInTheDocument()
+
+  // A provider that does not say its default offers "기본", which sends nothing.
+  await pick(/GPT-6.2 Sol/)
+  await user.click(screen.getByRole('button', { name: '추론 노력: 기본' }))
+  expect(screen.getAllByRole('menuitemradio')[0]).toHaveAccessibleName('기본')
+
+  // A model without levels offers none.
+  await user.keyboard('{Escape}')
+  await pick(/qwen3:8b/)
+  expect(screen.queryByRole('button', { name: /추론 노력/ })).toBeNull()
+})
+
+it('picks again the model and effort chosen last time in this browser, if they are still offered', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await user.click(await screen.findByRole('menuitemradio', { name: /Claude Opus 5.5/ }))
+  await user.click(screen.getByRole('button', { name: '추론 노력: 중간' }))
+  await user.click(screen.getByRole('menuitemradio', { name: '높음' }))
+  cleanup()
+
+  show()
+  expect(await screen.findByRole('button', { name: /Claude Opus 5.5/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '추론 노력: 높음' })).toBeInTheDocument()
+  cleanup()
+
+  // A level the model does not take falls back to its default.
+  localStorage.setItem('vuln-agent.model-choice', JSON.stringify({ model: 'google_genai:gemini-4-carbon', effort: 'xhigh' }))
+  show()
+  expect(await screen.findByRole('button', { name: '추론 노력: 중간' })).toBeInTheDocument()
+  cleanup()
+
+  // A model that is no longer offered is not picked.
+  serve(() => undefined, { models: MODELS.filter((model) => model.provider !== 'google_genai') })
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await screen.findByRole('menuitemradio', { name: /Claude Opus 5.5/ })
+  expect(screen.getAllByRole('menuitemradio').filter((item) => item.getAttribute('aria-checked') === 'true')).toEqual([])
+})
+
+it('tells what to set when no model is configured', async () => {
+  serve(() => undefined, { models: [] })
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  expect(await screen.findByText(/쓸 수 있는 모델이 없습니다/)).toHaveTextContent('ANTHROPIC_API_KEY')
+})
+
+it('streams the reply with its steps, then saves the decision through the check API', async () => {
+  const fetch = serve((path, init) => {
+    if (path.endsWith('/messages')) {
+      return sse(
+        ['text', { text: 'Draft ' }],
+        ['tool_started', { tool: 'write_check' }],
+        ['tool_finished', { tool: 'write_check' }],
+        ['text', { text: 'saved' }],
+        ['done', { text: '', requests: [ACTIVATION] }],
+      )
+    }
+    if (path === '/api/checks/ports/2') return json(DETAIL)
+    if (path === '/api/checks/ports/2/activate' && init?.method === 'POST') return json({})
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Active on web1' }], ['done', { text: '', requests: [] }])
+  })
+  const user = await start('Write a check for telnet')
+
+  expect(await screen.findByText('Draft')).toBeInTheDocument()
+  expect(screen.getByText('saved')).toBeInTheDocument()
+  expect(screen.getByRole('list', { name: '에이전트가 한 일' })).toHaveTextContent('점검 작성과 예시 검증')
+  const message = sent(fetch, '/messages')
+  expect(message.body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: null, text: 'Write a check for telnet' })
+  // The conversation has its own address, and shows in the list.
+  expect(window.location.hash).toMatch(/^#\/c\/[\w-]+$/)
+  const list = screen.getByRole('navigation', { name: '대화 목록' })
+  expect(within(list).getByRole('link', { name: 'Write a check for telnet' })).toBeInTheDocument()
+
+  const slip = screen.getByRole('article', { name: 'ports 2판 활성화 요청' })
+  expect(await within(slip).findByText('1판에서 바뀐 점')).toBeInTheDocument()
+  expect(within(slip).getByText('port 23 is open').closest('.line')).toHaveClass('line-removed')
+  expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '위의 요청을 먼저 처리하세요')
+
+  await user.click(within(slip).getByRole('button', { name: 'web1에 적용' }))
+  expect(await screen.findByText('Active on web1')).toBeInTheDocument()
+  expect(within(slip).getByText('web1에 적용했습니다.')).toBeInTheDocument()
+  expect(within(slip).queryByRole('button', { name: 'web1에 적용' })).toBeNull()
+  const decision = sent(fetch, '/activate')
+  expect(decision.body).toEqual({ server: 'web1' })
+  expect(decision.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
+  // Continuing carries no decision: the model reads it from the store.
+  expect(sent(fetch, '/resume').body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: null, answers: {} })
+})
+
+it('continues only after every request is settled, with the answers to the questions', async () => {
+  const fetch = serve((path) => {
+    if (path.endsWith('/messages')) return sse(['done', { text: 'Two things', requests: [ACTIVATION, QUESTION] }])
+    if (path === '/api/checks/ports/2') return json(DETAIL)
+    if (path.endsWith('/dismiss')) return json({})
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Collecting' }], ['done', { text: '', requests: [] }])
+  })
+  const user = await start()
+
+  // A reply that is not streamed still shows.
+  expect(await screen.findByText('Two things')).toBeInTheDocument()
+  await user.click(screen.getByRole('checkbox', { name: /web1/ }))
+  await user.click(screen.getByRole('checkbox', { name: '직접 입력' }))
+  await user.type(screen.getByLabelText('직접 입력한 답'), 'mail1')
+  await user.click(screen.getByRole('button', { name: '답하기' }))
+  expect(screen.getByText('답: web1, mail1')).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/resume'))).toBe(false)
+
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(await screen.findByText('Collecting')).toBeInTheDocument()
+  expect(sent(fetch, '/resume').body.answers).toEqual({ q1: ['web1', 'mail1'] })
+})
+
+it('keeps the request open when the decision cannot be saved', async () => {
+  serve((path) => {
+    if (path.endsWith('/messages')) return sse(['done', { text: '', requests: [ACTIVATION] }])
+    if (path === '/api/checks/ports/2') return json({ detail: 'Not implemented yet' }, 501)
+    if (path.endsWith('/activate')) return json({ detail: 'Not implemented yet' }, 501)
+  })
+  const user = await start()
+  await user.click(await screen.findByRole('button', { name: '모든 서버에 적용' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. Not implemented yet')
+  expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeEnabled()
+})
+
+it('lets the user go on without deciding', async () => {
+  const fetch = serve((path) => {
+    if (path.endsWith('/messages')) return sse(['done', { text: '', requests: [ACTIVATION, QUESTION] }])
+    if (path === '/api/checks/ports/2') return json(DETAIL)
+    if (path.endsWith('/resume')) return sse(['done', { text: 'Fine', requests: [] }])
+  })
+  const user = await start()
+  await user.click(await screen.findByRole('button', { name: '지금 정하지 않고 대화 계속' }))
+  expect(await screen.findByText('Fine')).toBeInTheDocument()
+  expect(screen.getByText(/초안으로 남았습니다/)).toBeInTheDocument()
+  expect(screen.getByText('답하지 않고 넘어갔습니다.')).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([path]) => /activate|dismiss/.test(path))).toBe(false)
+})
+
+it('lets the user pick another model after a failure', async () => {
+  serve((path) => (path.endsWith('/messages') ? sse(['model_failure', { kind: 'refusal', reason: 'cyber' }]) : undefined))
+  await start('Hi')
+  expect(await screen.findByRole('alert')).toHaveTextContent('모델이 답을 거부했습니다.cyber')
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
+})
+
+it('opens an earlier conversation with the request it is waiting on, and deletes it', async () => {
+  const fetch = serve(
+    (path, init) => {
+      if (path === '/api/chat/old' && init?.method === 'DELETE') return new Response(null, { status: 204 })
+      if (path === '/api/chat/old') {
+        return json({
+          thread_id: 'old',
+          title: 'Scan web1',
+          entries: [
+            { role: 'user', parts: [{ kind: 'text', text: 'Scan web1', tool: '' }] },
+            {
+              role: 'agent',
+              parts: [
+                { kind: 'tool', text: '', tool: 'scan_server' },
+                { kind: 'text', text: 'Which servers next?', tool: '' },
+              ],
+            },
+          ],
+          requests: [QUESTION],
+        })
+      }
+    },
+    { conversations: [{ thread_id: 'old', title: 'Scan web1', updated: new Date().toISOString() }] },
+  )
+  vi.stubGlobal('confirm', () => true)
+  const user = userEvent.setup()
+  show()
+  const list = screen.getByRole('navigation', { name: '대화 목록' })
+  expect(await within(list).findByRole('heading', { name: '오늘' })).toBeInTheDocument()
+  await user.click(within(list).getByRole('link', { name: 'Scan web1' }))
+
+  expect(await screen.findByText('Which servers next?')).toBeInTheDocument()
+  expect(screen.getByText('Scan web1', { selector: '.user-bubble' })).toBeInTheDocument()
+  expect(screen.getByRole('list', { name: '에이전트가 한 일' })).toHaveTextContent('서버 수집과 판정')
+  expect(screen.getByRole('button', { name: '답하기' })).toBeInTheDocument()
+  expect(window.location.hash).toBe('#/c/old')
+
+  await user.click(within(list).getByRole('button', { name: 'Scan web1 삭제' }))
+  const [, init] = fetch.mock.calls.find(([path, init]) => path === '/api/chat/old' && init?.method === 'DELETE')!
+  expect(init!.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
+  expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
+})
+
+it('says so when a conversation is gone from the server', async () => {
+  serve((path) => (path === '/api/chat/gone' ? json({ detail: 'No such conversation' }, 404) : undefined))
+  window.history.replaceState(null, '', '/#/c/gone')
+  show()
+  expect(await screen.findByText(/이 대화가 서버에 없습니다/)).toBeInTheDocument()
+})
+
+it('does not send while Hangul is being composed', async () => {
+  const fetch = serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await user.click(await screen.findByRole('menuitemradio', { name: /Claude Opus 5.5/ }))
+  const box = screen.getByLabelText('메시지')
+  fireEvent.change(box, { target: { value: '안녕' } })
+  fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/messages'))).toBe(false)
+})

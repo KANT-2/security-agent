@@ -1,11 +1,17 @@
+import json
 import os
+import re
 from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
 from dotenv import dotenv_values
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 
 from agent.access import OperatingSystem, SshSession
+from agent.models import PROVIDERS, ModelProvider
 from agent.servers import Server, ServerError, ServerStore
 
 # Keep test runs from being sent to LangSmith.
@@ -56,3 +62,73 @@ def open_session():
     session.__aenter__.return_value = session
     session.__aexit__.return_value = None
     return create_autospec(SshSession, return_value=session)
+
+
+@pytest.fixture
+def add_model(monkeypatch):
+    """Register a model that gives the listed replies. An exception is raised instead.
+
+    The model takes reasoning effort low or high; add.created has the arguments it was made with.
+    """
+    PROFILE = {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}
+
+    class Model(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, *args, **kwargs):
+            sent.append(messages)
+            return super()._generate(messages, *args, **kwargs)
+
+        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+            """Stream word by word like a real model, keeping tool calls and metadata."""
+            [generation] = self._generate(messages, stop, run_manager, **kwargs).generations
+            message = generation.message
+            words = re.split(r"(\s)", message.text) if message.text else [""]
+            for index, word in enumerate(words):
+                last = index == len(words) - 1
+                calls = [
+                    {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": i}
+                    for i, c in enumerate(message.tool_calls)
+                ]
+                chunk = AIMessageChunk(
+                    content=word,
+                    id=message.id,
+                    tool_call_chunks=calls if last else [],
+                    response_metadata=message.response_metadata if last else {},
+                    chunk_position="last" if last else None,
+                )
+                if run_manager:
+                    run_manager.on_llm_new_token(word, chunk=ChatGenerationChunk(message=chunk))
+                yield ChatGenerationChunk(message=chunk)
+
+    class Provider(ModelProvider):
+        destination = "test"
+
+        def __init__(self, name, replies):
+            self.name = self.label = name
+            self.replies = replies
+
+        def missing_setting(self):
+            return None
+
+        def create(self, model, **kwargs):
+            created.append(kwargs)
+            return Model(messages=self.replies, profile=PROFILE)
+
+    sent = []
+    created = []
+
+    def add(name, *replies):
+        def stream():
+            for reply in replies:
+                if isinstance(reply, Exception):
+                    raise reply
+                yield reply
+
+        monkeypatch.setitem(PROVIDERS, name, Provider(name, stream()))
+        return f"{name}:model"
+
+    add.sent = sent
+    add.created = created
+    return add

@@ -10,6 +10,8 @@ from agent.assistant import (
     FailureKind,
     ModelFailureError,
     Redactor,
+    Reply,
+    StreamEventKind,
     build_tools,
     model_failure_middleware,
 )
@@ -69,13 +71,20 @@ def test_everything_sent_to_the_model_is_redacted(start, add_model):
 def test_activation_request_waits_for_the_administrator(start, checks, add_model):
     assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
     reply = asyncio.run(assistant.ask("t", "Activate the ports check"))
-    assert reply.activation_requests == (
-        {"check": "ports", "version": 2, "source": "source", "server": "web1"},
-    )
+    [request] = reply.requests
+    assert request["id"]
+    assert {key: value for key, value in request.items() if key != "id"} == {
+        "type": "activation",
+        "check": "ports",
+        "version": 2,
+        "source": "source",
+        "server": "web1",
+    }
     checks.get.assert_called_with("ports", 2)
 
-    # Resuming is not an activation: the decision is read from the store.
-    assert asyncio.run(assistant.resume("t")).text == "Still a draft"
+    # Resuming is not an activation, whatever the answer: the decision is read from the store.
+    answers = {request["id"]: ["activate on all servers"]}
+    assert asyncio.run(assistant.resume("t", answers)).text == "Still a draft"
     assert add_model.sent[-1][-1].content == "ports version 2: draft"
     checks.activate.assert_not_called()
 
@@ -98,7 +107,7 @@ def test_several_activation_requests_in_one_turn(start, checks, add_model):
     assistant = start(add_model("a", AIMessage("", tool_calls=calls), AIMessage("Both drafts")))
 
     reply = asyncio.run(assistant.ask("t", "Activate both"))
-    assert [request["check"] for request in reply.activation_requests] == ["ports", "banner"]
+    assert [request["check"] for request in reply.requests] == ["ports", "banner"]
 
     assert asyncio.run(assistant.resume("t")).text == "Both drafts"
     assert [m.content for m in add_model.sent[-1][-2:]] == [
@@ -126,6 +135,67 @@ def test_user_picks_another_model_after_a_failure(start, add_model, failure, kin
     second = start(add_model("b", AIMessage("Done")))
     assert asyncio.run(second.retry("t")).text == "Done"
     assert [m.content for m in add_model.sent[-1][1:]] == ["Hi", "Hello", "Scan web1"]
+
+
+def collect(events):
+    async def gather():
+        return [event async for event in events]
+
+    return asyncio.run(gather())
+
+
+def test_reply_is_streamed_while_it_is_written(start, add_model):
+    """WEB-01: the reply starts to show before it is complete."""
+    events = collect(start(add_model("a", AIMessage("Two words"))).stream("t", "Hi"))
+    texts = [event.text for event in events if event.kind is StreamEventKind.TEXT]
+    assert texts == ["Two", " ", "words"]
+    assert (events[-1].kind, events[-1].reply) == (StreamEventKind.DONE, Reply("Two words"))
+
+
+def test_tools_are_announced_by_name_only(start, add_model):
+    assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
+
+    asked = collect(assistant.stream("t", "Activate the ports check"))
+    assert [(e.kind, e.tool) for e in asked if e.tool] == [
+        (StreamEventKind.TOOL_STARTED, "request_activation")
+    ]
+    assert asked[-1].reply.requests[0]["check"] == "ports"
+
+    resumed = collect(assistant.stream_resume("t"))
+    assert [(e.kind, e.tool) for e in resumed if e.tool] == [
+        (StreamEventKind.TOOL_FINISHED, "request_activation")
+    ]
+    assert "".join(e.text for e in resumed) == "Still a draft"
+
+
+def test_answers_reach_the_pending_questions(start, add_model, monkeypatch):
+    """A question the model asks gets the user's answer when the conversation goes on."""
+    from langchain.tools import tool
+    from langgraph.types import interrupt
+
+    @tool
+    async def ask(question: str) -> str:
+        """Ask the user."""
+        return f"The user chose {interrupt({'type': 'question', 'question': question})}"
+
+    call = AIMessage("", tool_calls=[{"name": "ask", "args": {"question": "Which?"}, "id": "1"}])
+    model = add_model("a", call, AIMessage("Thanks"))
+    redactor = create_autospec(Redactor, instance=True)
+    redactor.redact.side_effect = lambda messages: messages
+    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+    assistant = Assistant(model, [ask], redactor, InMemorySaver())
+    [request] = asyncio.run(assistant.ask("t", "Hi")).requests
+    assert (request["type"], request["question"]) == ("question", "Which?")
+
+    reply = asyncio.run(assistant.resume("t", {request["id"]: ["web1"], "other": ["ignored"]}))
+    assert reply.text == "Thanks"
+    assert add_model.sent[-1][-1].content == "The user chose ['web1']"
+
+
+def test_failure_ends_the_stream(start, add_model):
+    events = start(add_model("a", TimeoutError("too slow"))).stream("t", "Hi")
+    with pytest.raises(ModelFailureError):
+        collect(events)
 
 
 def test_conversation_needs_a_model(start):

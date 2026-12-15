@@ -1,0 +1,231 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { startTransition, useCallback, useRef, useState } from 'react'
+import { ApiError, deleteJson, getJson, postJson, postStream, type Transcript } from '../api/client'
+import { readEvents } from '../api/events'
+import i18n from '../i18n/i18n'
+import type { ModelChoice } from './modelChoice'
+import {
+  type AgentTurn,
+  answersSinceLastTurn,
+  appendText,
+  type Decision,
+  ended,
+  finishTool,
+  fromTranscript,
+  isPending,
+  type Item,
+  skipped,
+  type Thread,
+  titleOf,
+  toItem,
+} from './conversation'
+
+type Action = 'messages' | 'retry' | 'resume'
+
+/** Runs `draw` before the next frame is painted; in a page without frames, soon. */
+function nextFrame(draw: () => void): () => void {
+  if (typeof requestAnimationFrame === 'function') {
+    const frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }
+  const timer = setTimeout(draw, 16)
+  return () => clearTimeout(timer)
+}
+
+/**
+ * Every conversation of this page, shown while the model writes (WEB-01).
+ *
+ * A conversation keeps receiving its answer when the user switches to another one. Decisions on
+ * activation requests go to the check API; continuing afterwards only lets the model read them
+ * (SRV-04). Answers to questions go with the continuation.
+ */
+export function useConversations(choice: ModelChoice) {
+  const queryClient = useQueryClient()
+  const [threads, setThreadsState] = useState<Record<string, Thread>>({})
+  // Runs finish at different times, so each reads the latest threads, not its render's.
+  const latest = useRef(threads)
+
+  function setThreads(change: (threads: Record<string, Thread>) => Record<string, Thread>) {
+    latest.current = change(latest.current)
+    setThreadsState(latest.current)
+  }
+
+  function update(id: string, change: (thread: Thread) => Thread) {
+    setThreads((current) => (current[id] ? { ...current, [id]: change(current[id]) } : current))
+  }
+
+  function updateItems(id: string, change: (items: Item[]) => Item[]) {
+    update(id, (thread) => ({ ...thread, items: change(thread.items) }))
+  }
+
+  function updateTurn(id: string, turn: string, change: (turn: AgentTurn) => AgentTurn) {
+    updateItems(id, (items) => items.map((item) => (item.kind === 'agent' && item.id === turn ? change(item) : item)))
+  }
+
+  function create(id: string, title: string, loaded: boolean) {
+    setThreads((current) => ({
+      ...current,
+      [id]: { id, title, items: [], busy: false, failure: null, missing: null, loaded },
+    }))
+  }
+
+  /** Read a conversation from the server, unless this page already has it. */
+  // It only touches the ref and the state setter, so one function serves every render.
+  const load = useCallback(async (id: string) => {
+    if (latest.current[id]) return
+    create(id, '', false)
+    try {
+      const transcript = await getJson<Transcript>(`/api/chat/${id}`)
+      // A long conversation takes a while to draw: it is drawn in pieces, between frames.
+      startTransition(() =>
+        update(id, (thread) => ({ ...thread, title: transcript.title, items: fromTranscript(transcript), loaded: true })),
+      )
+    } catch (e) {
+      const missing =
+        e instanceof ApiError && e.status === 404
+          ? i18n.t('chat.missing')
+          : i18n.t('chat.loadFailed', { reason: e instanceof Error ? e.message : String(e) })
+      update(id, (thread) => ({ ...thread, missing, loaded: true }))
+    }
+  }, [])
+
+  async function run(id: string, action: Action, body: object = {}) {
+    const turn = crypto.randomUUID()
+    update(id, (thread) => ({
+      ...thread,
+      busy: true,
+      failure: null,
+      items: [...thread.items, { kind: 'agent', id: turn, parts: [], error: null }],
+    }))
+    let finished = false
+    // Text comes in many small pieces, often several a frame: the screen takes them once a frame.
+    let unshown = ''
+    let cancel: (() => void) | null = null
+    const show = () => {
+      cancel?.()
+      cancel = null
+      if (!unshown) return
+      const text = unshown
+      unshown = ''
+      updateTurn(id, turn, (t) => ({ ...t, parts: appendText(t.parts, text) }))
+    }
+    try {
+      const response = await postStream(`/api/chat/${id}/${action}`, { ...choice, ...body })
+      for await (const event of readEvents(response)) {
+        // Whatever else happens comes after the text before it.
+        if (event.event !== 'text') show()
+        switch (event.event) {
+          case 'text':
+            unshown += event.data.text
+            cancel ??= nextFrame(show)
+            break
+          case 'tool_started':
+            updateTurn(id, turn, (t) => ({
+              ...t,
+              parts: [...t.parts, { kind: 'tool', tool: event.data.tool, state: 'running' }],
+            }))
+            break
+          case 'tool_finished':
+            updateTurn(id, turn, (t) => ({ ...t, parts: finishTool(t.parts, event.data.tool) }))
+            break
+          case 'done': {
+            finished = true
+            const { text, requests } = event.data
+            // A model that does not stream gives its whole answer here.
+            updateTurn(id, turn, (t) =>
+              text && !t.parts.some((part) => part.kind === 'text') ? { ...t, parts: appendText(t.parts, text) } : t,
+            )
+            updateItems(id, (items) => [...items, ...requests.map(toItem)])
+            break
+          }
+          case 'model_failure':
+            update(id, (thread) => ({ ...thread, failure: event.data }))
+            break
+          case 'error':
+            updateTurn(id, turn, (t) => ({ ...t, error: event.data.detail }))
+            break
+        }
+      }
+    } catch (e) {
+      show()
+      updateTurn(id, turn, (t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      show()
+      updateTurn(id, turn, (t) => ({ ...t, parts: t.parts.map((part) => ended(part, finished)) }))
+      updateItems(id, (items) =>
+        items.filter((item) => !(item.kind === 'agent' && item.id === turn && item.parts.length === 0 && !item.error)),
+      )
+      update(id, (thread) => ({ ...thread, busy: false }))
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+    }
+  }
+
+  /** Continue once nothing is left to settle; every pending request is answered at once. */
+  function continueIfSettled(id: string) {
+    const items = latest.current[id]?.items ?? []
+    if (items.some(isPending)) return
+    void run(id, 'resume', { answers: answersSinceLastTurn(items) })
+  }
+
+  /** Start a new conversation with its first message, and return its id. */
+  function start(text: string): string {
+    const id = crypto.randomUUID()
+    create(id, titleOf(text), true)
+    send(id, text)
+    return id
+  }
+
+  function send(id: string, text: string) {
+    updateItems(id, (items) => [...items, { kind: 'user', id: crypto.randomUUID(), text }])
+    void run(id, 'messages', { text })
+  }
+
+  /** Save the decision through the check API, then let the model read it. Throws if saving fails. */
+  async function decide(id: string, request: string, decision: Decision) {
+    const item = latest.current[id]?.items.find((other) => other.id === request)
+    if (item?.kind !== 'activation') return
+    const { check, version } = item.request
+    const base = `/api/checks/${encodeURIComponent(check)}/${version}`
+    if (decision.kind === 'dismissed') await postJson(`${base}/dismiss`)
+    else await postJson(`${base}/activate`, decision.kind === 'server' ? { server: decision.server } : {})
+    updateItems(id, (items) =>
+      items.map((other) => (other.id === request && other.kind === 'activation' ? { ...other, decision } : other)),
+    )
+    continueIfSettled(id)
+  }
+
+  function answer(id: string, request: string, values: string[]) {
+    updateItems(id, (items) =>
+      items.map((other) => (other.id === request && other.kind === 'question' ? { ...other, answer: values } : other)),
+    )
+    continueIfSettled(id)
+  }
+
+  /** Go on without settling: drafts stay drafts, and open questions get no answer. */
+  function skip(id: string) {
+    updateItems(id, (items) => items.map(skipped))
+    continueIfSettled(id)
+  }
+
+  async function remove(id: string) {
+    await deleteJson(`/api/chat/${id}`)
+    setThreads((current) => {
+      const rest = { ...current }
+      delete rest[id]
+      return rest
+    })
+    await queryClient.invalidateQueries({ queryKey: ['conversations'] })
+  }
+
+  return {
+    threads,
+    load,
+    start,
+    send,
+    retry: (id: string) => void run(id, 'retry'),
+    decide,
+    answer,
+    skip,
+    remove,
+  }
+}

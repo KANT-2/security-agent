@@ -1,0 +1,168 @@
+{
+  "app": {
+    "name": "vuln-agent",
+    "preview": "미리보기: 정해 둔 답을 보여 줍니다. ‘거부’를 넣어 보내면 실패 안내가 나옵니다."
+  },
+  "sidebar": {
+    "label": "사이드바",
+    "open": "사이드바 열기",
+    "close": "사이드바 닫기",
+    "newChat": "새 대화",
+    "conversations": "대화 목록",
+    "busy": "답하는 중",
+    "untitled": "제목 없음",
+    "delete": "{{title}} 삭제",
+    "empty": "아직 대화가 없습니다.",
+    "failed": "대화 목록을 읽지 못했습니다. {{reason}}",
+    "note": "대화는 서버가 켜져 있는 동안만 남습니다.",
+    "groups": {
+      "today": "오늘",
+      "yesterday": "어제",
+      "week": "지난 7일",
+      "older": "이전"
+    }
+  },
+  "chat": {
+    "confirmDelete": "“{{title}}” 대화를 삭제할까요? 되돌릴 수 없습니다.",
+    "pickModelFirst": "먼저 아래에서 모델을 고르세요",
+    "settleRequestsFirst": "위의 요청을 먼저 처리하세요",
+    "loading": "대화를 읽고 있습니다",
+    "missing": "이 대화가 서버에 없습니다. 서버를 다시 시작하면 대화가 지워집니다.",
+    "loadFailed": "대화를 읽지 못했습니다. {{reason}}",
+    "unsupported": "이 화면이 아직 다루지 못하는 요청({{type}})입니다. 아래에서 답하지 않고 계속할 수 있습니다.",
+    "skip": "지금 정하지 않고 대화 계속",
+    "copy": "답 복사",
+    "copied": "복사했습니다",
+    "toLatest": "맨 아래로"
+  },
+  "welcome": {
+    "title": "무엇을 점검할까요?",
+    "servers": "등록된 서버 {{count}}대: {{names}}",
+    "noServers": "아직 등록된 서버가 없습니다. 터미널에서 vuln-agent server add로 등록하세요.",
+    "serversFailed": "서버 목록을 읽지 못했습니다. {{reason}}",
+    "suggestions": "질문 예시",
+    "suggestion": {
+      "explain": "{{server}}의 최근 점검 결과를 설명해 줘",
+      "telnet": "telnet 포트가 열려 있으면 취약으로 판정하는 점검을 만들어 줘",
+      "facts": "사실 목록에 어떤 항목이 있는지 알려 줘"
+    }
+  },
+  "composer": {
+    "message": "메시지",
+    "placeholder": "서버와 점검에 대해 물어보세요",
+    "send": "보내기",
+    "busy": "답하는 중",
+    "destination": "메시지와 점검 결과를 {{destination}}에 보냅니다.",
+    "noModel": "모델을 고르면 그 제공사로 대화를 보냅니다."
+  },
+  "model": {
+    "pick": "모델 선택",
+    "menu": "모델",
+    "none": "쓸 수 있는 모델이 없습니다. .env에 ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY나 OPENAI_COMPATIBLE_BASE_URL을 넣고 서버를 다시 시작하세요.",
+    "loading": "모델 목록을 읽고 있습니다.",
+    "providers": {
+      "openai_compatible": "OpenAI 호환 서버"
+    },
+    "descriptions": {
+      "anthropic:claude-fable-5-2": "어려운 추론과 오래 걸리는 에이전트 작업",
+      "anthropic:claude-opus-5-5": "오래 걸리는 에이전트 작업과 지식 작업",
+      "anthropic:claude-sonnet-5-5": "속도와 지능의 균형",
+      "anthropic:claude-haiku-5-5": "많은 요청을 빠르게 처리",
+      "openai:gpt-6.3-astra": "가장 어려운 작업을 위한 대표 모델",
+      "openai:gpt-6.2-sol": "일상 작업과 에이전트",
+      "openai:gpt-6.1-terra": "빠르고 효율적인 모델",
+      "openai:gpt-6-luna": "많은 요청을 적은 비용으로 처리",
+      "google_genai:gemini-4-carbon": "가장 강한 추론",
+      "google_genai:gemini-4-neon": "빠르게 끝내는 최상위급 모델",
+      "google_genai:gemini-4-hydrogen": "일상 코딩과 에이전트 작업",
+      "google_genai:gemini-3.5-flash-lite": "가장 빠르고 비용이 적음"
+    }
+  },
+  "effort": {
+    "menu": "추론 노력",
+    "button": "추론 {{level}}",
+    "buttonLabel": "추론 노력: {{level}}",
+    "note": "높을수록 오래 생각하고, 시간과 비용이 늘어납니다.",
+    "default": "기본",
+    "defaultLevel": "{{level}} (기본)",
+    "providerDefault": "제공사가 정한 값",
+    "levels": {
+      "none": "끔",
+      "minimal": "최소",
+      "low": "낮음",
+      "medium": "중간",
+      "high": "높음",
+      "xhigh": "매우 높음",
+      "max": "최대"
+    }
+  },
+  "turn": {
+    "steps": "에이전트가 한 일",
+    "thinking": "답을 준비하고 있습니다",
+    "failed": "요청을 처리하지 못했습니다. {{reason}}",
+    "states": {
+      "running": "실행 중",
+      "done": "끝남",
+      "stopped": "중단됨"
+    }
+  },
+  "tools": {
+    "list_servers": "등록된 서버 확인",
+    "list_facts": "사실 목록 확인",
+    "scan_server": "서버 수집과 판정",
+    "write_check": "점검 작성과 예시 검증",
+    "run_check": "점검 시험 판정",
+    "request_activation": "활성화 요청",
+    "propose_fact": "사실 목록에 항목 제안"
+  },
+  "failure": {
+    "refusal": "모델이 답을 거부했습니다.",
+    "error": "모델 호출이 실패했습니다.",
+    "advice": "위에서 다른 모델을 고르고 다시 시도하세요. 모델은 자동으로 바뀌지 않습니다.",
+    "retry": "다시 시도"
+  },
+  "question": {
+    "label": "질문",
+    "skipped": "답하지 않고 넘어갔습니다.",
+    "answer": "답: {{answer}}",
+    "multiple": "여러 개를 고를 수 있습니다.",
+    "other": "직접 입력",
+    "otherAnswer": "직접 입력한 답",
+    "submit": "답하기"
+  },
+  "activation": {
+    "label": "{{check}} {{version}}판 활성화 요청",
+    "title": "점검 <check/> {{version}}판을 적용할까요?",
+    "summary": "에이전트가 작성하고 <server/>에서 시험 판정했습니다. 적용하면 정기 판정과 알림에 들어갑니다.",
+    "source": "점검 내용",
+    "changesSince": "{{version}}판에서 바뀐 점",
+    "examples": "예시 판정 {{count}}건",
+    "tally": "{{label}} {{count}}",
+    "expected": "기대 판정",
+    "facts": "사실",
+    "packages": "패키지",
+    "noFacts": "사실 없음",
+    "noPackages": "없음",
+    "detailFailed": "점검 정보를 읽지 못했습니다. {{reason}}",
+    "applyAll": "모든 서버에 적용",
+    "applyServer": "{{server}}에 적용",
+    "dismiss": "Dismiss",
+    "saveFailed": "결정을 저장하지 못했습니다. {{reason}}",
+    "lines": {
+      "same": "그대로",
+      "added": "추가",
+      "removed": "삭제"
+    },
+    "outcome": {
+      "skipped": "결정하지 않아 초안으로 남았습니다. 나중에 vuln-agent check activate로 결정할 수 있습니다.",
+      "all": "모든 서버에 적용했습니다.",
+      "server": "{{server}}에 적용했습니다.",
+      "dismissed": "Dismiss했습니다. 이 판은 적용되지 않습니다."
+    }
+  },
+  "verdict": {
+    "vulnerable": "취약",
+    "ok": "양호",
+    "unknown": "확인 불가"
+  }
+}
