@@ -18,7 +18,7 @@
 ## 세부 조건
 
 - 설정에 따라 위험이 달라지는 취약점은 설정 조건을 함께 확인하는 점검을 작성한다.
-- 작성한 점검의 실행은 SRV-04의 승인 규칙을 따른다.
+- 작성한 점검의 실행은 SRV-04의 활성화 규칙을 따른다.
 
 ## 인수 기준
 
@@ -34,3 +34,4 @@
 - [SRV-04](SRV-04-check-activation.md): 점검 활성화
 - [AGT-04](AGT-04-model-check-limits.md): LLM이 작성한 점검의 검증과 제한
 - [CHK-06](CHK-06-facts-and-snapshots.md): 점검이 참조할 수 있는 사실
+- [AGT-05](AGT-05-automatic-checks.md): 새 취약점의 점검 자동 작성

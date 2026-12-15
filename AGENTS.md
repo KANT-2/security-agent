@@ -7,6 +7,7 @@
 - 모듈 구성과 채우는 순서: [README.md](README.md)
 - 무엇을 왜 만드는지: [docs/requirements/README.md](docs/requirements/README.md)
 - 구조와 그 이유: [docs/design/snapshot.md](docs/design/snapshot.md)
+- 웹 화면의 기술 스택과 구조: [docs/design/web.md](docs/design/web.md)
 
 ## 명령
 
@@ -34,8 +35,9 @@ ruff check . && ruff format .
 - **서버는 수집기만 읽는다.** 점검은 스냅숏으로만 판정하고 `Target`을 받지 않는다. 명령의 인자는 사실 목록과 서버 등록 정보에서만 나온다. (CHK-06)
 - **확인하지 못한 것은 `UNKNOWN`이다.** 실패를 삼키거나 `OK`로 바꾸지 않는다. `UnknownError`를 이유와 함께 낸다. (CHK-04)
 - **판정에 LLM을 쓰지 않는다.** `assistant`를 뺀 모듈은 모델 없이 동작해야 한다. (AGT-03)
-- **LLM에 권한을 주지 않는다.** 서버 등록, 점검 활성화와 삭제, 사실 목록 변경, root 허용, 키 읽기를 도구로 만들지 않는다. 어떤 점검이 정기 판정에 들어갈지는 `CheckStore`가 정한다. (SRV-04, AGT-04, SEC-06)
+- **LLM에 권한을 주지 않는다.** 서버 등록, 점검 활성화와 삭제, 사실 목록 변경, root 허용, 키 읽기를 도구로 만들지 않는다. 어떤 점검이 정기 판정에 들어갈지는 `CheckStore`가 정한다. 웹 화면에서도 관리자의 결정은 대화의 재개 값이 아니라 관리자 API로 저장한다. (SRV-04, AGT-04, SEC-06)
 - **모델로 보내는 정보를 줄인다.** 서버 주소와 파일 내용을 보내지 않는다. 파일과 응답 본문은 probe 안에서 사실 목록의 키만 꺼내고 버리며, 스냅숏에도 담지 않는다. (SEC-04, CHK-06)
+- **모델이 쓴 글은 HTML로 해석하지 않는다.** 화면에서는 글자 그대로 보이거나 HTML을 끈 Markdown으로만 보여 준다. (SEC-06)
 - **모델을 자동으로 바꾸지 않는다.** 거부나 오류는 `ModelFailureError`로 사용자에게 알린다. (MDL-04)
 - **비밀 값을 남기지 않는다.** 키, 비밀번호, 웹훅 주소를 오류 메시지, 로그, 테스트, 커밋에 넣지 않는다. `.env`는 읽거나 커밋하지 않는다.
 - **시험은 시험용 SSH 서버에서만 한다.** 실제 서버에 접속하지 않는다.
@@ -45,12 +47,13 @@ ruff check . && ruff format .
 - 클래스 하나에 파일 하나. 파일 이름은 클래스 이름을 따른다.
 - `src/agent/<모듈>/` 아래에 하위 폴더를 만들지 않는다.
 - 모듈은 아래 순서에서 자기보다 앞에 있는 모듈만 불러온다.
-  `settings` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `cli`
+  `settings` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `web` → `cli`
 - 다른 모듈에서는 패키지에서 불러온다. 예: `from agent.servers import Server`. 밖에서 쓸 이름은 `__init__.py`의 `__all__`에 넣는다.
 - 종류가 여럿인 것은 인터페이스를 구현하고 그 모듈의 `registry.py`에 등록한다. 쓰는 쪽은 인터페이스에만 의존한다.
 - 주석, docstring, 오류 메시지는 영어로, Markdown 문서는 한국어로 쓴다.
 - 의존성을 추가하면 `pyproject.toml`에 적고 `pip freeze --exclude-editable > requirements-lock.txt`로 lock을 갱신한다.
 - 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다.
+- 화면은 `frontend/`에 React와 TypeScript로 쓴다. 화면 테스트도 인터넷과 API 키 없이 실행되어야 한다.
 
 ## 정해지지 않은 것
 
@@ -60,9 +63,10 @@ ruff check . && ruff format .
 - 첫 사실 목록에 넣을 항목, 스냅숏을 믿을 기간과 보관 기간 (CHK-06)
 - **모든 서버에 적용**한 점검을 나중에 등록한 서버에도 적용할지 (SRV-04)
 - 정기 점검 주기 (OPS-01)
+- 웹 화면의 사용자 수와 로그인 방식 (WEB-01)
+- 결과를 채팅의 어느 대화에 올릴지 (WEB-02)
+- 점검 자동 작성의 주기와 비용 상한 (AGT-05)
 - 그 밖에 요구사항 문서의 `미정 사항`에 있는 것
-
-웹 화면(WEB-01)은 아직 만들지 않는다.
 
 ## Git
 
