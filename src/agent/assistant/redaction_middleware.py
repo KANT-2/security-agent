@@ -7,7 +7,7 @@ from agent.assistant.redactor import Redactor
 
 
 class RedactionMiddleware(AgentMiddleware):
-    """Redacts everything sent to the model, including the user's own messages."""
+    """Redacts everything sent to the model, including the user's own messages and the prompt."""
 
     def __init__(self, redactor: Redactor) -> None:
         super().__init__()
@@ -18,4 +18,7 @@ class RedactionMiddleware(AgentMiddleware):
         request: ModelRequest[Any],
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        return await handler(request.override(messages=self.redactor.redact(request.messages)))
+        overrides: dict[str, Any] = {"messages": self.redactor.redact(request.messages)}
+        if request.system_message is not None:
+            [overrides["system_message"]] = self.redactor.redact([request.system_message])
+        return await handler(request.override(**overrides))

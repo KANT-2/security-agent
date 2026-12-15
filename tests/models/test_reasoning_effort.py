@@ -23,9 +23,11 @@ def keys(monkeypatch):
 
 def test_default_effort_of_each_task():
     assert {task: task.effort for task in ModelTask} == {
+        ModelTask.CHAT: None,
         ModelTask.CLASSIFY: LOW,
         ModelTask.WRITE_CHECK: HIGH,
         ModelTask.EXPLAIN: MEDIUM,
+        ModelTask.SUMMARIZE: LOW,
     }
 
 
@@ -40,6 +42,8 @@ def test_default_effort_of_each_task():
         # The profile has no effort levels for these models, so nothing is sent.
         ("anthropic:claude-haiku-5-5", ModelTask.EXPLAIN, {}),
         ("openai:gpt-4.1", ModelTask.EXPLAIN, {}),
+        # A conversation has no task default: the user picks its effort.
+        ("anthropic:claude-opus-5-5", ModelTask.CHAT, {}),
     ],
 )
 def test_effort_is_sent_only_when_the_model_lists_it(spec, task, expected):

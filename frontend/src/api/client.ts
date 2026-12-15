@@ -4,6 +4,7 @@ export type ModelSummary = components['schemas']['ModelSummary']
 export type ServerSummary = components['schemas']['ServerSummary']
 export type ConversationSummary = components['schemas']['ConversationSummary']
 export type Transcript = components['schemas']['Transcript']
+export type NewConversation = components['schemas']['NewConversation']
 export type CheckSummary = components['schemas']['CheckSummary']
 export type CheckDetail = components['schemas']['CheckDetail']
 

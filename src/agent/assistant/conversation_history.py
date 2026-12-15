@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 
 from agent.assistant.conversation_summary import ConversationSummary
+from agent.assistant.system_prompt_middleware import SUMMARY_SOURCE
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
@@ -27,6 +28,7 @@ class ConversationHistory:
     async def summaries(self) -> list[ConversationSummary]:
         """Every conversation with a message, most recently changed first."""
         latest: dict[str, CheckpointTuple] = {}
+        titles: dict[str, tuple[str, str]] = {}
         async for saved in self._checkpointer.alist(None):
             configurable = saved.config["configurable"]
             if configurable.get("checkpoint_ns"):
@@ -34,10 +36,11 @@ class ConversationHistory:
             thread = configurable["thread_id"]
             if thread not in latest or saved.checkpoint["ts"] > latest[thread].checkpoint["ts"]:
                 latest[thread] = saved
+            _keep_first_title(titles, thread, saved)
         summaries = [
             ConversationSummary(thread, title, datetime.fromisoformat(saved.checkpoint["ts"]))
             for thread, saved in latest.items()
-            if (title := _title(_messages(saved)))
+            if (title := titles.get(thread, ("", ""))[1])
         ]
         return sorted(summaries, key=lambda summary: summary.updated, reverse=True)
 
@@ -46,6 +49,9 @@ class ConversationHistory:
         saved = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
         if saved is None:
             return None
+        titles: dict[str, tuple[str, str]] = {}
+        async for earlier in self._checkpointer.alist({"configurable": {"thread_id": thread_id}}):
+            _keep_first_title(titles, thread_id, earlier)
         messages = _messages(saved)
         requests = tuple(
             {"id": pending.id, **pending.value}
@@ -53,14 +59,38 @@ class ConversationHistory:
             if channel == INTERRUPT
             for pending in value
         )
-        return Transcript(thread_id, _title(messages) or "", _entries(messages), requests)
+        title = titles.get(thread_id, ("", ""))[1]
+        return Transcript(thread_id, title, _entries(messages), requests)
 
     async def delete(self, thread_id: str) -> None:
         await self._checkpointer.adelete_thread(thread_id)
 
 
+def _keep_first_title(
+    titles: dict[str, tuple[str, str]], thread_id: str, saved: CheckpointTuple
+) -> None:
+    """Keep (time, title) from the earliest checkpoint of the conversation that has a title.
+
+    The latest checkpoint is not enough: compaction deletes the first messages (#51).
+    """
+    when = saved.checkpoint["ts"]
+    if thread_id in titles and titles[thread_id][0] <= when:
+        return
+    if title := _title(_messages(saved)):
+        titles[thread_id] = (when, title)
+
+    def get(self, thread_id: str) -> str:
+        return self._found.get(thread_id, ("", ""))[1]
+
+
 def _messages(saved: CheckpointTuple) -> list[AnyMessage]:
-    return saved.checkpoint["channel_values"].get("messages", [])
+    """The messages, without the summary of a compacted conversation (#51).
+
+    The summary was written for the model, not by the user, so it is neither shown nor taken as
+    the title. The messages it replaced are no longer in the state.
+    """
+    messages = saved.checkpoint["channel_values"].get("messages", [])
+    return [m for m in messages if m.additional_kwargs.get("lc_source") != SUMMARY_SOURCE]
 
 
 def _title(messages: list[AnyMessage]) -> str | None:

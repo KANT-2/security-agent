@@ -11,10 +11,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Conversations */
-        get: operations["conversations_api_chat_get"];
+        /** Summaries */
+        get: operations["summaries_api_chat_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create
+         * @description A conversation id made by the server: the browser does not choose one (#48).
+         */
+        post: operations["create_api_chat_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -344,6 +348,14 @@ export interface components {
             default_effort: string | null;
         };
         /**
+         * NewConversation
+         * @description The id of a conversation the server made. Send its first message with it.
+         */
+        NewConversation: {
+            /** Id */
+            id: string;
+        };
+        /**
          * ResumeRequest
          * @description Continue a conversation, with the answers to its pending questions by request id.
          *
@@ -384,7 +396,7 @@ export interface components {
          * Transcript
          * @description A past conversation as the screen shows it, with the requests still waiting for the user.
          *
-         *     The requests have the shape of `Reply.requests`.
+         *     The requests have the shape of `Reply.activation_requests`.
          */
         Transcript: {
             /** Thread Id */
@@ -457,7 +469,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    conversations_api_chat_get: {
+    summaries_api_chat_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -473,6 +485,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationSummary"][];
+                };
+            };
+        };
+    };
+    create_api_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewConversation"];
                 };
             };
         };

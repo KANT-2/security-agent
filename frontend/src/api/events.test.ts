@@ -18,14 +18,14 @@ it('reads events that arrive split across chunks', async () => {
   const response = streamOf(
     'event: text\ndata: {"te',
     'xt": "Hel"}\n\nevent: text\r\ndata: {"text": "lo"}\r\n\r\n',
-    ': ping\n\nevent: done\ndata: {"text": "Hello", "activation_requests": []}\n\n',
+    ': ping\n\nevent: end\ndata: {"reports": [], "stop_reason": ""}\n\n',
   )
   const events: ChatEvent[] = []
   for await (const event of readEvents(response)) events.push(event)
   expect(events).toEqual([
     { event: 'text', data: { text: 'Hel' } },
     { event: 'text', data: { text: 'lo' } },
-    { event: 'done', data: { text: 'Hello', activation_requests: [] } },
+    { event: 'end', data: { reports: [], stop_reason: '' } },
   ])
 })
 

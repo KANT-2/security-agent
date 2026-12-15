@@ -109,6 +109,7 @@ export function installPreviewApi() {
 
 function answer(path: string, method: string, body: Record<string, unknown>): Response {
   if (path === '/api/models') return json(MODELS)
+  if (path === '/api/chat' && method === 'POST') return json({ id: crypto.randomUUID().replaceAll('-', '') })
   if (path === '/api/chat') {
     return json(
       [...conversations]
@@ -150,7 +151,10 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   return json({ detail: `Preview has no answer for ${path}` }, 404)
 }
 
-const REFUSAL: Event[] = [['model_failure', { kind: 'refusal', reason: 'The model declined to answer this request.' }, 600]]
+const REFUSAL: Event[] = [
+  ['model_failure', { kind: 'refusal', reason: 'The model declined to answer this request.' }, 600],
+  ['end', { reports: [], stop_reason: '' }],
+]
 
 function firstTurn(): Event[] {
   decided = '결정하지 않았습니다'
@@ -165,11 +169,10 @@ function firstTurn(): Event[] {
     ...words(
       '\n\nweb1의 최신 스냅숏으로 판정한 결과는 이렇습니다.\n\n| 서버 | 판정 | 근거 |\n|---|---|---|\n| web1 | **취약** | 2323번 포트가 열려 있음 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
     ),
-    ['tool_started', { tool: 'request_activation' }, 400],
+    ['tool_start', { tool: 'request_activation' }, 400],
     [
-      'done',
+      'activation_request',
       {
-        text: '',
         requests: [
           { id: crypto.randomUUID(), type: 'activation', check: 'telnet_open', version: 2, source: SOURCE, server: 'web1' },
           {
@@ -188,6 +191,7 @@ function firstTurn(): Event[] {
       },
       200,
     ],
+    ['end', { reports: [], stop_reason: '' }],
   ]
 }
 
@@ -198,7 +202,7 @@ function secondTurn(answers: Record<string, string[]> = {}): Event[] {
     ...words(`telnet_open 2판은 ${decided}. ${servers}을(를) 다시 수집합니다.`),
     ...tool('scan_server'),
     ...words('\n\n수집을 마쳤습니다. 새 스냅숏에서도 web1의 2323번 포트가 열려 있어 **취약**입니다. 확인할 수 없었던 항목은 없습니다.'),
-    ['done', { text: '', requests: [] }],
+    ['end', { reports: [], stop_reason: '' }],
   ]
 }
 
@@ -208,8 +212,8 @@ function words(text: string): Event[] {
 
 function tool(name: string): Event[] {
   return [
-    ['tool_started', { tool: name }, 250],
-    ['tool_finished', { tool: name }, 900],
+    ['tool_start', { tool: name }, 250],
+    ['tool_end', { tool: name }, 900],
   ]
 }
 

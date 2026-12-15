@@ -25,15 +25,21 @@ export interface QuestionRequest {
   multi_select?: boolean
 }
 
-/** What the user has to settle before the conversation goes on (Reply.requests on the server). */
+/** What the user has to settle before the conversation goes on (Reply.activation_requests on the server). */
 export type PendingRequest = ActivationRequest | QuestionRequest | { id: string; type: string }
 
-/** The events of a conversation stream, in the order the server sends them (WEB-01). */
+/**
+ * The events of a conversation stream, in the order the server sends them (WEB-01).
+ *
+ * `end` always comes last, unless an `error` stopped the turn. It carries the verdicts code made
+ * (AGT-03) and why a hook stopped the turn, if one did.
+ */
 export type ChatEvent =
   | { event: 'text'; data: { text: string } }
-  | { event: 'tool_started' | 'tool_finished'; data: { tool: string } }
-  | { event: 'done'; data: { text: string; requests: PendingRequest[] } }
+  | { event: 'tool_start' | 'tool_end'; data: { tool: string } }
+  | { event: 'activation_request'; data: { requests: PendingRequest[] } }
   | { event: 'model_failure'; data: { kind: string; reason: string } }
+  | { event: 'end'; data: { reports: object[]; stop_reason: string } }
   | { event: 'error'; data: { detail: string } }
 
 /** Read server-sent events from a response as they arrive. */

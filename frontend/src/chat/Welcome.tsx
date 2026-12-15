@@ -9,13 +9,15 @@ interface Props {
   models: ModelSummary[] | undefined
   choice: ModelChoice
   onChoice: (choice: ModelChoice) => void
-  onStart: (text: string) => void
+  /** Rejects if the conversation could not be made; the text is then put back. */
+  onStart: (text: string) => Promise<void>
 }
 
 /** A new conversation: the question first, with examples about the registered servers. */
 export function Welcome({ models, choice, onChoice, onStart }: Props) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState('')
+  const [failed, setFailed] = useState<string | null>(null)
   const servers = useQuery({ queryKey: ['servers'], queryFn: () => getJson<ServerSummary[]>('/api/servers') })
   const names = servers.data?.map((server) => server.name) ?? []
   const first = names[0] ?? 'web1'
@@ -24,6 +26,17 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
     t('welcome.suggestion.telnet'),
     t('welcome.suggestion.facts'),
   ]
+
+  async function start(text: string) {
+    setFailed(null)
+    try {
+      await onStart(text)
+    } catch (e) {
+      setDraft(text)
+      setFailed(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   return (
     <div className="welcome">
       <h1>{t('welcome.title')}</h1>
@@ -43,8 +56,13 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
         onDraft={setDraft}
         blocked={choice.model ? null : t('chat.pickModelFirst')}
         busy={false}
-        onSend={onStart}
+        onSend={(text) => void start(text)}
       />
+      {failed && (
+        <p role="alert" className="turn-error">
+          {t('welcome.startFailed', { reason: failed })}
+        </p>
+      )}
       <ul className="suggestions" aria-label={t('welcome.suggestions')}>
         {suggestions.map((text) => (
           <li key={text}>

@@ -64,8 +64,11 @@ def effort_settings(spec: str, model: BaseChatModel, task: ModelTask) -> dict[st
     """Settings to bind when calling `model`, created from `spec`, for `task`.
 
     Empty when the model may not support the task's effort; it then runs at its own default.
+    Empty for CHAT too: a conversation uses the effort the user picked (chosen_effort_settings).
     """
     provider, _ = _parse(spec)
+    if task.effort is None:
+        return {}
     return provider.effort_settings(model, task.effort)
 
 

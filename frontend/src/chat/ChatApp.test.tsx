@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChatApp } from './ChatApp'
 
 const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open', server: 'web1' }
+const END: [string, object] = ['end', { reports: [], stop_reason: '' }]
 const QUESTION = {
   id: 'q1',
   type: 'question',
@@ -78,6 +79,7 @@ function serve(route: Route, { models = MODELS, conversations = [] as object[] }
     if (response) return response
     if (path === '/api/models') return json(models)
     if (path === '/api/servers') return json([{ name: 'web1', user: 'scan', address: 'x', port: 22 }])
+    if (path === '/api/chat' && init?.method === 'POST') return json({ id: 'new' })
     if (path === '/api/chat') return json(conversations)
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
   })
@@ -132,7 +134,7 @@ it('offers models with their marks, grouped by provider, without asking for a pr
 
 it('offers the reasoning effort levels of the picked model, and sends the one picked', async () => {
   const fetch = serve((path) => {
-    if (path.endsWith('/messages')) return sse(['done', { text: 'Hi', requests: [] }])
+    if (path.endsWith('/messages')) return sse(['text', { text: 'Hi' }], END)
   })
   const user = userEvent.setup()
   show()
@@ -201,6 +203,32 @@ it('picks again the model and effort chosen last time in this browser, if they a
   expect(screen.getAllByRole('menuitemradio').filter((item) => item.getAttribute('aria-checked') === 'true')).toEqual([])
 })
 
+it('starts a conversation with the id the server made', async () => {
+  const fetch = serve((path) => {
+    if (path === '/api/chat/new/messages') return sse(['text', { text: 'Hello' }], END)
+  })
+  await start('Hi')
+  expect(await screen.findByText('Hello')).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([path, init]) => path === '/api/chat' && init?.method === 'POST')).toBe(true)
+})
+
+it('puts the message back when the conversation cannot be made', async () => {
+  serve((path, init) => {
+    if (path === '/api/chat' && init?.method === 'POST') return json({ detail: 'Not implemented yet' }, 501)
+  })
+  await start('Is web1 safe?')
+  expect(await screen.findByRole('alert')).toHaveTextContent('대화를 시작하지 못했습니다.')
+  expect(screen.getByLabelText('메시지')).toHaveValue('Is web1 safe?')
+})
+
+it('shows why a hook stopped the turn', async () => {
+  serve((path) => {
+    if (path.endsWith('/messages')) return sse(['end', { reports: [], stop_reason: 'Stopped as a duplicate' }])
+  })
+  await start()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Stopped as a duplicate')
+})
+
 it('tells what to set when no model is configured', async () => {
   serve(() => undefined, { models: [] })
   const user = userEvent.setup()
@@ -214,15 +242,16 @@ it('streams the reply with its steps, then saves the decision through the check 
     if (path.endsWith('/messages')) {
       return sse(
         ['text', { text: 'Draft ' }],
-        ['tool_started', { tool: 'write_check' }],
-        ['tool_finished', { tool: 'write_check' }],
+        ['tool_start', { tool: 'write_check' }],
+        ['tool_end', { tool: 'write_check' }],
         ['text', { text: 'saved' }],
-        ['done', { text: '', requests: [ACTIVATION] }],
+        ['activation_request', { requests: [ACTIVATION] }],
+        END,
       )
     }
     if (path === '/api/checks/ports/2') return json(DETAIL)
     if (path === '/api/checks/ports/2/activate' && init?.method === 'POST') return json({})
-    if (path.endsWith('/resume')) return sse(['text', { text: 'Active on web1' }], ['done', { text: '', requests: [] }])
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Active on web1' }], END)
   })
   const user = await start('Write a check for telnet')
 
@@ -254,10 +283,10 @@ it('streams the reply with its steps, then saves the decision through the check 
 
 it('continues only after every request is settled, with the answers to the questions', async () => {
   const fetch = serve((path) => {
-    if (path.endsWith('/messages')) return sse(['done', { text: 'Two things', requests: [ACTIVATION, QUESTION] }])
+    if (path.endsWith('/messages')) return sse(['text', { text: 'Two things' }], ['activation_request', { requests: [ACTIVATION, QUESTION] }], END)
     if (path === '/api/checks/ports/2') return json(DETAIL)
     if (path.endsWith('/dismiss')) return json({})
-    if (path.endsWith('/resume')) return sse(['text', { text: 'Collecting' }], ['done', { text: '', requests: [] }])
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Collecting' }], END)
   })
   const user = await start()
 
@@ -277,7 +306,7 @@ it('continues only after every request is settled, with the answers to the quest
 
 it('keeps the request open when the decision cannot be saved', async () => {
   serve((path) => {
-    if (path.endsWith('/messages')) return sse(['done', { text: '', requests: [ACTIVATION] }])
+    if (path.endsWith('/messages')) return sse(['activation_request', { requests: [ACTIVATION] }], END)
     if (path === '/api/checks/ports/2') return json({ detail: 'Not implemented yet' }, 501)
     if (path.endsWith('/activate')) return json({ detail: 'Not implemented yet' }, 501)
   })
@@ -289,9 +318,9 @@ it('keeps the request open when the decision cannot be saved', async () => {
 
 it('lets the user go on without deciding', async () => {
   const fetch = serve((path) => {
-    if (path.endsWith('/messages')) return sse(['done', { text: '', requests: [ACTIVATION, QUESTION] }])
+    if (path.endsWith('/messages')) return sse(['activation_request', { requests: [ACTIVATION, QUESTION] }], END)
     if (path === '/api/checks/ports/2') return json(DETAIL)
-    if (path.endsWith('/resume')) return sse(['done', { text: 'Fine', requests: [] }])
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Fine' }], END)
   })
   const user = await start()
   await user.click(await screen.findByRole('button', { name: '지금 정하지 않고 대화 계속' }))

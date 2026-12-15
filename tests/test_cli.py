@@ -171,3 +171,29 @@ def test_facts_are_listed_with_everything_the_administrator_decides_on(
 
     assert run("fact", "accept", "app.password", "--root") == 0
     facts.accept.assert_called_once_with("app.password", root=True)
+
+
+def test_database_is_upgraded_with_the_owner_and_partitions_made_as_the_app(
+    app, run, monkeypatch, capsys, postgres
+):
+    monkeypatch.setenv("DATABASE_OWNER_URL", postgres.owner_url)
+    monkeypatch.setenv("DATABASE_URL", postgres.app_url)
+    monkeypatch.setenv("DATABASE_APP_ROLE", postgres.app_role)
+    assert run("db", "upgrade") == 0
+    assert "The database is up to date" in capsys.readouterr().out
+
+
+def test_unset_database_settings_are_named(app, run, capsys):
+    assert run("db", "upgrade") == 1
+    assert capsys.readouterr().err.startswith("vuln-agent: Set DATABASE_OWNER_URL to ")
+
+
+def test_first_administrator_is_made_once_from_the_command_line(
+    app, run, monkeypatch, capsys, postgres, no_users
+):
+    monkeypatch.setenv("DATABASE_URL", postgres.app_url)
+    assert run("user", "create-admin", "admin") == 0
+    assert run("user", "create-admin", "second") == 1
+    assert "An administrator exists" in capsys.readouterr().err
+    assert run("user", "list") == 0
+    assert capsys.readouterr().out == "admin  admin  approved\n"

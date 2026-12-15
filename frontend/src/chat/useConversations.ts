@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { startTransition, useCallback, useRef, useState } from 'react'
-import { ApiError, deleteJson, getJson, postJson, postStream, type Transcript } from '../api/client'
+import { ApiError, deleteJson, getJson, type NewConversation, postJson, postStream, type Transcript } from '../api/client'
 import { readEvents } from '../api/events'
 import i18n from '../i18n/i18n'
 import type { ModelChoice } from './modelChoice'
@@ -119,23 +119,25 @@ export function useConversations(choice: ModelChoice) {
             unshown += event.data.text
             cancel ??= nextFrame(show)
             break
-          case 'tool_started':
+          case 'tool_start':
             updateTurn(id, turn, (t) => ({
               ...t,
               parts: [...t.parts, { kind: 'tool', tool: event.data.tool, state: 'running' }],
             }))
             break
-          case 'tool_finished':
+          case 'tool_end':
             updateTurn(id, turn, (t) => ({ ...t, parts: finishTool(t.parts, event.data.tool) }))
             break
-          case 'done': {
-            finished = true
-            const { text, requests } = event.data
-            // A model that does not stream gives its whole answer here.
-            updateTurn(id, turn, (t) =>
-              text && !t.parts.some((part) => part.kind === 'text') ? { ...t, parts: appendText(t.parts, text) } : t,
-            )
+          case 'activation_request': {
+            const { requests } = event.data
             updateItems(id, (items) => [...items, ...requests.map(toItem)])
+            break
+          }
+          case 'end': {
+            finished = true
+            const reason = event.data.stop_reason
+            // A hook stopped the turn before the model, for example as a duplicate.
+            if (reason) updateTurn(id, turn, (t) => ({ ...t, error: reason }))
             break
           }
           case 'model_failure':
@@ -167,9 +169,9 @@ export function useConversations(choice: ModelChoice) {
     void run(id, 'resume', { answers: answersSinceLastTurn(items) })
   }
 
-  /** Start a new conversation with its first message, and return its id. */
-  function start(text: string): string {
-    const id = crypto.randomUUID()
+  /** Start a new conversation with its first message, and return its id. The server makes the id. */
+  async function start(text: string): Promise<string> {
+    const { id } = await postJson<NewConversation>('/api/chat')
     create(id, titleOf(text), true)
     send(id, text)
     return id

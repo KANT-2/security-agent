@@ -1,31 +1,37 @@
 """The LLM agent. It writes checks and explains results, but never decides verdicts (AGT-03)."""
 
 from agent.assistant.assistant import Assistant
+from agent.assistant.conversation_busy_error import ConversationBusyError
 from agent.assistant.conversation_history import ConversationHistory
 from agent.assistant.conversation_summary import ConversationSummary
+from agent.assistant.conversations import Conversations
+from agent.assistant.event_kind import EventKind
 from agent.assistant.failure_kind import FailureKind
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
 from agent.assistant.stream_event import StreamEvent
-from agent.assistant.stream_event_kind import StreamEventKind
 from agent.assistant.tools import build_tools
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
+from agent.assistant.turn import Turn
 
 __all__ = [
     "Assistant",
+    "ConversationBusyError",
     "ConversationHistory",
     "ConversationSummary",
+    "Conversations",
+    "EventKind",
     "FailureKind",
     "ModelFailureError",
     "Redactor",
     "Reply",
     "StreamEvent",
-    "StreamEventKind",
     "Transcript",
     "TranscriptEntry",
     "TranscriptPart",
+    "Turn",
     "build_tools",
 ]

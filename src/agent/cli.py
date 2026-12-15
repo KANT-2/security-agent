@@ -16,7 +16,9 @@ from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
-from agent.settings import data_dir
+from agent.settings import data_dir, database_app_role, database_owner_url, database_url
+from agent.storage import Database, DatabaseError, upgrade
+from agent.users import UserError, UserStore
 from agent.web import LOCAL_HOSTS, create_app
 
 # The built React app, when the agent runs from its repository.
@@ -120,6 +122,26 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     web = create_app(app, frontend=FRONTEND, hosts=hosts)
     print(f"Open http://127.0.0.1:{args.port} on this computer.")
     await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
+
+
+async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
+    upgrade(database_owner_url(), database_app_role())
+    with Database(database_url()) as database:
+        created = database.ensure_partitions()
+    print(f"The database is up to date. Created {created} monthly partitions.")
+
+
+async def create_admin(app: Application, args: argparse.Namespace) -> None:
+    with Database(database_url()) as database:
+        user = UserStore(database).create_admin(args.login)
+    print(f"Created the administrator {user.login}. They approve other users on the web page.")
+
+
+async def list_users(app: Application, args: argparse.Namespace) -> None:
+    with Database(database_url()) as database:
+        users = UserStore(database).all()
+    for user in users:
+        print(f"{user.login}  {user.role}  {user.status}")
 
 
 def _print_check(app: Application, name: str, version: int) -> None:
@@ -233,6 +255,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scheduled.set_defaults(handler=scheduled_scan)
 
+    db = commands.add_parser("db", help="manage the database")
+    actions = db.add_subparsers(required=True, metavar="ACTION")
+    actions.add_parser(
+        "upgrade", help="apply migrations and create the coming monthly partitions"
+    ).set_defaults(handler=upgrade_database)
+
+    user = commands.add_parser("user", help="manage users of the web page")
+    actions = user.add_subparsers(required=True, metavar="ACTION")
+    admin = actions.add_parser(
+        "create-admin", help="add the first administrator; later ones are approved on the web page"
+    )
+    admin.add_argument("login")
+    admin.set_defaults(handler=create_admin)
+    actions.add_parser("list", help="list users").set_defaults(handler=list_users)
+
     web = commands.add_parser("web", help="open the web interface on this computer")
     web.add_argument("--port", type=int, default=8000)
     web.add_argument(
@@ -257,6 +294,8 @@ def main() -> int:
         CheckError,
         FactError,
         NotificationError,
+        DatabaseError,
+        UserError,
         ValueError,
     ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)

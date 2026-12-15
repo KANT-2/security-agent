@@ -7,7 +7,7 @@ from langgraph.types import interrupt
 
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
-from agent.results import CheckResult, ServerReport, Status, format_report
+from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
 
@@ -33,10 +33,10 @@ def build_tools(
         """List the facts that checks may use, with the shape of their values. No values."""
         return [_describe(spec) for spec in facts.all()]
 
-    @tool
-    async def scan_server(server: str) -> str:
+    @tool(response_format="content_and_artifact")
+    async def scan_server(server: str) -> tuple[str, ServerReport | None]:
         """Collect a registered server now, and report its vulnerabilities and active checks."""
-        return await _answer(_scan(server))
+        return await _reported(_scan(server))
 
     @tool
     async def write_check(
@@ -50,13 +50,13 @@ def build_tools(
         """
         return await _answer(_write(name, source, vulnerable_example, safe_example))
 
-    @tool
-    async def run_check(name: str, server: str) -> str:
+    @tool(response_format="content_and_artifact")
+    async def run_check(name: str, server: str) -> tuple[str, ServerReport | None]:
         """Run the latest version of a saved check on the latest snapshot of a registered server.
 
         This does not connect to the server.
         """
-        return await _answer(_run(name, server))
+        return await _reported(_run(name, server))
 
     @tool
     async def request_activation(name: str, version: int, server: str) -> str:
@@ -86,9 +86,9 @@ def build_tools(
             _propose(name, probe, subject, value_type, key, parser, choices, reason)
         )
 
-    async def _scan(server: str) -> str:
+    async def _scan(server: str) -> ServerReport:
         [report] = await scanner.scan([server])
-        return format_report(report)
+        return report
 
     async def _write(name: str, source: str, vulnerable: Any, safe: Any) -> str:
         catalog = {spec.name: spec for spec in facts.all()}
@@ -102,8 +102,9 @@ def build_tools(
         saved = checks.save(check, examples)
         return f"Saved {saved.name} version {saved.version} as a draft"
 
-    async def _run(name: str, server: str) -> str:
-        return _format(scanner.run_check(checks.get(name), server))
+    async def _run(name: str, server: str) -> ServerReport:
+        result = scanner.run_check(checks.get(name), server)
+        return ServerReport(result.server, check_results=(result,))
 
     async def _request(name: str, version: int, server: str) -> str:
         # The version is fixed by the caller: on resume this runs again, and the latest version
@@ -163,13 +164,18 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
     return described
 
 
-def _format(result: CheckResult) -> str:
-    return format_report(ServerReport(result.server, check_results=(result,)))
-
-
 async def _answer(work: Awaitable[str]) -> str:
     """Tell the model about rejected requests instead of ending the turn."""
     try:
         return await work
     except (ServerError, CheckError, FactError) as error:
         return f"Rejected: {error}"
+
+
+async def _reported(work: Awaitable[ServerReport]) -> tuple[str, ServerReport | None]:
+    """The text of a report for the model, and the report itself for the reply (AGT-03)."""
+    try:
+        report = await work
+    except (ServerError, CheckError, FactError) as error:
+        return f"Rejected: {error}", None
+    return format_report(report), report

@@ -1,18 +1,28 @@
 from dataclasses import dataclass
+from typing import Any
 
-from agent.assistant.reply import Reply
-from agent.assistant.stream_event_kind import StreamEventKind
+from agent.assistant.event_kind import EventKind
+from agent.assistant.failure_kind import FailureKind
+from agent.results import ServerReport
 
 
 @dataclass(frozen=True)
 class StreamEvent:
-    """A part of a turn, in the order it happened (WEB-01).
+    """One event of a streamed turn (#48). Only the fields of its kind are set.
 
-    TEXT carries a piece of the model's answer in `text`. TOOL_STARTED and TOOL_FINISHED carry only
-    the tool's name in `tool`, never its arguments or result. DONE comes last, with the `reply`.
+    - TEXT: `text`
+    - TOOL_START, TOOL_END: `tool`, the name only
+    - ACTIVATION_REQUEST: `activation_requests`, as in Reply, each with its `id` and `type`. Their
+      source was written by the model, so show it as text, never as HTML (SEC-06).
+    - MODEL_FAILURE: `failure` and `reason`
+    - END: `reports`, the verdicts the tools made, and `stop_reason` if a prehook stopped the turn
     """
 
-    kind: StreamEventKind
+    kind: EventKind
     text: str = ""
     tool: str = ""
-    reply: Reply | None = None
+    activation_requests: tuple[dict[str, Any], ...] = ()
+    failure: FailureKind | None = None
+    reason: str = ""
+    reports: tuple[ServerReport, ...] = ()
+    stop_reason: str = ""

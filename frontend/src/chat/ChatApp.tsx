@@ -98,7 +98,7 @@ export function ChatApp() {
               onSkip={() => chat.skip(thread.id)}
             />
           ) : (
-            <Welcome models={models.data} choice={choice} onChoice={choose} onStart={(text) => open(chat.start(text))} />
+            <Welcome models={models.data} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
           )}
         </div>
         {thread && !thread.missing && (

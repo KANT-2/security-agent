@@ -5,6 +5,7 @@ from unittest.mock import create_autospec
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.application import Application
 from agent.assistant import Redactor, model_failure_middleware
@@ -16,6 +17,7 @@ from agent.snapshots import Snapshot
 from agent.web import create_app
 
 GUARD = {"X-Vuln-Agent": "1"}
+END = ("end", {"reports": [], "stop_reason": ""})
 WEB1 = Server("web1", "10.0.0.1", "scan", Path("/home/admin/.ssh/scan"), "ssh-ed25519 AAAAHOSTKEY")
 
 
@@ -46,12 +48,12 @@ def events(response):
 
 
 def test_reply_is_streamed_as_events(client, add_model):
-    """WEB-01: text arrives in pieces, and the stream ends with the reply."""
+    """WEB-01: text arrives in pieces, and the stream always ends with end."""
     model = add_model("a", AIMessage("Hello there"))
     response = client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
     received = events(response)
     assert [data["text"] for event, data in received if event == "text"] == ["Hello", " ", "there"]
-    assert received[-1] == ("done", {"text": "Hello there", "requests": []})
+    assert received[-1] == END
 
 
 def test_model_failure_lets_the_user_pick_another_model(client, add_model):
@@ -59,14 +61,14 @@ def test_model_failure_lets_the_user_pick_another_model(client, add_model):
     first = add_model("a", AIMessage("Hello"), TimeoutError("too slow"))
     client.post("/api/chat/t1/messages", json={"model": first, "text": "Hi"})
     response = client.post("/api/chat/t1/messages", json={"model": first, "text": "Scan web1"})
-    assert events(response)[-1] == (
-        "model_failure",
-        {"kind": "error", "reason": "TimeoutError: too slow"},
-    )
+    assert events(response)[-2:] == [
+        ("model_failure", {"kind": "error", "reason": "TimeoutError: too slow"}),
+        END,
+    ]
 
     second = add_model("b", AIMessage("Done"))
-    response = client.post("/api/chat/t1/retry", json={"model": second})
-    assert events(response)[-1] == ("done", {"text": "Done", "requests": []})
+    received = events(client.post("/api/chat/t1/retry", json={"model": second}))
+    assert received == [("text", {"text": "Done"}), END]
 
 
 def test_picked_reasoning_effort_reaches_the_model(client, add_model):
@@ -76,7 +78,7 @@ def test_picked_reasoning_effort_reaches_the_model(client, add_model):
     client.post("/api/chat/t1/messages", json={"model": model, "effort": "high", "text": "Hi"})
     other = add_model("b", AIMessage("Again"))
     response = client.post("/api/chat/t1/retry", json={"model": other, "effort": "low"})
-    assert events(response)[-1] == ("done", {"text": "Again", "requests": []})
+    assert events(response)[-1] == END
     assert add_model.efforts == [None, "high", "low"]
 
     body = {"model": model, "effort": "max", "text": "Hi"}
@@ -89,6 +91,40 @@ def test_unknown_model_is_an_error_event(client):
     response = client.post("/api/chat/t1/messages", json={"model": "nope:x", "text": "Hi"})
     [(event, data)] = events(response)
     assert event == "error" and "Unknown provider" in data["detail"]
+
+
+def test_conversation_ids_are_made_by_the_server(client):
+    first, second = (client.post("/api/chat").json()["id"] for _ in range(2))
+    assert first != second and len(first) == 32
+
+
+def test_activation_request_comes_with_its_id(client, add_model, checks):
+    call = {"name": "request_activation", "args": {"name": "ports", "version": 2, "server": "web1"}}
+    model = add_model("a", AIMessage("", tool_calls=[{**call, "id": "1"}]))
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    assert [event for event, _ in received] == ["tool_start", "activation_request", "end"]
+    [request] = received[1][1]["requests"]
+    assert request.pop("id")
+    assert request == {
+        "type": "activation",
+        "check": "ports",
+        "version": 2,
+        "source": "v2",
+        "server": "web1",
+    }
+
+
+def test_turn_of_a_busy_conversation_is_refused(application, add_model, monkeypatch):
+    """#48: a second tab cannot run the same conversation while a turn is still going."""
+    model = add_model("a", AIMessage("unused"))
+    conversations = Application.conversations(application, InMemorySaver())
+    monkeypatch.setattr(application, "conversations", lambda checkpointer: conversations)
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    running = conversations.start(model, "t1")
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    assert [event for event, _ in received] == ["error"]
+    assert "still answering" in received[0][1]["detail"]
+    running.close()
 
 
 def test_changes_need_the_header(application):

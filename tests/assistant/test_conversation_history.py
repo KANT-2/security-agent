@@ -15,6 +15,8 @@ from agent.assistant import (
     TranscriptPart,
     model_failure_middleware,
 )
+from agent.assistant.compaction_middleware import CompactionMiddleware
+from agent.assistant.system_prompt import TOOL_RULES
 
 
 @tool
@@ -33,6 +35,7 @@ async def ask(question: str) -> str:
 def chat(add_model, monkeypatch):
     """Start conversations that share one checkpointer, and read them back."""
     monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+    monkeypatch.setitem(TOOL_RULES, "ask", "When you need the user to choose.")
     redactor = create_autospec(Redactor, instance=True)
     redactor.redact.side_effect = lambda messages: messages
     saver = InMemorySaver()
@@ -89,7 +92,7 @@ def test_transcript_shows_text_and_tool_names_but_no_tool_output(chat):
 def test_transcript_keeps_the_requests_still_waiting(chat):
     reply = chat("t", "Collect again", call("ask", question="Which servers?"))
     transcript = asyncio.run(chat.history.transcript("t"))
-    assert transcript.requests == reply.requests
+    assert transcript.requests == reply.activation_requests
     assert transcript.requests[0]["question"] == "Which servers?"
 
 
@@ -99,3 +102,19 @@ def test_deleted_and_unknown_conversations_are_gone(chat):
     assert asyncio.run(chat.history.transcript("t")) is None
     assert asyncio.run(chat.history.summaries()) == []
     assert asyncio.run(chat.history.transcript("never")) is None
+
+
+def test_compacted_conversation_keeps_its_title_and_hides_the_summary(chat, monkeypatch):
+    """#51: the summary was written for the model; the user sees their own messages."""
+    monkeypatch.setattr(CompactionMiddleware, "tokens", 1)
+    monkeypatch.setattr(CompactionMiddleware, "keep_messages", 1)
+    chat("t", "Write a ports check", AIMessage("Written"))
+    chat("t", "Is it active?", AIMessage("Wrote the ports check"), AIMessage("Still waiting"))
+
+    transcript = asyncio.run(chat.history.transcript("t"))
+    assert transcript.title == "Write a ports check"
+    # The first turn was compacted away; its summary is not shown in its place.
+    shown = [part.text for entry in transcript.entries for part in entry.parts]
+    assert shown == ["Is it active?", "Still waiting"]
+    [summary] = asyncio.run(chat.history.summaries())
+    assert summary.title == "Write a ports check"
