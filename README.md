@@ -46,7 +46,7 @@ flowchart LR
 
 ## 설치
 
-Python 3.11 이상이 필요합니다.
+Python 3.11 이상과 PostgreSQL 14 이상이 필요합니다. 웹 서버와 정기 점검이 같은 DB를 씁니다.
 
 ```bash
 git clone https://github.com/KANT-2/security-agent.git
@@ -59,17 +59,33 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-`.env`에서 쓸 항목만 채운 뒤 설정을 확인합니다.
+Postgres에 테이블을 소유할 역할과 에이전트가 쓸 역할을 따로 만듭니다. 에이전트의 역할은 테이블을 소유하지 않으므로, 기록 테이블의 행을 고치거나 지울 수 없습니다.
+
+```sql
+CREATE ROLE vuln_agent_owner LOGIN PASSWORD '...';
+CREATE ROLE vuln_agent_app LOGIN PASSWORD '...';
+CREATE DATABASE vuln_agent OWNER vuln_agent_owner;
+\c vuln_agent
+ALTER SCHEMA public OWNER TO vuln_agent_owner;
+```
+
+`.env`에서 쓸 항목만 채운 뒤 설정을 확인하고 테이블을 만듭니다.
 
 ```bash
 python scripts/check_env.py
+vuln-agent db upgrade
 ```
+
+`vuln-agent db upgrade`는 다음 두 달 치 월 파티션도 만듭니다. 정기 점검 전에도 실행되게 타이머에 함께 넣습니다.
 
 ## 설정
 
 | 항목 | 용도 |
 |---|---|
-| `VULN_AGENT_DATA_DIR` | 서버 목록, 승인, 결과를 저장할 폴더의 절대 경로.|
+| `VULN_AGENT_DATA_DIR` | 취약점 자료처럼 DB에 두지 않는 파일을 저장할 폴더의 절대 경로 |
+| `DATABASE_URL` | 에이전트와 웹 서버가 쓰는 역할(`vuln_agent_app`)의 접속 정보 |
+| `DATABASE_OWNER_URL` | 마이그레이션에만 쓰는, 테이블을 소유한 역할의 접속 정보 |
+| `DATABASE_APP_ROLE` | `DATABASE_URL`의 역할 이름. 기본값 `vuln_agent_app` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | 쓸 모델의 API 키 |
 | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` | vLLM, Ollama 같은 OpenAI API 호환 서버 |
 | `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
@@ -111,12 +127,16 @@ vuln-agent scheduled-scan --notify email --advisories-only
 ## 개발
 
 ```bash
-pytest          # API 키와 인터넷 없이 실행됩니다.
+pytest          # API 키와 인터넷 없이 실행됩니다. DB 테스트에는 Postgres가 필요합니다.
 ruff check .
 ruff format .
 ```
 
 의존성을 바꾼 뒤에는 `pip freeze --exclude-editable > requirements-lock.txt`로 잠금 파일을 갱신합니다.
+
+DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이 있으면 그 서버를 씁니다. 없으면 PATH에 있는 `initdb`와 `pg_ctl`로 임시 서버를 띄웠다가 지웁니다. 둘 다 없으면 테스트는 이유와 함께 실패합니다.
+
+테이블을 바꿀 때는 `alembic revision -m "..."`로 `migrations/versions/`에 마이그레이션을 만듭니다.
 
 ### 구조
 
@@ -124,6 +144,7 @@ ruff format .
 
 | 모듈 | 하는 일 |
 |---|---|
+| `storage` | Postgres 연결, 마이그레이션 실행, 앱 역할의 권한과 월 파티션 |
 | `models` | 모델 선택 |
 | `notify` | 알림 전송 |
 | `results` | 점검 결과의 형식 |

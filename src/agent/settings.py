@@ -1,7 +1,11 @@
 """Settings read from environment variables."""
 
 import os
+import re
 from pathlib import Path
+
+# A Postgres role name that needs no quoting, so it can be put in GRANT statements as it is.
+ROLE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 
 
 def first_missing(*names: str) -> str | None:
@@ -21,3 +25,31 @@ def data_dir() -> Path:
     except OSError as error:
         raise ValueError(f"Could not create VULN_AGENT_DATA_DIR: {error.strerror}") from error
     return path
+
+
+def database_url() -> str:
+    """How the agent and the web server connect to Postgres, as the app role.
+
+    It may hold a password, so it never goes into messages or logs.
+    """
+    return _required("DATABASE_URL", "the connection string of the agent's database role")
+
+
+def database_owner_url() -> str:
+    """How migrations connect: as the role that owns the tables."""
+    return _required("DATABASE_OWNER_URL", "the connection string of the role owning the tables")
+
+
+def database_app_role() -> str:
+    """The role of DATABASE_URL, which migrations grant table privileges to."""
+    role = os.getenv("DATABASE_APP_ROLE") or "vuln_agent_app"
+    if not ROLE_NAME.fullmatch(role):
+        raise ValueError("DATABASE_APP_ROLE must be lowercase letters, digits and underscores")
+    return role
+
+
+def _required(name: str, what: str) -> str:
+    value = os.getenv(name, "")
+    if not value:
+        raise ValueError(f"Set {name} to {what}")
+    return value

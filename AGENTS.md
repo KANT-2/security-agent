@@ -14,8 +14,9 @@
 ```bash
 source .venv/bin/activate
 python scripts/check_env.py                # 설정 확인
+vuln-agent db upgrade                      # DB 마이그레이션과 다음 달 파티션
 grep -rn "raise NotImplementedError" src   # 채울 곳
-pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준
+pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준. DB 테스트는 Postgres가 필요하다
 ruff check . && ruff format .
 ```
 
@@ -41,18 +42,21 @@ ruff check . && ruff format .
 - **모델을 자동으로 바꾸지 않는다.** 거부나 오류는 `ModelFailureError`로 사용자에게 알린다. (MDL-04)
 - **비밀 값을 남기지 않는다.** 키, 비밀번호, 웹훅 주소를 오류 메시지, 로그, 테스트, 커밋에 넣지 않는다. `.env`는 읽거나 커밋하지 않는다.
 - **시험은 시험용 SSH 서버에서만 한다.** 실제 서버에 접속하지 않는다.
+- **기록은 지우지 않고 쌓는다.** 이력과 로그 테이블은 `grant_log`로 앱 역할에 읽기와 추가만 허락한다. 앱 역할에 테이블 소유권이나 `UPDATE`, `DELETE`를 주지 않는다.
+- **DB 접속 정보를 남기지 않는다.** `DATABASE_URL`, `DATABASE_OWNER_URL`을 오류 메시지와 로그에 넣지 않는다. 접속 오류는 `DatabaseError`로 바꾸고 원래 오류를 잇지 않는다.
 
 ## 코드 규칙
 
 - 클래스 하나에 파일 하나. 파일 이름은 클래스 이름을 따른다.
 - `src/agent/<모듈>/` 아래에 하위 폴더를 만들지 않는다.
 - 모듈은 아래 순서에서 자기보다 앞에 있는 모듈만 불러온다.
-  `settings` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `web` → `cli`
+  `settings` → `storage` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `web` → `cli`
 - 다른 모듈에서는 패키지에서 불러온다. 예: `from agent.servers import Server`. 밖에서 쓸 이름은 `__init__.py`의 `__all__`에 넣는다.
 - 종류가 여럿인 것은 인터페이스를 구현하고 그 모듈의 `registry.py`에 등록한다. 쓰는 쪽은 인터페이스에만 의존한다.
 - 주석, docstring, 오류 메시지는 영어로, Markdown 문서는 한국어로 쓴다.
-- 의존성을 추가하면 `pyproject.toml`에 적고 `pip freeze --exclude-editable > requirements-lock.txt`로 lock을 갱신한다.
-- 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다.
+- 의존성을 추가하면 `pyproject.toml`에 적고 `pip freeze --exclude-editable > requirements-lock.txt`로 lock을 갱신한다. lock은 Linux 기준이므로 다른 OS에서는 새 패키지 줄만 더한다.
+- 테이블은 저장소 맨 위의 `migrations/`에 Alembic 마이그레이션으로 만든다. 저장소 클래스는 `Database`를 받아 자기 테이블만 쓴다. 시간이 지나며 쌓이는 테이블은 `partition_monthly`로 월 단위 파티션을 나눈다.
+- 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다. DB가 필요한 테스트는 `database` 픽스처를 쓴다. `TEST_DATABASE_URL`이 없으면 PATH의 `initdb`, `pg_ctl`로 임시 서버를 띄우고, 둘 다 없으면 건너뛰지 않고 실패한다.
 - 화면은 `frontend/`에 React와 TypeScript로 쓴다. 화면 테스트도 인터넷과 API 키 없이 실행되어야 한다.
 
 ## 정해지지 않은 것
@@ -63,7 +67,8 @@ ruff check . && ruff format .
 - 첫 사실 목록에 넣을 항목, 스냅숏을 믿을 기간과 보관 기간 (CHK-06)
 - **모든 서버에 적용**한 점검을 나중에 등록한 서버에도 적용할지 (SRV-04)
 - 정기 점검 주기 (OPS-01)
-- 웹 화면의 사용자 수와 로그인 방식 (WEB-01)
+- 웹 화면의 로그인 방식 (WEB-01). 사용자는 여러 명이고 관리자가 접속을 승인한다
+- 로그와 스냅숏 파티션의 보관 기간 (#38)
 - 결과를 채팅의 어느 대화에 올릴지 (WEB-02)
 - 점검 자동 작성의 주기와 비용 상한 (AGT-05)
 - 그 밖에 요구사항 문서의 `미정 사항`에 있는 것

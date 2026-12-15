@@ -15,7 +15,8 @@ from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
-from agent.settings import data_dir
+from agent.settings import data_dir, database_app_role, database_owner_url, database_url
+from agent.storage import Database, DatabaseError, upgrade
 
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
@@ -106,6 +107,13 @@ async def scan(app: Application, args: argparse.Namespace) -> None:
 async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
     for report in await app.scheduled_scan.run(args.notify, collect=not args.advisories_only):
         print(f"{report.server}: {report.status}")
+
+
+async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
+    upgrade(database_owner_url(), database_app_role())
+    with Database(database_url()) as database:
+        created = database.ensure_partitions()
+    print(f"The database is up to date. Created {created} monthly partitions.")
 
 
 def _print_check(app: Application, name: str, version: int) -> None:
@@ -218,6 +226,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="update vulnerability data and judge the latest snapshots without connecting",
     )
     scheduled.set_defaults(handler=scheduled_scan)
+
+    db = commands.add_parser("db", help="manage the database")
+    actions = db.add_subparsers(required=True, metavar="ACTION")
+    actions.add_parser(
+        "upgrade", help="apply migrations and create the coming monthly partitions"
+    ).set_defaults(handler=upgrade_database)
     return parser
 
 
@@ -232,6 +246,7 @@ def main() -> int:
         CheckError,
         FactError,
         NotificationError,
+        DatabaseError,
         ValueError,
     ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)
