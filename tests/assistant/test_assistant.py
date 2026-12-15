@@ -1,4 +1,6 @@
 import asyncio
+import json
+import logging
 from unittest.mock import create_autospec
 
 import pytest
@@ -13,10 +15,19 @@ from agent.assistant import (
     build_tools,
     model_failure_middleware,
 )
+from agent.assistant import tools as tools_module
+from agent.assistant.post_hook import PostHook
+from agent.assistant.pre_decision import PreDecision
+from agent.assistant.pre_hook import PreHook
 from agent.assistant.prompt_builder import PromptBuilder
+from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
+from agent.assistant.reply import Reply
+from agent.assistant.run_log_hook import RunLogHook
+from agent.assistant.task_outcome import TaskOutcome
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
 from agent.models import ModelTask, create_task_model
 from agent.probes import FactCatalog
+from agent.results import CheckResult, Status
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
 
@@ -42,7 +53,12 @@ def checks():
 
 
 @pytest.fixture
-def start(checks, monkeypatch):
+def scanner():
+    return create_autospec(Scanner, instance=True)
+
+
+@pytest.fixture
+def start(checks, scanner, monkeypatch):
     """Start an assistant. All of them share one checkpointer."""
     servers = create_autospec(ServerStore, instance=True)
     servers.get.side_effect = lambda name: Server(name, "10.0.0.1", "scan", "/key", "key")
@@ -56,7 +72,7 @@ def start(checks, monkeypatch):
         lambda message: message.response_metadata.get("refusal"),
     )
     facts = create_autospec(FactCatalog, instance=True)
-    tools = build_tools(servers, facts, checks, create_autospec(Scanner, instance=True))
+    tools = build_tools(servers, facts, checks, scanner)
     checkpointer = InMemorySaver()
     return lambda model: Assistant(model, tools, redactor, checkpointer)
 
@@ -185,3 +201,108 @@ def test_system_prompt_is_redacted_too(start, add_model, monkeypatch):
     asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
     [[system, *_]] = add_model.sent
     assert system.content == "<summary>web1</summary>"
+
+
+class Recorder(PostHook):
+    def __init__(self):
+        self.ends = []
+
+    async def after(self, end, model):
+        self.ends.append(end)
+
+
+@pytest.fixture
+def recorder(monkeypatch):
+    hook = Recorder()
+    monkeypatch.setitem(POST_HOOKS, ModelTask.CHAT, (RunLogHook(), hook))
+    return hook
+
+
+def test_prehook_stops_the_turn_before_the_model(start, add_model, recorder, monkeypatch):
+    class Duplicate(PreHook):
+        async def before(self, start, model):
+            return PreDecision("already handled")
+
+    monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Duplicate(),))
+    reply = asyncio.run(start(add_model("a", AIMessage("unused"))).ask("t", "Hi"))
+    assert reply == Reply(stop_reason="already handled")
+    assert add_model.sent == []
+    [end] = recorder.ends
+    assert (end.outcome, end.stop_reason) == (TaskOutcome.STOPPED, "already handled")
+
+
+def test_posthooks_run_however_the_turn_ends(start, add_model, recorder):
+    assistant = start(add_model("a", REQUEST, AIMessage("Still a draft"), TimeoutError("slow")))
+    asyncio.run(assistant.ask("t", "Activate the ports check"))
+    asyncio.run(assistant.resume("t"))
+    with pytest.raises(ModelFailureError):
+        asyncio.run(assistant.ask("t", "And now?"))
+    assert [end.outcome for end in recorder.ends] == [
+        TaskOutcome.ACTIVATION_REQUEST,
+        TaskOutcome.ANSWER,
+        TaskOutcome.FAILED,
+    ]
+    assert recorder.ends[0].tools == ("request_activation",)
+    assert recorder.ends[2].failure is FailureKind.ERROR
+
+
+def test_run_log_keeps_the_redacted_input_and_usage(start, add_model, recorder, caplog):
+    usage = {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150}
+    caplog.set_level(logging.INFO, logger="agent.runs")
+    asyncio.run(
+        start(add_model("a", AIMessage("Hello", usage_metadata=usage))).ask(
+            "t", "Is 10.0.0.1 safe?"
+        )
+    )
+    [record] = [json.loads(r.getMessage()) for r in caplog.records if r.name == "agent.runs"]
+    assert record["input"] == "Is web1 safe?"
+    assert (record["input_tokens"], record["output_tokens"]) == (120, 30)
+    assert "10.0.0.1" not in caplog.text
+
+
+def test_reply_carries_the_verdicts_of_code(start, add_model, scanner, recorder, monkeypatch):
+    monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
+    scanner.run_check.return_value = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    call = AIMessage(
+        "",
+        tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}],
+    )
+    reply = asyncio.run(start(add_model("a", call, AIMessage("All safe"))).ask("t", "Check web1"))
+
+    # The model may say anything; the verdict shown with it is the one the tool made (AGT-03).
+    assert reply.text == "All safe"
+    [report] = reply.reports
+    assert [(r.check, r.version, r.status) for r in report.check_results] == [
+        ("ports", 2, Status.VULNERABLE)
+    ]
+    assert recorder.ends[0].reports == reply.reports
+    assert add_model.sent[-1][-1].content == "web1: ports is vulnerable"
+
+
+def test_hook_calls_the_chosen_model_redacted(start, add_model, recorder, monkeypatch):
+    answers = []
+
+    class Ask(PreHook):
+        async def before(self, start, model):
+            answers.append((await model([HumanMessage("Is 10.0.0.1 a duplicate?")])).text)
+            return PreDecision()
+
+    monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Ask(),))
+    add_model("b", AIMessage("unused"))
+    reply = asyncio.run(start(add_model("a", AIMessage("no"), AIMessage("Hello"))).ask("t", "Hi"))
+    assert (answers, reply.text) == (["no"], "Hello")
+    assert add_model.sent[0][0].content == "Is web1 a duplicate?"
+
+
+def test_hook_does_not_fall_back_when_the_model_refuses(start, add_model, recorder, monkeypatch):
+    class Ask(PreHook):
+        async def before(self, start, model):
+            await model([HumanMessage("Duplicate?")])
+            return PreDecision()
+
+    monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Ask(),))
+    add_model("b", AIMessage("unused"))
+    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    reply = asyncio.run(start(add_model("a", refusal)).ask("t", "Hi"))
+    assert reply.stop_reason == "Ask failed: ModelFailureError"
+    assert len(add_model.sent) == 1, "another model was called"
