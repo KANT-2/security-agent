@@ -16,6 +16,7 @@ from agent.assistant import (
     model_failure_middleware,
 )
 from agent.assistant import tools as tools_module
+from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.assistant.post_hook import PostHook
 from agent.assistant.pre_decision import PreDecision
 from agent.assistant.pre_hook import PreHook
@@ -23,6 +24,8 @@ from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
 from agent.assistant.run_log_hook import RunLogHook
+from agent.assistant.summary_prompt import SUMMARY_PROMPT
+from agent.assistant.system_prompt_middleware import SUMMARY_MOVED
 from agent.assistant.task_outcome import TaskOutcome
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
 from agent.models import ModelTask, create_task_model
@@ -197,7 +200,7 @@ def test_model_gets_the_built_system_prompt(start, add_model):
 
 def test_system_prompt_is_redacted_too(start, add_model, monkeypatch):
     # A summary of earlier turns could repeat an address the user typed.
-    monkeypatch.setattr(PromptBuilder, "build", lambda self: "<summary>10.0.0.1</summary>")
+    monkeypatch.setattr(PromptBuilder, "build", lambda self, **_: "<summary>10.0.0.1</summary>")
     asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
     [[system, *_]] = add_model.sent
     assert system.content == "<summary>web1</summary>"
@@ -306,3 +309,78 @@ def test_hook_does_not_fall_back_when_the_model_refuses(start, add_model, record
     reply = asyncio.run(start(add_model("a", refusal)).ask("t", "Hi"))
     assert reply.stop_reason == "Ask failed: ModelFailureError"
     assert len(add_model.sent) == 1, "another model was called"
+
+
+@pytest.fixture
+def compact_early(monkeypatch):
+    """Compact before every model call once there is a turn to summarize, keeping one message."""
+    monkeypatch.setattr(CompactionMiddleware, "tokens", 1)
+    monkeypatch.setattr(CompactionMiddleware, "keep_messages", 1)
+
+
+def test_conversation_continues_from_the_summary(start, add_model, recorder, compact_early):
+    add_model("b", AIMessage("unused"), supports_effort=True)
+    usage = {"input_tokens": 50, "output_tokens": 10, "total_tokens": 60}
+    summary = AIMessage(
+        "Wrote the ports check for 10.0.0.1; it waits for activation", usage_metadata=usage
+    )
+    assistant = start(add_model("a", AIMessage("Written"), summary, AIMessage("Still waiting")))
+    asyncio.run(assistant.ask("t", "Write a ports check for 10.0.0.1"))
+    assert asyncio.run(assistant.ask("t", "Is it active?")).text == "Still waiting"
+
+    _, request, after = add_model.sent
+    # The summary is requested from the chosen model only, without the address (SEC-04, MDL-01).
+    assert add_model.efforts == [None, None, None], "another model was called"
+    assert request[0].content == SUMMARY_PROMPT
+    assert "web1" in request[1].content
+    assert "10.0.0.1" not in str(request)
+    # The model reads the summary as data in the system prompt, not as the user's words.
+    system, moved, question = after
+    assert "<summary>\nWrote the ports check for web1; it waits for activation\n</summary>" in (
+        system.content
+    )
+    assert (moved.content, question.content) == (SUMMARY_MOVED, "Is it active?")
+    assert recorder.ends[-1].input_tokens == 50
+
+
+def test_unknown_stays_unknown_after_compaction(start, add_model, scanner, monkeypatch):
+    # Only the long answer of the first turn crosses the limit, so the second turn compacts once.
+    monkeypatch.setattr(CompactionMiddleware, "tokens", 300)
+    monkeypatch.setattr(CompactionMiddleware, "keep_messages", 1)
+    monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports unknown")
+    scanner.run_check.return_value = CheckResult("web1", "ports", Status.UNKNOWN, version=2)
+
+    def run_check(call_id):
+        args = {"name": "ports", "server": "web1"}
+        return AIMessage("", tool_calls=[{"name": "run_check", "args": args, "id": call_id}])
+
+    assistant = start(
+        add_model(
+            "a",
+            run_check("1"),
+            AIMessage("ports could not be checked. " + "Here is why. " * 200),
+            AIMessage("Ran the ports check on web1"),
+            run_check("2"),
+            AIMessage("ports still could not be checked"),
+        )
+    )
+    asyncio.run(assistant.ask("t", "Check ports on web1"))
+    reply = asyncio.run(assistant.ask("t", "And now?"))
+
+    # The summary carries no verdict; the tool reads it again, unchanged (CHK-04, AGT-03).
+    assert add_model.sent[2][0].content == SUMMARY_PROMPT
+    assert "<summary>\nRan the ports check on web1\n</summary>" in add_model.sent[3][0].content
+    [report] = reply.reports
+    assert [r.status for r in report.check_results] == [Status.UNKNOWN]
+    assert reply.text == "ports still could not be checked"
+
+
+def test_summary_refusal_is_not_sent_to_another_model(start, add_model, compact_early):
+    add_model("b", AIMessage("unused"), supports_effort=True)
+    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    assistant = start(add_model("a", AIMessage("Hello"), refusal))
+    asyncio.run(assistant.ask("t", "Hi"))
+    with pytest.raises(ModelFailureError) as error:
+        asyncio.run(assistant.ask("t", "Scan web1"))
+    assert error.value.kind is FailureKind.REFUSAL
+    assert add_model.efforts == [None, None], "another model was called"
