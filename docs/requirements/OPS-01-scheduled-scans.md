@@ -17,7 +17,7 @@
 
 ## 세부 조건
 
-- LLM과 브라우저 없이 실행한다.
+- LLM과 브라우저 없이 실행한다. 모델을 쓰는 점검 자동 작성(AGT-05)은 따로 실행한다.
 - 수집과 판정을 나눈다. 스냅숏은 정해진 주기로 수집하고, 취약점 자료가 바뀌면 서버에 접속하지 않고 저장된 스냅숏으로 다시 판정한다 (CHK-06).
 - root 권한은 **계속** 허용한 항목만 쓴다.
 - LLM이 작성한 점검은 관리자가 활성화한 것만 포함한다 (SRV-04).
@@ -42,3 +42,5 @@
 - [SRV-05](SRV-05-root-access-request.md): root 권한 요청
 - [SRV-04](SRV-04-check-activation.md): 점검 활성화
 - [CHK-06](CHK-06-facts-and-snapshots.md): 사실 목록과 스냅숏
+- [AGT-05](AGT-05-automatic-checks.md): 새 취약점의 점검 자동 작성
+- [WEB-02](WEB-02-chat-delivery.md): 결과를 채팅으로 먼저 전달

@@ -161,4 +161,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
 - [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
+- [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
