@@ -9,9 +9,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.assistant import (
     Assistant,
+    EventKind,
     FailureKind,
     ModelFailureError,
     Redactor,
+    StreamEvent,
     build_tools,
     model_failure_middleware,
 )
@@ -384,3 +386,130 @@ def test_summary_refusal_is_not_sent_to_another_model(start, add_model, compact_
         asyncio.run(assistant.ask("t", "Scan web1"))
     assert error.value.kind is FailureKind.REFUSAL
     assert add_model.efforts == [None, None], "another model was called"
+
+
+def events(stream):
+    async def collect():
+        return [event async for event in stream]
+
+    return asyncio.run(collect())
+
+
+def text(streamed):
+    return "".join(event.text for event in streamed if event.kind is EventKind.TEXT)
+
+
+def test_streamed_answer_comes_in_pieces_and_ends(start, add_model):
+    assistant = start(add_model("a", AIMessage("Hello there"), AIMessage("Again")))
+    streamed = events(assistant.stream_ask("t", "Hi"))
+
+    assert [event.kind for event in streamed] == [EventKind.TEXT] * 3 + [EventKind.END]
+    assert text(streamed) == "Hello there"
+    # The streamed turn is kept in the conversation like any other.
+    assert asyncio.run(assistant.ask("t", "And?")).text == "Again"
+    assert [m.content for m in add_model.sent[-1][1:]] == ["Hi", "Hello there", "And?"]
+
+
+def test_tool_events_carry_only_the_name(start, add_model, scanner, monkeypatch):
+    monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
+    scanner.run_check.return_value = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    call = AIMessage(
+        "",
+        tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}],
+    )
+    streamed = events(start(add_model("a", call, AIMessage("Checked"))).stream_ask("t", "Check"))
+
+    # Arguments and results may hold text from the server, so only the name is sent (SEC-06).
+    assert [event for event in streamed if event.tool] == [
+        StreamEvent(EventKind.TOOL_START, tool="run_check"),
+        StreamEvent(EventKind.TOOL_END, tool="run_check"),
+    ]
+    assert "vulnerable" not in text(streamed)
+    # The verdict comes with the end, as code made it (AGT-03).
+    end = streamed[-1]
+    assert end.kind is EventKind.END
+    assert [r.status for r in end.reports[0].check_results] == [Status.VULNERABLE]
+
+
+def test_streamed_activation_request_waits_for_the_administrator(start, checks, add_model):
+    assistant = start(add_model("a", REQUEST, AIMessage("Still a draft")))
+    streamed = events(assistant.stream_ask("t", "Activate the ports check"))
+
+    assert streamed == [
+        StreamEvent(EventKind.TOOL_START, tool="request_activation"),
+        StreamEvent(
+            EventKind.ACTIVATION_REQUEST,
+            activation_requests=(
+                {"check": "ports", "version": 2, "source": "source", "server": "web1"},
+            ),
+        ),
+        StreamEvent(EventKind.END),
+    ]
+    resumed = events(assistant.stream_resume("t"))
+    assert resumed[0] == StreamEvent(EventKind.TOOL_END, tool="request_activation")
+    assert text(resumed) == "Still a draft"
+    # Resuming is not an activation: the decision is read from the store (SRV-04).
+    assert add_model.sent[-1][-1].content == "ports version 2: draft"
+    checks.activate.assert_not_called()
+
+
+def test_streamed_refusal_is_an_event_and_not_sent_elsewhere(start, add_model):
+    add_model("b", AIMessage("unused"))
+    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    streamed = events(start(add_model("a", refusal)).stream_ask("t", "Scan web1"))
+
+    assert streamed == [
+        StreamEvent(EventKind.MODEL_FAILURE, failure=FailureKind.REFUSAL, reason="cyber"),
+        StreamEvent(EventKind.END),
+    ]
+    assert len(add_model.sent) == 1, "another model was called automatically"
+    # The user picks another model and answers the same message again (MDL-04).
+    retried = events(start(add_model("b", AIMessage("Done"))).stream_retry("t"))
+    assert text(retried) == "Done"
+
+
+def test_streamed_turn_stopped_by_a_prehook(start, add_model, monkeypatch):
+    class Duplicate(PreHook):
+        async def before(self, start, model):
+            return PreDecision("already handled")
+
+    monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Duplicate(),))
+    streamed = events(start(add_model("a", AIMessage("unused"))).stream_ask("t", "Hi"))
+    assert streamed == [StreamEvent(EventKind.END, stop_reason="already handled")]
+
+
+def test_summary_is_not_streamed(start, add_model, compact_early):
+    summary = AIMessage("The user said hi")
+    assistant = start(add_model("a", AIMessage("Hello"), summary, AIMessage("Fine")))
+    asyncio.run(assistant.ask("t", "Hi"))
+    assert text(events(assistant.stream_ask("t", "How are you?"))) == "Fine"
+
+
+def test_turn_stops_when_the_listener_stops(start, add_model, scanner):
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def slow_scan(servers):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.set()
+
+    scanner.scan.side_effect = slow_scan
+    call = AIMessage(
+        "", tool_calls=[{"name": "scan_server", "args": {"server": "web1"}, "id": "1"}]
+    )
+    assistant = start(add_model("a", call, AIMessage("unused")))
+
+    async def listen_to_the_first_event():
+        stream = assistant.stream_ask("t", "Scan")
+        event = await anext(stream)
+        await asyncio.wait_for(started.wait(), 5)
+        await stream.aclose()
+        # The running tool was stopped before the events were closed, not left running.
+        assert stopped.is_set()
+        return event
+
+    assert asyncio.run(listen_to_the_first_event()) == StreamEvent(
+        EventKind.TOOL_START, tool="scan_server"
+    )

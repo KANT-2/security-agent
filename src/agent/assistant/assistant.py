@@ -1,13 +1,17 @@
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import aclosing
 from typing import Any
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
 from agent.assistant.compaction_middleware import CompactionMiddleware
+from agent.assistant.event_kind import EventKind
 from agent.assistant.hook_model import HookModel
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
@@ -17,6 +21,7 @@ from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
+from agent.assistant.stream_event import StreamEvent
 from agent.assistant.summarizer import Summarizer
 from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
@@ -85,19 +90,90 @@ class Assistant:
         Every pending request is answered at once. The answer carries no decision: the tool reads
         it from the store.
         """
-        config = self._config(thread_id)
-        state = await self._agent.aget_state(config)
-        answers = {pending.id: True for pending in state.interrupts}
-        return await self._run(thread_id, Command(resume=answers))
+        return await self._run(thread_id, await self._resume_value(thread_id))
 
-    async def _run(self, thread_id: str, value: Any, message: str = "") -> Reply:
+    def stream_ask(self, thread_id: str, message: str) -> AsyncGenerator[StreamEvent, None]:
+        """Like ask, as events while the turn runs (#48). A failure is an event, not an error.
+
+        END is the last event. Closing the events before it stops the turn.
+        """
+        [redacted] = self._redactor.redact([HumanMessage(message)])
+        return self._streamed(thread_id, {"messages": [("user", message)]}, redacted.text)
+
+    def stream_retry(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
+        """Like retry, as events."""
+        return self._streamed(thread_id, None)
+
+    async def stream_resume(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
+        """Like resume, as events."""
+        value = await self._resume_value(thread_id)
+        async with aclosing(self._streamed(thread_id, value)) as events:
+            async for event in events:
+                yield event
+
+    async def _resume_value(self, thread_id: str) -> Command[Any]:
+        state = await self._agent.aget_state(self._config(thread_id))
+        return Command(resume={pending.id: True for pending in state.interrupts})
+
+    async def _streamed(
+        self, thread_id: str, value: Any, message: str = ""
+    ) -> AsyncGenerator[StreamEvent, None]:
+        # The events are made inside the run, so they pass through a queue to the caller.
+        queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
+
+        async def run() -> None:
+            try:
+                await queue.put(await self._run_with_events(thread_id, value, message, queue.put))
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(run())
+        try:
+            while (event := await queue.get()) is not None:
+                yield event
+            await task
+        finally:
+            # If the caller stopped listening, e.g. the browser closed the connection, stop the
+            # turn and wait until it has stopped, so that the next turn starts after it.
+            task.cancel()
+            await asyncio.wait([task])
+
+    async def _run_with_events(
+        self,
+        thread_id: str,
+        value: Any,
+        message: str,
+        emit: Callable[[StreamEvent], Awaitable[None]],
+    ) -> StreamEvent:
+        """Run the turn, emitting its events, and return the END event."""
+        try:
+            reply = await self._run(thread_id, value, message, emit)
+        except ModelFailureError as error:
+            await emit(
+                StreamEvent(EventKind.MODEL_FAILURE, failure=error.kind, reason=error.reason)
+            )
+            return StreamEvent(EventKind.END)
+        if reply.activation_requests:
+            requests = reply.activation_requests
+            await emit(StreamEvent(EventKind.ACTIVATION_REQUEST, activation_requests=requests))
+        return StreamEvent(EventKind.END, reports=reply.reports, stop_reason=reply.stop_reason)
+
+    async def _run(
+        self,
+        thread_id: str,
+        value: Any,
+        message: str = "",
+        emit: Callable[[StreamEvent], Awaitable[None]] | None = None,
+    ) -> Reply:
         config = self._config(thread_id)
         start = TaskStart(ModelTask.CHAT, thread_id, self._model, message)
         seen = {m.id for m in await self._messages(config)}
         context = TaskContext()
 
         async def work() -> dict[str, Any]:
-            return await self._agent.ainvoke(value, config, context=context)
+            if emit is None:
+                return await self._agent.ainvoke(value, config, context=context)
+            return await self._stream(value, config, context, emit)
 
         async def finish(result: dict[str, Any] | None, error: Exception | None) -> TaskEnd:
             new = [m for m in await self._messages(config) if m.id not in seen]
@@ -132,6 +208,37 @@ class Assistant:
             requests = _in_call_order([pending.value for pending in interrupts], result["messages"])
             return Reply(activation_requests=requests, reports=end.reports)
         return Reply(result["messages"][-1].text, reports=end.reports)
+
+    async def _stream(
+        self,
+        value: Any,
+        config: RunnableConfig,
+        context: TaskContext,
+        emit: Callable[[StreamEvent], Awaitable[None]],
+    ) -> dict[str, Any]:
+        """Run the turn and emit its events. Returns what ainvoke would have returned."""
+        interrupts: list[Any] = []
+        async for mode, chunk in self._agent.astream(
+            value, config, context=context, stream_mode=["messages", "updates"]
+        ):
+            if mode == "messages":
+                piece, metadata = chunk
+                # Only the answer: a summary (#51) is written in another node.
+                answer = metadata.get("langgraph_node") == "model"
+                if answer and isinstance(piece, AIMessageChunk) and piece.text:
+                    await emit(StreamEvent(EventKind.TEXT, text=piece.text))
+                continue
+            for node, update in chunk.items():
+                if node == "__interrupt__":
+                    interrupts.extend(update)
+                    continue
+                for done in update.get("messages", []) if isinstance(update, dict) else []:
+                    if node == "model" and isinstance(done, AIMessage):
+                        for call in done.tool_calls:
+                            await emit(StreamEvent(EventKind.TOOL_START, tool=call["name"]))
+                    elif node == "tools" and isinstance(done, ToolMessage):
+                        await emit(StreamEvent(EventKind.TOOL_END, tool=done.name or ""))
+        return {"messages": await self._messages(config), "__interrupt__": tuple(interrupts)}
 
     async def _messages(self, config: RunnableConfig) -> list[AnyMessage]:
         state = await self._agent.aget_state(config)

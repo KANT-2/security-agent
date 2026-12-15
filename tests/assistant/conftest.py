@@ -1,5 +1,10 @@
+import json
+import re
+
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 
 from agent.models import PROVIDERS, ModelProvider
 
@@ -20,6 +25,26 @@ def add_model(monkeypatch):
             sent.append(messages)
             efforts.append(kwargs.get("reasoning_effort"))
             return super()._generate(messages, *args, **kwargs)
+
+        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+            # Like a provider: the words first, then the tool calls and metadata in a last piece.
+            [generation] = self._generate(messages, stop=stop, **kwargs).generations
+            reply = generation.message
+            for word in re.split(r"(\s)", reply.text) if reply.text else []:
+                yield ChatGenerationChunk(message=AIMessageChunk(word, id=reply.id))
+            calls = [
+                {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": i}
+                for i, c in enumerate(reply.tool_calls)
+            ]
+            last = AIMessageChunk(
+                "",
+                id=reply.id,
+                tool_call_chunks=calls,
+                response_metadata=reply.response_metadata,
+                usage_metadata=reply.usage_metadata,
+                chunk_position="last",
+            )
+            yield ChatGenerationChunk(message=last)
 
     class Provider(ModelProvider):
         destination = "test"
