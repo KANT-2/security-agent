@@ -71,15 +71,13 @@ def test_model_failure_lets_the_user_pick_another_model(client, add_model):
 
 def test_picked_reasoning_effort_reaches_the_model(client, add_model):
     """MDL-01: the level the user picked is used, and none is sent unless one is picked."""
-    model = add_model("a", AIMessage("Hello"), AIMessage("Again"), AIMessage("More"))
+    model = add_model("a", AIMessage("Hello"), TimeoutError("too slow"))
     client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
     client.post("/api/chat/t1/messages", json={"model": model, "effort": "high", "text": "Hi"})
-    client.post("/api/chat/t1/retry", json={"model": model, "effort": "low"})
-    assert add_model.created[0] == {}
-    assert [c for c in add_model.created if c] == [
-        {"reasoning_effort": "high"},
-        {"reasoning_effort": "low"},
-    ]
+    other = add_model("b", AIMessage("Again"))
+    response = client.post("/api/chat/t1/retry", json={"model": other, "effort": "low"})
+    assert events(response)[-1] == ("done", {"text": "Again", "requests": []})
+    assert add_model.efforts == [None, "high", "low"]
 
     body = {"model": model, "effort": "max", "text": "Hi"}
     received = events(client.post("/api/chat/t1/messages", json=body))

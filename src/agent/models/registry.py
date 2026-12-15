@@ -2,11 +2,14 @@
 
 from typing import Any
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import Runnable
 
 from agent.models.hosted_provider import HostedProvider
 from agent.models.model_option import ModelOption
 from agent.models.model_provider import ModelProvider
+from agent.models.model_task import ModelTask
 from agent.models.openai_compatible_provider import OpenAICompatibleProvider
 
 # The current models with tool calling, from each provider's model page on 2026-12-15:
@@ -49,25 +52,51 @@ def available_providers() -> list[ModelProvider]:
     return [provider for provider in PROVIDERS.values() if provider.missing_setting() is None]
 
 
-def create_model(spec: str, effort: str | None = None, **kwargs: Any) -> BaseChatModel:
-    """Create a model from '<provider>:<model ID>', e.g. anthropic:claude-opus-5-5.
+def create_model(spec: str, **kwargs: Any) -> BaseChatModel:
+    """Create a model from '<provider>:<model ID>', e.g. anthropic:claude-opus-5-5."""
+    provider, model = _parse(spec)
+    if missing := provider.missing_setting():
+        raise ValueError(f"Set {missing} to use {provider.label}")
+    return provider.create(model, **kwargs)
 
-    effort is one of the reasoning effort levels in the model's LangChain profile. Without it the
-    provider's default applies.
+
+def effort_settings(spec: str, model: BaseChatModel, task: ModelTask) -> dict[str, Any]:
+    """Settings to bind when calling `model`, created from `spec`, for `task`.
+
+    Empty when the model may not support the task's effort; it then runs at its own default.
     """
+    provider, _ = _parse(spec)
+    return provider.effort_settings(model, task.effort)
+
+
+def chosen_effort_settings(spec: str, model: BaseChatModel, effort: str | None) -> dict[str, Any]:
+    """Settings to bind when calling `model`, created from `spec`, at the effort the user chose.
+
+    The user picks one of the levels in the model's LangChain profile (MDL-01). Without a pick
+    nothing is sent and the model runs at its own default. A level the model does not take is
+    refused rather than left out, so the user is not told one effort and given another.
+    """
+    if effort is None:
+        return {}
+    levels = (model.profile or {}).get("reasoning_effort_levels") or []
+    if not levels:
+        raise ValueError(f"{spec} has no reasoning effort levels to pick from")
+    if effort not in levels:
+        raise ValueError(f"{spec} takes reasoning effort {', '.join(levels)}, not {effort!r}")
+    return {"reasoning_effort": effort}
+
+
+def create_task_model(spec: str, task: ModelTask) -> Runnable[LanguageModelInput, AIMessage]:
+    """The model from `spec`, called at the effort for `task`. For calls outside a conversation."""
+    model = create_model(spec)
+    return model.bind(**effort_settings(spec, model, task))
+
+
+def _parse(spec: str) -> tuple[ModelProvider, str]:
     name, _, model = spec.partition(":")
     provider = PROVIDERS.get(name)
     if provider is None:
         raise ValueError(f"Unknown provider {name!r}. Available: {', '.join(PROVIDERS)}")
     if not model:
         raise ValueError(f"Expected '{name}:<model ID>', got {spec!r}")
-    if missing := provider.missing_setting():
-        raise ValueError(f"Set {missing} to use {provider.label}")
-    if effort is not None:
-        levels = provider.profile(model).get("reasoning_effort_levels", [])
-        if not levels:
-            raise ValueError(f"{spec} has no reasoning effort levels to pick from")
-        if effort not in levels:
-            raise ValueError(f"{spec} takes reasoning effort {', '.join(levels)}, not {effort!r}")
-        kwargs["reasoning_effort"] = effort
-    return provider.create(model, **kwargs)
+    return provider, model

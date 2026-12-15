@@ -9,13 +9,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
+from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddleware
 from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.stream_event_kind import StreamEventKind
 from agent.assistant.system_prompt import SYSTEM_PROMPT
-from agent.models import create_model
+from agent.models import chosen_effort_settings, create_model
 
 
 class Assistant:
@@ -34,12 +35,20 @@ class Assistant:
         checkpointer: BaseCheckpointSaver[Any],
         effort: str | None = None,
     ) -> None:
-        """effort is a reasoning effort level the model takes; None keeps the provider's default."""
+        """effort is the reasoning effort the user chose among the model's levels. Without it the
+        model runs at its own default. It is a setting of each call: the model stays the one the
+        user picked (MDL-01)."""
+        chat_model = create_model(model)
         self._agent = create_agent(
-            create_model(model, effort),
+            chat_model,
             tools,
             system_prompt=SYSTEM_PROMPT,
-            middleware=[RedactionMiddleware(redactor), ModelFailureMiddleware()],
+            # Redaction runs first, so nothing after it sees an address (SEC-04).
+            middleware=[
+                RedactionMiddleware(redactor),
+                ReasoningEffortMiddleware(chosen_effort_settings(model, chat_model, effort)),
+                ModelFailureMiddleware(),
+            ],
             checkpointer=checkpointer,
         )
 

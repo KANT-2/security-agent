@@ -72,7 +72,8 @@ python scripts/check_env.py
 | `VULN_AGENT_DATA_DIR` | 서버 목록, 승인, 결과를 저장할 폴더의 절대 경로.|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | 쓸 모델의 API 키 |
 | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` | vLLM, Ollama 같은 OpenAI API 호환 서버 |
-| `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눈다 |
+| `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
+| `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눕니다. |
 | `SMTP_*` | 이메일 알림. 암호화된 연결만 지원합니다. |
 | `SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL` | Slack과 웹훅 알림 |
 | `LANGSMITH_*` | 실행 기록. 기본으로 꺼져 있고, 켜도 입력과 출력은 가립니다. |

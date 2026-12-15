@@ -4,6 +4,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel, ModelProfile
 
 from agent.models.model_option import ModelOption
+from agent.models.reasoning_effort import ReasoningEffort
 
 
 class ModelProvider(ABC):
@@ -25,6 +26,14 @@ class ModelProvider(ABC):
 
     @abstractmethod
     def create(self, model: str, **kwargs: Any) -> BaseChatModel: ...
+
+    def effort_settings(self, model: BaseChatModel, effort: ReasoningEffort) -> dict[str, Any]:
+        """Settings to bind for one call with this effort, or {} if the model may not support it.
+
+        With {} the model is called at its own default effort. An unsupported option could make
+        the call fail, which stops the conversation (MDL-04), so leaving the effort out is safer.
+        """
+        return {}
 
     def profile(self, model: str) -> ModelProfile:
         """What LangChain knows about the model, such as its reasoning effort levels. Empty if it

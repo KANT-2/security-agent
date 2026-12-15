@@ -68,16 +68,20 @@ def open_session():
 def add_model(monkeypatch):
     """Register a model that gives the listed replies. An exception is raised instead.
 
-    The model takes reasoning effort low or high; add.created has the arguments it was made with.
+    The model's profile lists reasoning effort low and high. `add.sent` records the messages of
+    each call and `add.efforts` its reasoning effort. With `supports_effort` the provider also
+    gives the effort of a task (ModelTask).
     """
     PROFILE = {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}
 
     class Model(GenericFakeChatModel):
         def bind_tools(self, tools, **kwargs):
-            return self
+            # Keep the call settings, such as reasoning_effort, as real models do.
+            return self.bind(**kwargs)
 
         def _generate(self, messages, *args, **kwargs):
             sent.append(messages)
+            efforts.append(kwargs.get("reasoning_effort"))
             return super()._generate(messages, *args, **kwargs)
 
         def _stream(self, messages, stop=None, run_manager=None, **kwargs):
@@ -105,30 +109,33 @@ def add_model(monkeypatch):
     class Provider(ModelProvider):
         destination = "test"
 
-        def __init__(self, name, replies):
+        def __init__(self, name, replies, supports_effort):
             self.name = self.label = name
             self.replies = replies
+            self.supports_effort = supports_effort
 
         def missing_setting(self):
             return None
 
         def create(self, model, **kwargs):
-            created.append(kwargs)
             return Model(messages=self.replies, profile=PROFILE)
 
-    sent = []
-    created = []
+        def effort_settings(self, model, effort):
+            return {"reasoning_effort": effort.value} if self.supports_effort else {}
 
-    def add(name, *replies):
+    sent = []
+    efforts = []
+
+    def add(name, *replies, supports_effort=False):
         def stream():
             for reply in replies:
                 if isinstance(reply, Exception):
                     raise reply
                 yield reply
 
-        monkeypatch.setitem(PROVIDERS, name, Provider(name, stream()))
+        monkeypatch.setitem(PROVIDERS, name, Provider(name, stream(), supports_effort))
         return f"{name}:model"
 
     add.sent = sent
-    add.created = created
+    add.efforts = efforts
     return add

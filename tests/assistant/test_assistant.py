@@ -16,6 +16,7 @@ from agent.assistant import (
     model_failure_middleware,
 )
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
+from agent.models import ModelTask, create_task_model
 from agent.probes import FactCatalog
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
@@ -58,7 +59,7 @@ def start(checks, monkeypatch):
     facts = create_autospec(FactCatalog, instance=True)
     tools = build_tools(servers, facts, checks, create_autospec(Scanner, instance=True))
     checkpointer = InMemorySaver()
-    return lambda model: Assistant(model, tools, redactor, checkpointer)
+    return lambda model, effort=None: Assistant(model, tools, redactor, checkpointer, effort)
 
 
 def test_everything_sent_to_the_model_is_redacted(start, add_model):
@@ -208,3 +209,37 @@ def test_unknown_tool_is_rejected(start, add_model):
     reply = asyncio.run(start(add_model("a", call, AIMessage("I cannot do that"))).ask("t", "Hi"))
     assert reply.text == "I cannot do that"
     assert "rm_rf is not a valid tool" in add_model.sent[-1][-1].content
+
+
+def test_conversation_uses_the_effort_the_user_picked(start, add_model):
+    """MDL-01: every call of the conversation, tools and continuing included."""
+    model = add_model("a", REQUEST, AIMessage("Still a draft"), supports_effort=True)
+    assistant = start(model, "high")
+    asyncio.run(assistant.ask("t", "Activate the ports check"))
+    asyncio.run(assistant.resume("t"))
+    assert add_model.efforts == ["high", "high"]
+
+
+def test_without_a_pick_the_model_runs_at_its_default(start, add_model):
+    """No task default is put in: the screen shows the model's own default as the one used."""
+    add_model("b", AIMessage("unused"), supports_effort=True)
+    reply = asyncio.run(
+        start(add_model("a", AIMessage("Hello"), supports_effort=True)).ask("t", "Hi")
+    )
+    assert reply.text == "Hello"
+    assert add_model.efforts == [None], "another model was called"
+
+
+def test_same_model_gets_the_effort_of_each_task(start, add_model):
+    spec = add_model("a", AIMessage("Hello"), AIMessage("check"), supports_effort=True)
+    asyncio.run(start(spec, "low").ask("t", "Hi"))
+    create_task_model(spec, ModelTask.WRITE_CHECK).invoke("Write a check")
+    assert add_model.efforts == ["low", "high"]
+
+
+def test_failure_is_not_retried_at_a_higher_effort(start, add_model):
+    add_model("b", AIMessage("unused"), supports_effort=True)
+    assistant = start(add_model("a", TimeoutError("too slow"), supports_effort=True), "low")
+    with pytest.raises(ModelFailureError):
+        asyncio.run(assistant.ask("t", "Hi"))
+    assert add_model.efforts == ["low"]

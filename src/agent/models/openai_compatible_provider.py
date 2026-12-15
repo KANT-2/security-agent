@@ -7,6 +7,7 @@ from langchain_openai import ChatOpenAI
 
 from agent.models.model_option import ModelOption
 from agent.models.model_provider import ModelProvider
+from agent.models.reasoning_effort import ReasoningEffort
 from agent.settings import first_missing
 
 
@@ -40,3 +41,10 @@ class OpenAICompatibleProvider(ModelProvider):
             use_responses_api=False,
             **kwargs,
         )
+
+    def effort_settings(self, model: BaseChatModel, effort: ReasoningEffort) -> dict[str, Any]:
+        # Servers such as vLLM or Ollama may reject reasoning_effort, so it is sent only when the
+        # administrator says the server supports it.
+        if os.getenv("OPENAI_COMPATIBLE_REASONING_EFFORT", "").lower() != "true":
+            return {}
+        return {"reasoning_effort": effort.value}

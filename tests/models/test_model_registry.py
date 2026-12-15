@@ -3,9 +3,15 @@ from pathlib import Path
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.models import PROVIDERS, ModelProvider, available_providers, create_model
+from agent.models import (
+    PROVIDERS,
+    ModelProvider,
+    available_providers,
+    chosen_effort_settings,
+    create_model,
+)
 
 
 @pytest.mark.parametrize(
@@ -73,18 +79,28 @@ def test_reasoning_effort_levels_come_from_the_langchain_profile(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("spec", "effort", "field"),
+    ("spec", "effort"),
     [
-        ("anthropic:claude-opus-5-5", "xhigh", "reasoning_effort"),
-        ("openai:gpt-6-luna", "none", "reasoning_effort"),
-        ("google_genai:gemini-4-neon", "low", "reasoning_effort"),
+        # Levels outside the three every provider has, which only a user's pick uses.
+        ("anthropic:claude-opus-5-5", "xhigh"),
+        ("openai:gpt-6-luna", "none"),
+        ("google_genai:gemini-4-neon", "low"),
     ],
 )
-def test_reasoning_effort_reaches_the_model(monkeypatch, spec, effort, field):
+def test_reasoning_effort_the_user_picked_is_a_setting_of_each_call(monkeypatch, spec, effort):
+    """MDL-01: the picked level is sent with each call; without a pick nothing is."""
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
         monkeypatch.setenv(key, "placeholder")
-    assert getattr(create_model(spec, effort), field) == effort
-    assert getattr(create_model(spec), field) is None
+    model = create_model(spec)
+    assert chosen_effort_settings(spec, model, effort) == {"reasoning_effort": effort}
+    assert chosen_effort_settings(spec, model, None) == {}
+
+
+def test_picked_level_reaches_the_provider_request(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder")
+    model = create_model("anthropic:claude-opus-5-5")
+    payload = model._get_request_payload([HumanMessage("Hi")], reasoning_effort="xhigh")
+    assert payload["output_config"] == {"effort": "xhigh"}
 
 
 @pytest.mark.parametrize(
@@ -99,7 +115,7 @@ def test_reasoning_effort_the_model_does_not_take_is_refused(monkeypatch, spec, 
     for key in ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
         monkeypatch.setenv(key, "placeholder")
     with pytest.raises(ValueError, match=message):
-        create_model(spec, effort)
+        chosen_effort_settings(spec, create_model(spec), effort)
 
 
 def test_compatible_server_offers_the_models_named_in_settings(monkeypatch):
