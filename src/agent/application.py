@@ -11,18 +11,27 @@ from agent.probes import FactCatalog
 from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan
 from agent.servers import Server, ServerStore, check_key_file
 from agent.snapshots import Collector, SnapshotStore
+from agent.storage import Database
+from agent.users import UserStore
 
 
 class Application:
-    """Creates the parts and connects them. Everything the agent stores is below `data`."""
+    """Creates the parts and connects them.
 
-    def __init__(self, data: Path, language: CheckLanguage | None = None) -> None:
-        database = data / "agent.db"
+    What moved to Postgres is in `database` (#38); the rest is still below `data`.
+    """
+
+    def __init__(
+        self, data: Path, database: Database, language: CheckLanguage | None = None
+    ) -> None:
+        self.database = database
+        self.users = UserStore(database)
         self.servers = ServerStore(database)
         self.grants = RootGrantStore(database)
-        self.facts = FactCatalog(database)
-        self.checks = CheckStore(database)
-        self.snapshots = SnapshotStore(database)
+        files = data / "agent.db"
+        self.facts = FactCatalog(files)
+        self.checks = CheckStore(files)
+        self.snapshots = SnapshotStore(files)
         advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,
@@ -31,21 +40,24 @@ class Application:
             AdvisoryUpdater(OsvClient(), advisories),
             Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
-        self.scheduled_scan = ScheduledScan(self.servers, self.scanner, ReportStore(database))
+        self.scheduled_scan = ScheduledScan(self.servers, self.scanner, ReportStore(files))
 
-    def register(self, server: Server) -> None:
-        """Register a server whose host key the administrator has confirmed (SRV-02)."""
+    def register(self, server: Server, *, actor: int | None = None) -> None:
+        """Register a server whose host key the administrator has confirmed (SRV-02).
+
+        `actor` is the administrator on the web page, or None from the command line.
+        """
         check_key_file(server.key_path)
-        self.servers.add(server)
+        self.servers.add(server, actor=actor)
 
-    def unregister(self, name: str) -> None:
+    def unregister(self, name: str, *, actor: int | None = None) -> None:
         """Unregister a server, and drop the activations that applied only to it (SEC-02, SRV-04).
 
         Activations go first: if removing the server then fails, it has only lost activations, and
         a server registered later under the same name never inherits them.
         """
         self.checks.forget_server(name)
-        self.servers.remove(name)
+        self.servers.remove(name, actor=actor)
 
     async def test_connection(self, name: str) -> OperatingSystem:
         """Raises UnknownError if the server cannot be reached."""

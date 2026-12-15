@@ -56,7 +56,7 @@ ruff check . && ruff format .
 - 주석, docstring, 오류 메시지는 영어로, Markdown 문서는 한국어로 쓴다.
 - 의존성을 추가하면 `pyproject.toml`에 적고 `pip freeze --exclude-editable > requirements-lock.txt`로 lock을 갱신한다. lock은 Linux 기준이므로 다른 OS에서는 새 패키지 줄만 더한다.
 - 테이블은 저장소 맨 위의 `migrations/`에 Alembic 마이그레이션으로 만든다. 저장소 클래스는 `Database`를 받아 자기 테이블만 쓴다. 시간이 지나며 쌓이는 테이블은 `partition_monthly`로 월 단위 파티션을 나눈다.
-- 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다. DB가 필요한 테스트는 `database` 픽스처를 쓴다. `TEST_DATABASE_URL`이 없으면 PATH의 `initdb`, `pg_ctl`로 임시 서버를 띄우고, 둘 다 없으면 건너뛰지 않고 실패한다.
+- 테스트는 `tests/<모듈>/`에 두고 파일 이름이 서로 겹치지 않게 한다. 인터넷과 API 키 없이 실행되어야 한다. DB가 필요한 테스트는 `database` 픽스처를 쓰고, 빈 테이블에서 시작하려면 `empty_database`를 함께 쓴다. `TEST_DATABASE_URL`이 없으면 PATH의 `initdb`, `pg_ctl`로 임시 서버를 띄우고, 둘 다 없으면 건너뛰지 않고 실패한다.
 - 화면은 `frontend/`에 React와 TypeScript로 쓴다. 화면 테스트도 인터넷과 API 키 없이 실행되어야 한다.
 
 ## 정해지지 않은 것

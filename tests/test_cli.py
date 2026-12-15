@@ -15,11 +15,12 @@ from agent.snapshots import Snapshot
 
 
 @pytest.fixture
-def app(monkeypatch, tmp_path):
+def app(monkeypatch, tmp_path, postgres, database, empty_database):
     monkeypatch.setenv("VULN_AGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATABASE_URL", postgres.app_url)
     monkeypatch.setattr(cli, "load_dotenv", lambda path: None)
-    app = Application(tmp_path)
-    monkeypatch.setattr(cli, "Application", lambda data: app)
+    app = Application(tmp_path, database)
+    monkeypatch.setattr(cli, "Application", lambda data, database: app)
     return app
 
 
@@ -170,10 +171,7 @@ def test_unset_database_settings_are_named(app, run, capsys):
     assert capsys.readouterr().err.startswith("vuln-agent: Set DATABASE_OWNER_URL to ")
 
 
-def test_first_administrator_is_made_once_from_the_command_line(
-    app, run, monkeypatch, capsys, postgres, no_users
-):
-    monkeypatch.setenv("DATABASE_URL", postgres.app_url)
+def test_first_administrator_is_made_once_from_the_command_line(app, run, capsys):
     assert run("user", "create-admin", "admin") == 0
     assert run("user", "create-admin", "second") == 1
     assert "An administrator exists" in capsys.readouterr().err

@@ -6,30 +6,30 @@ from agent.application import Application
 from agent.servers import Server, ServerError
 
 
-def test_scanning_needs_no_model(tmp_path):
+def test_scanning_needs_no_model(tmp_path, database):
     """The environment has no model keys here (CHK-05)."""
-    app = Application(tmp_path)
+    app = Application(tmp_path, database)
     assert app.scanner.servers is app.scheduled_scan.servers is app.servers
     assert app.scanner.collector.catalog is app.facts
     assert app.scanner.snapshots is app.snapshots
     assert app.scanner.evaluator.checks is app.checks
 
 
-def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, monkeypatch):
+def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, database, monkeypatch):
     def reject(path):
         raise ServerError("Other users can read the key")
 
     monkeypatch.setattr("agent.application.check_key_file", reject)
-    app = Application(tmp_path)
-    monkeypatch.setattr(app.servers, "add", lambda server: pytest.fail("saved"))
+    app = Application(tmp_path, database)
+    monkeypatch.setattr(app.servers, "add", lambda server, actor: pytest.fail("saved"))
     with pytest.raises(ServerError, match="read the key"):
         app.register(Server("web1", "web1.internal", "scan", Path("/key"), "ssh-ed25519 AAAA"))
 
 
-def test_unregistered_server_loses_its_activations(tmp_path, monkeypatch):
-    app = Application(tmp_path)
+def test_unregistered_server_loses_its_activations(tmp_path, database, monkeypatch):
+    app = Application(tmp_path, database)
     calls = []
-    monkeypatch.setattr(app.servers, "remove", lambda name: calls.append(("remove", name)))
+    monkeypatch.setattr(app.servers, "remove", lambda name, actor: calls.append(("remove", name)))
     monkeypatch.setattr(app.checks, "forget_server", lambda name: calls.append(("forget", name)))
     app.unregister("web1")
     # Activations go first, so a server registered later under the name never inherits them.
