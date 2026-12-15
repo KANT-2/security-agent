@@ -34,5 +34,5 @@
 ## 관련 요구사항
 
 - [MDL-01](MDL-01-model-selection.md): 모델 선택
-- [SRV-04](SRV-04-server-approval.md): 서버 승인
+- [SRV-04](SRV-04-check-activation.md): 점검 활성화
 - [SRV-05](SRV-05-root-access-request.md): root 권한 요청

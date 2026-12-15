@@ -34,5 +34,4 @@
 ## 관련 요구사항
 
 - [SRV-01](SRV-01-server-registration.md): 서버 등록
-- [SRV-04](SRV-04-server-approval.md): 호스트 키가 바뀌면 승인을 취소한다
 - [CHK-04](CHK-04-unknown-results.md): 확인 불가 보고

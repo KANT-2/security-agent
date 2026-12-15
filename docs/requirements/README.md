@@ -2,11 +2,13 @@
 
 요구사항 하나에 문서 하나이며, 형식은 [TEMPLATE.md](TEMPLATE.md)를 따른다.
 
+앞으로 바꿀 구조는 [스냅숏 설계](../design/snapshot.md)에 있다. 코드에는 아직 반영하지 않았다.
+
 | 상태 | 뜻 | 개수 |
 |---|---|---|
-| 확정 | 사용자가 직접 정했다 | 14 |
-| 초안 | 작성자가 넣었고 사용자가 따로 확인하지 않았다 | 13 |
-| 제안 | 사용자의 결정을 기다린다 | 3 |
+| 확정 | 사용자가 직접 정했다 | 13 |
+| 초안 | 작성자가 넣었고 사용자가 따로 확인하지 않았다 | 18 |
+| 제안 | 사용자의 결정을 기다린다 | 1 |
 | 설계 필요 | 내용을 아직 정하지 않았다 | 1 |
 
 ## 구현 단계
@@ -15,8 +17,8 @@
 |---|---|---|
 | 0 | 개발환경, 모델 계층 | 완료. 실제 모델 호출은 키가 없어 미확인 |
 | 1 | 점검 언어 | 설계 필요. 인터페이스만 있음 |
-| 2a | 서버 등록과 승인, SSH·외부 조회 | 뼈대 있음 |
-| 2b | root 권한 요청 | 방식 확인 대기, 뼈대 있음 |
+| 2a | 서버 등록, 점검 활성화, 사실 수집과 스냅숏 | 뼈대는 이전 구조로 있음 |
+| 2b | root 권한 요청 | 도우미는 선택 사항으로 정함, 뼈대 있음 |
 | 3a | 배포판 취약점 대조 (deb, rpm, apk) | 자료 조사 완료, 뼈대 있음 |
 | 3b | 언어별 패키지 대조 (Python, npm) | 자료 조사 완료, 뼈대 있음 |
 | 4 | 에이전트 | 뼈대 있음 |
@@ -30,9 +32,9 @@
 |---|---|---|---|
 | [SRV-01](SRV-01-server-registration.md) | 서버 등록 | 확정 | 2a |
 | [SRV-02](SRV-02-ssh-host-verification.md) | SSH 접속과 호스트 키 확인 | 초안 | 2a |
-| [SRV-03](SRV-03-ssh-key-restriction.md) | SSH 키 용도 제한 | 제안 | 2a |
-| [SRV-04](SRV-04-server-approval.md) | LLM이 작성한 점검의 서버 승인 | 확정 | 2a |
-| [SRV-05](SRV-05-root-access-request.md) | root 권한 요청 | 제안 | 2b |
+| [SRV-03](SRV-03-ssh-key-restriction.md) | SSH 키 용도 제한 | 초안 | 2a |
+| [SRV-04](SRV-04-check-activation.md) | LLM이 작성한 점검의 활성화 | 초안 | 2a |
+| [SRV-05](SRV-05-root-access-request.md) | root 권한 요청 | 초안 | 2b |
 
 ## 점검 (CHK)
 
@@ -43,6 +45,7 @@
 | [CHK-03](CHK-03-check-language.md) | 점검 언어 | 설계 필요 | 1 |
 | [CHK-04](CHK-04-unknown-results.md) | 확인 불가 보고 | 초안 | 2a |
 | [CHK-05](CHK-05-command-line.md) | 명령줄 실행 | 초안 | 2a, 3a, 3b |
+| [CHK-06](CHK-06-facts-and-snapshots.md) | 사실 목록과 스냅숏 | 초안 | 2a, 3a, 3b |
 
 ## 취약점 대조 (VUL)
 
@@ -62,6 +65,7 @@
 | [AGT-01](AGT-01-write-checks.md) | 자연어로 점검 작성 | 확정 | 4 |
 | [AGT-02](AGT-02-explain-results.md) | 결과 설명과 조치 안내 | 초안 | 4 |
 | [AGT-03](AGT-03-deterministic-verdicts.md) | 판정에 LLM을 쓰지 않음 | 초안 | 2a, 3a, 3b |
+| [AGT-04](AGT-04-model-check-limits.md) | LLM이 작성한 점검의 검증과 제한 | 초안 | 4 |
 
 ## 모델 (MDL)
 

@@ -31,4 +31,6 @@
 ## 관련 요구사항
 
 - [CHK-03](CHK-03-check-language.md): 점검 언어
-- [SRV-04](SRV-04-server-approval.md): 서버 승인
+- [SRV-04](SRV-04-check-activation.md): 점검 활성화
+- [AGT-04](AGT-04-model-check-limits.md): LLM이 작성한 점검의 검증과 제한
+- [CHK-06](CHK-06-facts-and-snapshots.md): 점검이 참조할 수 있는 사실

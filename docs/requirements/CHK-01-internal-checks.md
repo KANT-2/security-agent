@@ -36,3 +36,4 @@
 
 - [CHK-03](CHK-03-check-language.md): 점검 언어
 - [VUL-02](VUL-02-distro-package-matching.md): 배포판 패키지 대조
+- [CHK-06](CHK-06-facts-and-snapshots.md): 수집하는 사실의 범위

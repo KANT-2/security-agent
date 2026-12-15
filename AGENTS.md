@@ -6,6 +6,7 @@
 
 - 모듈 구성과 채우는 순서: [README.md](README.md)
 - 무엇을 왜 만드는지: [docs/requirements/README.md](docs/requirements/README.md)
+- 앞으로 바꿀 구조: [docs/design/snapshot.md](docs/design/snapshot.md). 코드는 아직 이전 구조다. `checks`, `probes`, 승인 쪽 빈칸은 이 설계에 따라 함수 형태가 바뀌므로, 채우기 전에 사용자에게 확인한다.
 
 ## 명령
 

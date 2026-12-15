@@ -147,4 +147,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 ### 문서
 
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
+- [스냅숏 설계](docs/design/snapshot.md): 앞으로 바꿀 구조. 코드에는 아직 반영하지 않았습니다.
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
