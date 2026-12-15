@@ -6,8 +6,8 @@
 
 | 상태 | 뜻 | 개수 |
 |---|---|---|
-| 확정 | 사용자가 직접 정했다 | 13 |
-| 초안 | 작성자가 넣었고 사용자가 따로 확인하지 않았다 | 18 |
+| 확정 | 사용자가 직접 정했다 | 14 |
+| 초안 | 작성자가 넣었고 사용자가 따로 확인하지 않았다 | 17 |
 | 제안 | 사용자의 결정을 기다린다 | 1 |
 | 설계 필요 | 내용을 아직 정하지 않았다 | 1 |
 
@@ -33,7 +33,7 @@
 | [SRV-01](SRV-01-server-registration.md) | 서버 등록 | 확정 | 2a |
 | [SRV-02](SRV-02-ssh-host-verification.md) | SSH 접속과 호스트 키 확인 | 초안 | 2a |
 | [SRV-03](SRV-03-ssh-key-restriction.md) | SSH 키 용도 제한 | 초안 | 2a |
-| [SRV-04](SRV-04-check-activation.md) | LLM이 작성한 점검의 활성화 | 초안 | 2a |
+| [SRV-04](SRV-04-check-activation.md) | LLM이 작성한 점검의 활성화 | 확정 | 2a |
 | [SRV-05](SRV-05-root-access-request.md) | root 권한 요청 | 초안 | 2b |
 
 ## 점검 (CHK)
