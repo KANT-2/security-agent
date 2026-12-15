@@ -5,7 +5,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent.access import OperatingSystem, RootGrantStore, SshSession
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
-from agent.assistant import Assistant, Redactor, build_tools
+from agent.assistant import Assistant, Conversations, Redactor, build_tools
 from agent.checks import CheckLanguage, CheckStore
 from agent.probes import FactCatalog
 from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan
@@ -55,3 +55,7 @@ class Application:
     def assistant(self, model: str, checkpointer: BaseCheckpointSaver[Any]) -> Assistant:
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
         return Assistant(model, tools, Redactor(self.servers), checkpointer)
+
+    def conversations(self, checkpointer: BaseCheckpointSaver[Any]) -> Conversations:
+        """The conversations of the web server process, kept in one checkpointer (#48)."""
+        return Conversations(lambda model: self.assistant(model, checkpointer))
