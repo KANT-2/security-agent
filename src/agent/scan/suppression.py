@@ -22,3 +22,13 @@ class Suppression:
     expires_at: datetime
     revoked_by: int | None = None
     revoked_at: datetime | None = None
+
+    @property
+    def ends_at(self) -> datetime:
+        """When it stops applying: its expiry, or its revocation if that came first."""
+        if self.revoked_at is not None and self.revoked_at < self.expires_at:
+            return self.revoked_at
+        return self.expires_at
+
+    def in_force(self, at: datetime) -> bool:
+        return self.created_at <= at < self.ends_at

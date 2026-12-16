@@ -11,7 +11,12 @@ from agent.storage import Database
 _COLUMNS = (
     "s.id, s.target_kind, s.target, s.reason,"
     " array(SELECT server FROM suppression_servers WHERE suppression_id = s.id ORDER BY server),"
-    " s.created_by, s.created_at, s.expires_at, s.revoked_by, s.revoked_at"
+    " s.created_by, s.created_at, s.expires_at, v.revoked_by, v.revoked_at"
+)
+# Made after the server was registered under its name: an older one is about another server.
+_COVERS = (
+    "EXISTS (SELECT 1 FROM suppression_servers p JOIN servers g ON g.name = p.server"
+    " WHERE p.suppression_id = s.id AND p.server = %s AND g.registered_at <= s.created_at)"
 )
 
 
@@ -69,15 +74,16 @@ class SuppressionStore:
             ) from None
 
     def revoke(self, suppression_id: int, *, actor: int) -> None:
-        """End a suppression before its expiry. It stays in the record."""
+        """End a suppression before its expiry. It stays in the record, and so does who ended it."""
         with self.database.transaction() as connection:
             _check_admin(connection, actor)
-            updated = connection.execute(
-                "UPDATE suppressions SET revoked_by = %s, revoked_at = clock_timestamp()"
-                " WHERE id = %s AND revoked_at IS NULL",
+            row = connection.execute(
+                "INSERT INTO suppression_revocations (suppression_id, revoked_by)"
+                " SELECT id, %s FROM suppressions WHERE id = %s"
+                " ON CONFLICT (suppression_id) DO NOTHING RETURNING suppression_id",
                 (actor, suppression_id),
-            )
-            if updated.rowcount == 0:
+            ).fetchone()
+            if row is None:
                 raise LookupError("No such suppression in force")
 
     def all(self) -> list[Suppression]:
@@ -93,13 +99,18 @@ class SuppressionStore:
         with self.database.transaction() as connection:
             return _read(
                 connection,
-                "s.revoked_at IS NULL AND s.expires_at > coalesce(%s, clock_timestamp())"
-                " AND EXISTS (SELECT 1 FROM suppression_servers p"
-                " JOIN servers r ON r.name = p.server"
-                " WHERE p.suppression_id = s.id AND p.server = %s"
-                " AND r.registered_at <= s.created_at)",
+                f"v.revoked_at IS NULL AND s.expires_at > coalesce(%s, clock_timestamp()) AND {_COVERS}",
                 (at, server),
             )
+
+    def for_server(self, server: str) -> list[Suppression]:
+        """Every suppression made for a server as it is registered now, ended ones included.
+
+        Whether each is in force, and when it ended, tells which results to hide and which to
+        report again because their suppression has just ended (AGT-04).
+        """
+        with self.database.transaction() as connection:
+            return _read(connection, _COVERS, (server,))
 
 
 def _check_admin(connection: psycopg.Connection, actor: int) -> None:
@@ -112,7 +123,8 @@ def _check_admin(connection: psycopg.Connection, actor: int) -> None:
 
 def _read(connection: psycopg.Connection, where: str, parameters: tuple) -> list[Suppression]:
     rows = connection.execute(
-        f"SELECT {_COLUMNS} FROM suppressions s WHERE {where}"
+        f"SELECT {_COLUMNS} FROM suppressions s"
+        f" LEFT JOIN suppression_revocations v ON v.suppression_id = s.id WHERE {where}"
         " ORDER BY s.created_at DESC, s.id DESC",
         parameters,
     ).fetchall()

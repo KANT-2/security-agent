@@ -69,6 +69,20 @@ def test_revoked_suppression_is_kept(store, admin):
         store.revoke(made.id, actor=admin)
 
 
+def test_suppressions_of_a_server_include_ended_ones(store, servers, admin):
+    """The alert needs to know which ended, to report their results again (AGT-04)."""
+    ended = store.suppress(ADVISORY, "CVE-1", "Accepted risk", LATER, ["web1"], actor=admin)
+    store.revoke(ended.id, actor=admin)
+    store.suppress(ADVISORY, "CVE-2", "Accepted risk", LATER, ["db1"], actor=admin)
+    [revoked] = store.for_server("web1")
+    assert (revoked.target, revoked.revoked_by) == ("CVE-1", admin)
+    assert not revoked.in_force(datetime.now(UTC))
+    assert revoked.ends_at == revoked.revoked_at
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert store.for_server("web1") == []
+
+
 def test_server_registered_again_is_another_server(store, servers, admin):
     store.suppress(ADVISORY, "CVE-1", "Accepted risk", LATER, ["web1"], actor=admin)
     servers.remove("web1")
@@ -112,6 +126,8 @@ def test_suppression_needs_a_reason_expiry_and_servers(
         "UPDATE suppressions SET expires_at = expires_at + interval '1 year'",
         "UPDATE suppressions SET reason = 'changed'",
         "UPDATE suppression_servers SET server = 'app1'",
+        "UPDATE suppression_revocations SET revoked_at = NULL",
+        "DELETE FROM suppression_revocations",
     ],
 )
 def test_app_cannot_rewrite_suppressions(database, store, admin, statement):

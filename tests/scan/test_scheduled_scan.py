@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
@@ -12,8 +13,17 @@ from agent.notify import (
     NotificationLog,
 )
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
-from agent.scan import ReportStore, Scanner, ScheduledScan, scheduled_scan
+from agent.scan import (
+    ReportStore,
+    Scanner,
+    ScheduledScan,
+    Suppression,
+    SuppressionStore,
+    SuppressionTarget,
+    scheduled_scan,
+)
 
+AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 ALERT = Notification("1 new vulnerability", "web1: CVE-2024-6387")
 
 
@@ -39,7 +49,7 @@ def scan(servers, send_all, build_alert):
         ServerReport("web1"),
     ]
     reports = create_autospec(ReportStore, instance=True)
-    reports.only_new.side_effect = lambda report: report
+    reports.only_new.side_effect = lambda report, suppressions: report
     return ScheduledScan(servers, scanner, reports)
 
 
@@ -113,3 +123,41 @@ def test_failed_deliveries_are_recorded_too(scan, send_all):
     with pytest.raises(NotificationError):
         asyncio.run(scan.run(["email", "slack"]))
     scan.notifications.record.assert_called_once_with(deliveries, [])
+
+
+def test_suppressions_reach_the_alert_but_results_are_saved_whole(scan, send_all):
+    """Suppressions decide what is new, while every result is saved (AGT-04)."""
+    suppression = Suppression(
+        1, SuppressionTarget.ADVISORY, "CVE-1", "why", ("web1",), 1, AT, AT + timedelta(days=30)
+    )
+    scan.suppressions = create_autospec(SuppressionStore, instance=True)
+    scan.suppressions.for_server.side_effect = lambda server: (
+        [suppression] if server == "web1" else []
+    )
+    reports = asyncio.run(scan.run(["email"]))
+
+    assert [call.args for call in scan.reports.only_new.call_args_list] == [
+        (reports[0], []),
+        (reports[1], [suppression]),
+    ]
+    assert [call.args[0] for call in scan.reports.save.call_args_list] == reports
+
+
+def test_results_are_saved_even_if_the_log_cannot_be_written(scan, send_all):
+    """The alert went out: saving anyway keeps the next scan from sending it again."""
+    scan.notifications = create_autospec(NotificationLog, instance=True)
+    scan.notifications.record.side_effect = RuntimeError("no partition")
+    with pytest.raises(RuntimeError):
+        asyncio.run(scan.run(["email"]))
+    assert send_all.await_count == 1
+    assert scan.reports.save.call_count == 2
+
+
+def test_server_that_cannot_be_saved_does_not_stop_the_others(scan, send_all):
+    """The rest are saved, and the failure is reported without details (OPS-01)."""
+    scan.reports.save.side_effect = [RuntimeError("db1 at 10.0.0.9"), None]
+    with pytest.raises(RuntimeError):
+        asyncio.run(scan.run(["email"]))
+    assert scan.reports.save.call_count == 2
+    failure = send_all.await_args_list[-1].args[1]
+    assert failure == Notification("Scheduled scan failed", "RuntimeError")

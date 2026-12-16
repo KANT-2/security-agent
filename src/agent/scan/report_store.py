@@ -1,16 +1,21 @@
+from collections.abc import Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import psycopg
 
 from agent.results import CheckResult, Finding, ServerReport, Status
+from agent.scan.suppression import Suppression
+from agent.scan.suppression_target import SuppressionTarget
 from agent.storage import Database
 
 _OPEN_FINDINGS = (
-    "SELECT advisory_id, ecosystem, package, location FROM findings"
+    "SELECT advisory_id, ecosystem, package, location, last_seen FROM findings"
     " WHERE server = %s AND resolved_at IS NULL"
 )
 _OPEN_CHECKS = (
-    'SELECT "check", version, status FROM check_results WHERE server = %s AND resolved_at IS NULL'
+    'SELECT "check", version, status, last_seen FROM check_results'
+    " WHERE server = %s AND resolved_at IS NULL"
 )
 
 
@@ -24,20 +29,61 @@ class ReportStore:
     def __init__(self, database: Database) -> None:
         self.database = database
 
-    def only_new(self, report: ServerReport) -> ServerReport:
+    def only_new(
+        self, report: ServerReport, suppressions: Sequence[Suppression] = ()
+    ) -> ServerReport:
         """Return the report without the findings and check results that were saved before.
 
         A finding is the same while its advisory, package and place are, even if the installed
         version changes. A check result is new when its verdict or the check's version changes.
         Unknowns are left in, so an unreachable server is reported every time (OPS-01).
+
+        `suppressions` are the server's, ended ones included (AGT-04). What one in force covers is
+        left out: a finding of its advisory, or a vulnerable verdict of its check. A known result
+        whose suppression ended after it was last saved is new once more, so a suppression that
+        runs out or is revoked is reported instead of forgotten.
         """
+        now = datetime.now(UTC)
+        hidden: set[tuple[SuppressionTarget, str]] = set()
+        ended: dict[tuple[SuppressionTarget, str], datetime] = {}
+        for suppression in suppressions:
+            target = (suppression.target_kind, suppression.target)
+            if suppression.in_force(now):
+                hidden.add(target)
+            elif suppression.ends_at <= now:
+                ended[target] = max(suppression.ends_at, ended.get(target, suppression.ends_at))
         with self.database.transaction() as connection:
-            findings = set(connection.execute(_OPEN_FINDINGS, (report.server,)).fetchall())
-            checks = set(connection.execute(_OPEN_CHECKS, (report.server,)).fetchall())
+            findings = {
+                tuple(key): seen
+                for *key, seen in connection.execute(_OPEN_FINDINGS, (report.server,)).fetchall()
+            }
+            checks = {
+                tuple(key): seen
+                for *key, seen in connection.execute(_OPEN_CHECKS, (report.server,)).fetchall()
+            }
+
+        def new(seen: datetime | None, target: tuple[SuppressionTarget, str]) -> bool:
+            if target in hidden:
+                return False
+            return seen is None or (target in ended and seen < ended[target])
+
+        def new_check(result: CheckResult) -> bool:
+            seen = checks.get(_check_key(result))
+            if result.status is not Status.VULNERABLE:
+                return seen is None
+            return new(seen, (SuppressionTarget.CHECK, result.check))
+
         return replace(
             report,
-            findings=tuple(f for f in report.findings if _finding_key(f) not in findings),
-            check_results=tuple(r for r in report.check_results if _check_key(r) not in checks),
+            findings=tuple(
+                finding
+                for finding in report.findings
+                if new(
+                    findings.get(_finding_key(finding)),
+                    (SuppressionTarget.ADVISORY, finding.advisory_id),
+                )
+            ),
+            check_results=tuple(r for r in report.check_results if new_check(r)),
         )
 
     def save(self, report: ServerReport) -> None:

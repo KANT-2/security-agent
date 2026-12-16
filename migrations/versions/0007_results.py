@@ -97,8 +97,8 @@ def upgrade() -> None:
             " FOR EACH ROW EXECUTE FUNCTION agent_resolved_results_are_final()"
         )
 
-    # Suppressions are kept forever (AGT-04). The app may only add them and mark them revoked:
-    # the reason, expiry and who made them cannot be changed.
+    # Suppressions are kept forever (AGT-04). The app may only add them: the reason, expiry and who
+    # made them cannot be changed, and a revocation is a row of its own.
     op.execute("""
         CREATE TABLE suppressions (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -110,15 +110,11 @@ def upgrade() -> None:
             created_by bigint NOT NULL REFERENCES users (id),
             created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             expires_at timestamptz NOT NULL,
-            revoked_by bigint REFERENCES users (id),
-            revoked_at timestamptz,
             CHECK (expires_at > created_at),
-            CHECK ((action = 'downgrade') = (severity IS NOT NULL)),
-            CHECK ((revoked_by IS NULL) = (revoked_at IS NULL))
+            CHECK ((action = 'downgrade') = (severity IS NOT NULL))
         )
     """)
     op.execute(grant_log("suppressions", app))
-    op.execute(f"GRANT UPDATE (revoked_by, revoked_at) ON suppressions TO {app}")
     # One row per server, never NULL for "every server": a server registered later is not
     # suppressed without the administrator deciding so.
     op.execute("""
@@ -129,6 +125,15 @@ def upgrade() -> None:
         )
     """)
     op.execute(grant_log("suppression_servers", app))
+    # Only added, so a revoked suppression never comes back and who revoked it stays (AGT-04).
+    op.execute("""
+        CREATE TABLE suppression_revocations (
+            suppression_id bigint PRIMARY KEY REFERENCES suppressions (id),
+            revoked_by bigint NOT NULL REFERENCES users (id),
+            revoked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        )
+    """)
+    op.execute(grant_log("suppression_revocations", app))
 
     # What was sent where, and whether it arrived. No address, body or error message (OPS-02).
     op.execute("""
@@ -165,6 +170,7 @@ def downgrade() -> None:
     op.execute(f"DELETE FROM partitioned_tables WHERE name IN ({names})")
     for table in (
         *reversed(NOTIFICATION_TABLES),
+        "suppression_revocations",
         "suppression_servers",
         "suppressions",
         "check_results",

@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -13,7 +13,7 @@ from agent.results import (
     Unknown,
     UnknownReason,
 )
-from agent.scan import ReportStore
+from agent.scan import ReportStore, Suppression, SuppressionTarget
 
 AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 OPENSSH = Finding(
@@ -50,6 +50,56 @@ def _open(database, table):
             f"SELECT {column}, resolved_at IS NOT NULL FROM {table} ORDER BY id"
         ).fetchall()
     return rows
+
+
+def _suppression(target_kind, target, *, ends_at, revoked=False):
+    made = datetime.now(UTC) - timedelta(days=7)
+    if revoked:
+        expires = made + timedelta(days=30)
+        return Suppression(1, target_kind, target, "why", ("web1",), 1, made, expires, 1, ends_at)
+    return Suppression(1, target_kind, target, "why", ("web1",), 1, made, ends_at)
+
+
+def test_suppressed_results_are_kept_but_not_reported(database, store):
+    """A suppression keeps results out of the alert, never out of the record (AGT-04)."""
+    later = datetime.now(UTC) + timedelta(days=30)
+    suppressions = [
+        _suppression(SuppressionTarget.ADVISORY, OPENSSH.advisory_id, ends_at=later),
+        _suppression(SuppressionTarget.CHECK, "ports", ends_at=later),
+        _suppression(SuppressionTarget.CHECK, "users", ends_at=later),
+    ]
+    failed = CheckResult(
+        "web1", "users", Status.UNKNOWN, unknown=Unknown("users", UnknownReason.CHECK_FAILED)
+    )
+    report = _report(OPENSSH, DJANGO, PORTS, failed)
+    # Only vulnerable verdicts are hidden: a check that could not run stays visible (CHK-04).
+    assert store.only_new(report, suppressions) == _report(DJANGO, failed)
+    store.save(report)
+    store.save(report)
+    # Still open while the package is still there: suppressing is not fixing.
+    assert _open(database, "findings") == [
+        (OPENSSH.advisory_id, False),
+        (DJANGO.advisory_id, False),
+    ]
+    assert _open(database, "check_results")[0] == ("ports:vulnerable", False)
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+def test_result_is_reported_once_when_its_suppression_ends(store, revoked):
+    """An expired or revoked suppression brings its results back once, then they are known."""
+    report = _report(OPENSSH, PORTS)
+    store.save(report)
+    # Ended after the results were last seen, and before now.
+    ended = datetime.now(UTC)
+    suppressions = [
+        _suppression(
+            SuppressionTarget.ADVISORY, OPENSSH.advisory_id, ends_at=ended, revoked=revoked
+        ),
+        _suppression(SuppressionTarget.CHECK, "ports", ends_at=ended, revoked=revoked),
+    ]
+    assert store.only_new(report, suppressions) == report
+    store.save(report)
+    assert store.only_new(report, suppressions) == _report()
 
 
 def test_known_results_are_not_new_again(database, store):

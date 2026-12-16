@@ -41,10 +41,14 @@ class Application:
             Collector(self.facts, self.grants),
             self.snapshots,
             AdvisoryUpdater(OsvClient(), advisories),
-            Evaluator(AdvisoryMatcher(advisories), self.checks, language, self.suppressions),
+            Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
         self.scheduled_scan = ScheduledScan(
-            self.servers, self.scanner, ReportStore(database), NotificationLog(database)
+            self.servers,
+            self.scanner,
+            ReportStore(database),
+            NotificationLog(database),
+            self.suppressions,
         )
 
     def register(self, server: Server, *, actor: int | None = None) -> None:
