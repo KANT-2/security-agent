@@ -1,9 +1,25 @@
 from collections.abc import Sequence
-from pathlib import Path
+from datetime import datetime
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
 
 from agent.checks.activation import Activation
+from agent.checks.activation_state import ActivationState
+from agent.checks.author import Author
 from agent.checks.check import Check
-from agent.checks.check_example import CheckExample
+from agent.checks.check_error import CheckError
+from agent.checks.check_example import EXAMPLE_SERVER, CheckExample
+from agent.packages import Inventory, Package
+from agent.results import Status
+from agent.snapshots import Snapshot
+from agent.storage import Database
+
+_NO_VERSION = "No such version of the check"
+# A server's rows count only if made after it was registered under its name: older ones are left
+# from another server of that name (#38).
+_REGISTERED = "JOIN servers g ON g.name = s.server AND g.registered_at <= s.created_at"
 
 
 class CheckStore:
@@ -11,13 +27,21 @@ class CheckStore:
 
     Versions are never changed. Only administrators activate, dismiss or deactivate them. On each
     server the newest active version of a check is the one used: activating a newer version
-    replaces an older one where it applies, and the older one stays in use elsewhere.
+    replaces an older one where it applies, and the older one stays in use elsewhere. A version
+    by an administrator needs no activation and applies on every server, later ones included.
+    Every change of an activation is recorded with who made it (#57).
     """
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, database: Database) -> None:
+        self.database = database
 
-    def save(self, check: Check, examples: Sequence[CheckExample] = ()) -> Check:
+    def save(
+        self,
+        check: Check,
+        examples: Sequence[CheckExample] = (),
+        *,
+        actor: int | None = None,
+    ) -> Check:
         """Save a new version with the examples it was verified on, and return it with its number.
 
         Earlier versions stay as they are. The caller verifies the check first (AGT-04); the
@@ -26,56 +50,314 @@ class CheckStore:
         CheckError if the name belongs to a check by another author, or a version by the model
         has no examples.
         """
-        raise NotImplementedError
+        if check.author is Author.MODEL and not examples:
+            raise CheckError("A check written by the model needs examples it was verified on")
+        try:
+            with self.database.transaction() as connection:
+                # Two saves of one name at once would both pick the same next version.
+                connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (check.name,))
+                authors, latest = connection.execute(
+                    "SELECT array_agg(DISTINCT author), coalesce(max(version), 0)"
+                    " FROM checks WHERE name = %s",
+                    (check.name,),
+                ).fetchone()
+                if authors and authors != [check.author.value]:
+                    raise CheckError(f"{check.name!r} is a check by another author")
+                saved = Check(check.name, check.source, check.author, latest + 1)
+                connection.execute(
+                    "INSERT INTO checks (name, version, source, author, created_by)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    (saved.name, saved.version, saved.source, saved.author, actor),
+                )
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "INSERT INTO check_examples (name, version, seq, expected, snapshot)"
+                        " VALUES (%s, %s, %s, %s, %s)",
+                        [
+                            (saved.name, saved.version, seq, e.expected, Jsonb(_snapshot(e)))
+                            for seq, e in enumerate(examples)
+                        ],
+                    )
+                if saved.author is Author.MODEL:
+                    connection.execute(
+                        "INSERT INTO check_activations (name, version, state)"
+                        " VALUES (%s, %s, 'draft')",
+                        (saved.name, saved.version),
+                    )
+        except psycopg.errors.CheckViolation:
+            raise CheckError("A check needs a name") from None
+        return saved
 
     def get(self, name: str, version: int | None = None) -> Check:
         """Return a version, or the latest one. Raises CheckError if there is none."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT name, source, author, version FROM checks"
+                " WHERE name = %s AND (version = %s OR %s::integer IS NULL)"
+                " ORDER BY version DESC LIMIT 1",
+                (name, version, version),
+            ).fetchone()
+        if row is None:
+            raise CheckError(_NO_VERSION)
+        return _check(row)
 
     def examples(self, name: str, version: int) -> list[CheckExample]:
         """Return the examples a version was verified on. Raises CheckError if there is none."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            _author(connection, name, version)
+            rows = connection.execute(
+                "SELECT expected, snapshot FROM check_examples"
+                " WHERE name = %s AND version = %s ORDER BY seq",
+                (name, version),
+            ).fetchall()
+        return [CheckExample(Status(expected), _example(data)) for expected, data in rows]
 
     def all(self) -> list[Check]:
         """Return every version of every check, ordered by name and version."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT name, source, author, version FROM checks ORDER BY name, version"
+            ).fetchall()
+        return [_check(row) for row in rows]
 
     def activation(self, name: str, version: int) -> Activation:
         """Raises CheckError if there is no such version."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            if _author(connection, name, version) is Author.ADMIN:
+                servers = connection.execute("SELECT name FROM servers ORDER BY name").fetchall()
+                return Activation(ActivationState.ACTIVE, tuple(s for (s,) in servers))
+            (state,) = connection.execute(
+                "SELECT state FROM check_activations WHERE name = %s AND version = %s",
+                (name, version),
+            ).fetchone()
+            servers = connection.execute(
+                f"SELECT s.server FROM check_activation_servers s {_REGISTERED}"
+                " WHERE s.name = %s AND s.version = %s ORDER BY s.server",
+                (name, version),
+            ).fetchall()
+        return Activation(ActivationState(state), tuple(s for (s,) in servers))
 
-    def activate(self, name: str, version: int, server: str | None = None) -> None:
+    def activate(
+        self, name: str, version: int, server: str | None = None, *, actor: int | None = None
+    ) -> None:
         """Apply a version written by the model to one server, or to all servers if None.
 
-        Activating more servers adds to those it already applies to. Whether "all servers"
-        includes servers registered later is undecided (SRV-04). Raises CheckError if there is no
-        such version or an administrator wrote it.
+        "All servers" are the servers registered now; one registered later is not included until
+        an administrator applies it there (SRV-04, see activated_on_all_servers). Activating more
+        servers adds to those it already applies to. Raises CheckError if there is no such
+        version, an administrator wrote it, or the server is not registered.
         """
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            _model_version(connection, name, version)
+            registered = [
+                s for (s,) in connection.execute("SELECT name FROM servers FOR SHARE").fetchall()
+            ]
+            if server is not None and server not in registered:
+                raise CheckError("No server is registered under that name")
+            chosen = [server] if server is not None else sorted(registered)
+            if not chosen:
+                raise CheckError("No server is registered")
+            _set_state(connection, name, version, ActivationState.ACTIVE)
+            if server is None:
+                connection.execute(
+                    "UPDATE check_activations SET all_servers = true"
+                    " WHERE name = %s AND version = %s",
+                    (name, version),
+                )
+            action = "activate" if server is not None else "activate_all"
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO check_activation_servers (name, version, server)"
+                    " VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                    [(name, version, s) for s in chosen],
+                )
+                cursor.executemany(
+                    "INSERT INTO check_activation_events (name, version, action, server, actor_id)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    [(name, version, action, s, actor) for s in chosen],
+                )
 
-    def dismiss(self, name: str, version: int) -> None:
+    def dismiss(self, name: str, version: int, *, actor: int | None = None) -> None:
         """Leave a version inactive everywhere, whatever its state, without removing it.
 
         Raises CheckError as `activate` does.
         """
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            _model_version(connection, name, version)
+            _drop_servers(connection, name, version)
+            _set_state(connection, name, version, ActivationState.DISMISSED)
+            _record(connection, name, version, "dismiss", None, actor)
 
-    def deactivate(self, name: str, version: int, server: str | None = None) -> None:
+    def deactivate(
+        self, name: str, version: int, server: str | None = None, *, actor: int | None = None
+    ) -> None:
         """Stop applying a version on one server, or everywhere (back to a draft) if None.
 
-        Raises CheckError as `activate` does, or if a server is named while the version is active
-        on all servers: deactivate it everywhere and activate it per server instead.
+        A version left on no server is a draft again. Raises CheckError as `activate` does, or if
+        the version is not active on the server named.
         """
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            _model_version(connection, name, version)
+            if server is None:
+                _drop_servers(connection, name, version)
+                _set_state(connection, name, version, ActivationState.DRAFT)
+                _record(connection, name, version, "deactivate_all", None, actor)
+                return
+            removed = connection.execute(
+                "DELETE FROM check_activation_servers"
+                " WHERE name = %s AND version = %s AND server = %s",
+                (name, version, server),
+            )
+            if removed.rowcount == 0:
+                raise CheckError("The version is not active on that server")
+            _record(connection, name, version, "deactivate", server, actor)
+            _draft_if_unused(connection, [(name, version)])
 
     def active_for(self, server: str) -> list[Check]:
         """Return the checks that take part in scheduled verdicts on a server.
 
-        That is, for each check, the newest version that is active on the server. Drafts and
-        dismissed versions never appear.
+        That is, for each check, the newest version that is active on the server, or the newest
+        version of a check by an administrator. Drafts and dismissed versions never appear.
         """
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT ON (c.name) c.name, c.source, c.author, c.version FROM checks c"
+                " WHERE c.author = 'admin' OR EXISTS (SELECT 1 FROM check_activations a"
+                f" JOIN check_activation_servers s USING (name, version) {_REGISTERED}"
+                " WHERE a.name = c.name AND a.version = c.version AND a.state = 'active'"
+                " AND s.server = %s)"
+                " ORDER BY c.name, c.version DESC",
+                (server,),
+            ).fetchall()
+        return [_check(row) for row in rows]
 
-    def forget_server(self, server: str) -> None:
-        """Remove activations limited to a server that was unregistered."""
-        raise NotImplementedError
+    def activated_on_all_servers(self) -> list[Check]:
+        """The versions still active that were last applied to all servers, newest first by name.
+
+        When a server is registered, the administrator is asked whether to apply these to it as
+        well: they are never applied on their own (SRV-04).
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT c.name, c.source, c.author, c.version FROM checks c"
+                " JOIN check_activations a USING (name, version)"
+                " WHERE a.state = 'active' AND a.all_servers"
+                " ORDER BY c.name, c.version DESC"
+            ).fetchall()
+        return [_check(row) for row in rows]
+
+    def forget_server(self, server: str, *, actor: int | None = None) -> None:
+        """Remove activations limited to a server that was unregistered.
+
+        A version left on no server is a draft again, so a server registered later under the
+        same name never inherits them.
+        """
+        with self.database.transaction() as connection:
+            # Lock the versions first, in a fixed order, as activate and deactivate do: one
+            # activated on another server meanwhile is then seen, and stays active.
+            connection.execute(
+                "SELECT 1 FROM check_activations a WHERE EXISTS (SELECT 1 FROM"
+                " check_activation_servers s WHERE s.name = a.name AND s.version = a.version"
+                " AND s.server = %s) ORDER BY a.name, a.version FOR UPDATE",
+                (server,),
+            )
+            removed = connection.execute(
+                "DELETE FROM check_activation_servers WHERE server = %s RETURNING name, version",
+                (server,),
+            ).fetchall()
+            for name, version in removed:
+                _record(connection, name, version, "forget", server, actor)
+            _draft_if_unused(connection, removed)
+
+
+def _check(row: tuple) -> Check:
+    name, source, author, version = row
+    return Check(name, source, Author(author), version)
+
+
+def _author(connection: psycopg.Connection, name: str, version: int) -> Author:
+    row = connection.execute(
+        "SELECT author FROM checks WHERE name = %s AND version = %s", (name, version)
+    ).fetchone()
+    if row is None:
+        raise CheckError(_NO_VERSION)
+    return Author(row[0])
+
+
+def _model_version(connection: psycopg.Connection, name: str, version: int) -> None:
+    if _author(connection, name, version) is Author.ADMIN:
+        raise CheckError("A check by an administrator applies everywhere without activation")
+    connection.execute(
+        "SELECT 1 FROM check_activations WHERE name = %s AND version = %s FOR UPDATE",
+        (name, version),
+    )
+
+
+def _set_state(
+    connection: psycopg.Connection, name: str, version: int, state: ActivationState
+) -> None:
+    """Change the state. A version that leaves `active` is no longer applied to all servers."""
+    connection.execute(
+        "UPDATE check_activations SET state = %s, all_servers = all_servers AND %s"
+        " WHERE name = %s AND version = %s",
+        (state, state is ActivationState.ACTIVE, name, version),
+    )
+
+
+def _drop_servers(connection: psycopg.Connection, name: str, version: int) -> None:
+    connection.execute(
+        "DELETE FROM check_activation_servers WHERE name = %s AND version = %s", (name, version)
+    )
+
+
+def _draft_if_unused(connection: psycopg.Connection, versions: Sequence[tuple[str, int]]) -> None:
+    """Make those of the versions left on no server drafts again."""
+    if not versions:
+        return
+    names, numbers = zip(*versions, strict=True)
+    connection.execute(
+        "UPDATE check_activations a SET state = 'draft', all_servers = false"
+        " WHERE state = 'active' AND (name, version) IN"
+        " (SELECT * FROM unnest(%s::text[], %s::integer[]))"
+        " AND NOT EXISTS (SELECT 1 FROM check_activation_servers s"
+        " WHERE s.name = a.name AND s.version = a.version)",
+        (list(names), list(numbers)),
+    )
+
+
+def _record(
+    connection: psycopg.Connection,
+    name: str,
+    version: int,
+    action: str,
+    server: str | None,
+    actor: int | None,
+) -> None:
+    connection.execute(
+        "INSERT INTO check_activation_events (name, version, action, server, actor_id)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        (name, version, action, server, actor),
+    )
+
+
+def _snapshot(example: CheckExample) -> dict[str, Any]:
+    snapshot = example.snapshot
+    return {
+        "collected_at": snapshot.collected_at.isoformat(),
+        "facts": dict(snapshot.facts),
+        "packages": [
+            [p.ecosystem, p.name, p.version, p.location] for p in snapshot.inventory.packages
+        ],
+    }
+
+
+def _example(data: dict[str, Any]) -> Snapshot:
+    return Snapshot(
+        EXAMPLE_SERVER,
+        datetime.fromisoformat(data["collected_at"]),
+        inventory=Inventory(tuple(Package(*p) for p in data["packages"])),
+        facts={
+            name: tuple(value) if isinstance(value, list) else value
+            for name, value in data["facts"].items()
+        },
+    )

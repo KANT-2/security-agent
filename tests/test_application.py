@@ -29,11 +29,16 @@ def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, database, monkeypa
 def test_unregistered_server_loses_its_activations(tmp_path, database, monkeypatch):
     app = Application(tmp_path, database)
     calls = []
-    monkeypatch.setattr(app.servers, "remove", lambda name, actor: calls.append(("remove", name)))
-    monkeypatch.setattr(app.checks, "forget_server", lambda name: calls.append(("forget", name)))
-    app.unregister("web1")
-    # Activations go first, so a server registered later under the name never inherits them.
-    assert calls == [("forget", "web1"), ("remove", "web1")]
+    monkeypatch.setattr(
+        app.servers, "remove", lambda name, actor: calls.append(("remove", name, actor))
+    )
+    monkeypatch.setattr(
+        app.checks, "forget_server", lambda name, actor: calls.append(("forget", name, actor))
+    )
+    app.unregister("web1", actor=7)
+    # Activations go first, so a server registered later under the name never inherits them, and
+    # both record who unregistered it.
+    assert calls == [("forget", "web1", 7), ("remove", "web1", 7)]
 
 
 def test_conversations_build_assistants_of_the_chosen_model(tmp_path, database, monkeypatch):

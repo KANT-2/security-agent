@@ -30,9 +30,8 @@ class Application:
         self.preferences = PreferenceStore(database)
         self.servers = ServerStore(database)
         self.grants = RootGrantStore(database)
-        files = data / "agent.db"
         self.facts = FactCatalog(database)
-        self.checks = CheckStore(files)
+        self.checks = CheckStore(database)
         self.snapshots = SnapshotStore(database)
         self.suppressions = SuppressionStore(database)
         advisories = AdvisoryStore(data / "advisories.db")
@@ -65,7 +64,7 @@ class Application:
         Activations go first: if removing the server then fails, it has only lost activations, and
         a server registered later under the same name never inherits them.
         """
-        self.checks.forget_server(name)
+        self.checks.forget_server(name, actor=actor)
         self.servers.remove(name, actor=actor)
 
     async def test_connection(self, name: str) -> OperatingSystem:

@@ -205,7 +205,7 @@ def test_conversations_are_listed_read_and_deleted(client, add_model):
 def checks(application, monkeypatch):
     store = create_autospec(CheckStore, instance=True)
     store.get.side_effect = lambda name, version: Check(name, f"v{version}", Author.MODEL, version)
-    store.activation.return_value = Activation(ActivationState.SOME_SERVERS, ("web1",))
+    store.activation.return_value = Activation(ActivationState.ACTIVE, ("web1",))
     example = Snapshot("example", _now(), facts={"sshd.port": 22})
     store.examples.return_value = [CheckExample(Status.VULNERABLE, example)]
     monkeypatch.setattr(application, "checks", store)
@@ -294,8 +294,13 @@ def test_root_decision_is_one_of_three_and_needs_the_header(client, grants):
     grants.decide.assert_not_called()
 
 
-def test_unfinished_parts_answer_501(client):
+def test_unfinished_parts_answer_501(client, application, monkeypatch):
+    monkeypatch.setattr(application.checks, "all", _not_implemented)
     assert client.get("/api/checks").status_code == 501
+
+
+def _not_implemented():
+    raise NotImplementedError
 
 
 def test_built_frontend_is_served(application, tmp_path):

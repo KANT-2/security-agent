@@ -119,7 +119,7 @@ def test_model_learns_what_the_administrator_decided(start, checks, add_model):
     assistant = start(add_model("a", REQUEST, AIMessage("Active on web1")))
     asyncio.run(assistant.ask("t", "Activate the ports check"))
 
-    checks.activation.return_value = Activation(ActivationState.SOME_SERVERS, ("web1",))
+    checks.activation.return_value = Activation(ActivationState.ACTIVE, ("web1",))
     assert asyncio.run(assistant.resume("t")).text == "Active on web1"
     assert add_model.sent[-1][-1].content == "ports version 2: active on web1"
 
