@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import { PanelLeftClose, SquarePen, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Logo } from './Logo'
 
 /** How many conversations the list shows at first, and adds as the user scrolls down. */
 export const LIST_PAGE = 100
@@ -57,7 +58,10 @@ export function Sidebar(props: Props) {
   return (
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <div className="sidebar-top">
-        <span className="wordmark">{t('app.name')}</span>
+        <span className="wordmark">
+          <Logo size={22} />
+          {t('app.name')}
+        </span>
         <button type="button" className="icon-button" aria-label={t('sidebar.close')} onClick={onClose}>
           <PanelLeftClose size={18} aria-hidden="true" />
         </button>

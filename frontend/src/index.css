@@ -246,16 +246,24 @@ textarea {
 }
 
 .thinking {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
   color: var(--ink-soft);
 }
 
-.caret {
-  display: inline-block;
-  width: 0.5rem;
-  height: 1.05rem;
-  margin-top: 0.2rem;
-  background: var(--form);
-  animation: blink 1s steps(1) infinite;
+.logo {
+  display: block;
+  flex: none;
+}
+
+/* The mark turning, while the agent works. Its colors go around with it. */
+.logo-spin {
+  animation: turn 1.8s linear infinite;
+}
+
+.writing-mark {
+  margin-top: 0.4rem;
 }
 
 .turn-error {
@@ -291,6 +299,9 @@ textarea {
 }
 
 .wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   font-size: 1.0625rem;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -762,6 +773,11 @@ textarea {
   padding: 2rem 1.5rem 7rem;
 }
 
+.welcome-mark {
+  align-self: center;
+  margin-bottom: 1rem;
+}
+
 .welcome h1 {
   font-size: 1.875rem;
   font-weight: 600;
@@ -1185,7 +1201,7 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .step-running .step-mark,
-  .caret {
+  .logo-spin {
     animation: none;
   }
 
