@@ -51,7 +51,8 @@ class FactSpec:
         Whoever wrote the entry cannot change this. The probe judges the resolved path again on
         the server, so a link to a secret file is secret too.
         """
-        path = posixpath.normpath(self.subject)
+        # normpath keeps two leading slashes, which still name the same file on Linux.
+        path = posixpath.normpath("/" + self.subject.lstrip("/"))
         return self.probe == "file" and any(fnmatchcase(path, p) for p in SECRET_PATHS)
 
     def accepts(self, value: Value) -> bool:

@@ -30,9 +30,9 @@ class Application:
         self.servers = ServerStore(database)
         self.grants = RootGrantStore(database)
         files = data / "agent.db"
-        self.facts = FactCatalog(files)
+        self.facts = FactCatalog(database)
         self.checks = CheckStore(files)
-        self.snapshots = SnapshotStore(files)
+        self.snapshots = SnapshotStore(database)
         advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,

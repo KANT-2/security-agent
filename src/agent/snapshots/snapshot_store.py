@@ -1,18 +1,117 @@
-from pathlib import Path
+from psycopg.types.json import Jsonb
 
+from agent.access import OperatingSystem
+from agent.packages import Inventory, Package
+from agent.probes import Value
+from agent.results import Unknown, UnknownReason
 from agent.snapshots.snapshot import Snapshot
+from agent.storage import Database
 
 
 class SnapshotStore:
-    """Collected snapshots (CHK-06). How long they are kept is undecided."""
+    """Collected snapshots (CHK-06). How long they are kept is undecided.
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    Snapshots are only added, split by the month they were collected in. Nothing here deletes
+    them: that waits for the retention period (#38).
+    """
+
+    def __init__(self, database: Database) -> None:
+        self.database = database
 
     def save(self, snapshot: Snapshot) -> None:
         """Keep a snapshot. Earlier snapshots of the server are kept too."""
-        raise NotImplementedError
+        at = snapshot.collected_at
+        system = snapshot.system
+        with self.database.transaction() as connection:
+            (snapshot_id,) = connection.execute(
+                "INSERT INTO snapshots"
+                " (collected_at, server, distro_id, release, label, running_kernel)"
+                " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    at,
+                    snapshot.server,
+                    *(
+                        (system.distro_id, system.release, system.label, system.running_kernel)
+                        if system
+                        else (None, None, None, None)
+                    ),
+                ),
+            ).fetchone()
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO snapshot_packages"
+                    " (snapshot_id, collected_at, seq, ecosystem, name, version, location)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    [
+                        (snapshot_id, at, seq, p.ecosystem, p.name, p.version, p.location)
+                        for seq, p in enumerate(snapshot.inventory.packages)
+                    ],
+                )
+                cursor.executemany(
+                    "INSERT INTO snapshot_facts (snapshot_id, collected_at, fact, value)"
+                    " VALUES (%s, %s, %s, %s)",
+                    [
+                        (snapshot_id, at, fact, Jsonb(value))
+                        for fact, value in snapshot.facts.items()
+                    ],
+                )
+                unknowns = [(None, u) for u in snapshot.inventory.unknowns]
+                unknowns += list(snapshot.missing.items())
+                cursor.executemany(
+                    "INSERT INTO snapshot_unknowns"
+                    " (snapshot_id, collected_at, seq, fact, subject, reason, detail)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    [
+                        (snapshot_id, at, seq, fact, u.subject, u.reason.value, u.detail)
+                        for seq, (fact, u) in enumerate(unknowns)
+                    ],
+                )
 
     def latest(self, server: str) -> Snapshot | None:
         """Return the newest snapshot of a server, or None if it was never collected."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT id, collected_at, distro_id, release, label, running_kernel"
+                " FROM snapshots WHERE server = %s ORDER BY collected_at DESC, id DESC LIMIT 1",
+                (server,),
+            ).fetchone()
+            if row is None:
+                return None
+            snapshot_id, at, *system = row
+            key = (snapshot_id, at)
+            packages = connection.execute(
+                "SELECT ecosystem, name, version, location FROM snapshot_packages"
+                " WHERE snapshot_id = %s AND collected_at = %s ORDER BY seq",
+                key,
+            ).fetchall()
+            facts = connection.execute(
+                "SELECT fact, value FROM snapshot_facts"
+                " WHERE snapshot_id = %s AND collected_at = %s ORDER BY fact",
+                key,
+            ).fetchall()
+            unknowns = connection.execute(
+                "SELECT fact, subject, reason, detail FROM snapshot_unknowns"
+                " WHERE snapshot_id = %s AND collected_at = %s ORDER BY seq",
+                key,
+            ).fetchall()
+        inventory_unknowns = []
+        missing = {}
+        for fact, subject, reason, detail in unknowns:
+            unknown = Unknown(subject, UnknownReason(reason), detail)
+            if fact is None:
+                inventory_unknowns.append(unknown)
+            else:
+                missing[fact] = unknown
+        return Snapshot(
+            server,
+            at,
+            OperatingSystem(*system) if system[0] is not None else None,
+            Inventory(tuple(Package(*p) for p in packages), tuple(inventory_unknowns)),
+            {fact: _value(value) for fact, value in facts},
+            missing,
+        )
+
+
+def _value(value: object) -> Value:
+    """JSON has no tuples: a fact with many values was saved as a list."""
+    return tuple(value) if isinstance(value, list) else value

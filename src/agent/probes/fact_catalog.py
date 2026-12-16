@@ -1,6 +1,15 @@
-from pathlib import Path
+import psycopg
 
+from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
+from agent.probes.fact_type import FactType
+from agent.probes.registry import get_probe
+from agent.storage import Database
+
+COLUMNS = "name, probe, subject, type, key, parser, choices, many, reason, root"
+
+# What the file probe reads without parsing the contents: all that a secret file allows.
+FILE_ATTRIBUTES = ("exists", "type", "owner", "group", "mode")
 
 
 class FactCatalog:
@@ -9,27 +18,37 @@ class FactCatalog:
     Only administrators add, accept or reject entries. A name keeps its meaning for good: it is
     never given to another entry, even after removal, so stored snapshots are judged the same way
     later (CHK-06). Which facts the catalog starts with is undecided (CHK-06).
+
+    `actor` is the administrator who added or decided, or None from the command line, where who
+    ran it cannot be told.
     """
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, database: Database) -> None:
+        self.database = database
 
     def all(self) -> list[FactSpec]:
         """Return the accepted facts, ordered by name. Proposals are not included."""
-        raise NotImplementedError
+        return self._with_state("accepted")
 
     def get(self, name: str) -> FactSpec:
         """Return an accepted fact. Raises FactError if there is none by that name."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                f"SELECT {COLUMNS} FROM facts WHERE name = %s AND state = 'accepted'", (name,)
+            ).fetchone()
+        if row is None:
+            raise FactError(f"There is no fact {name!r} in the catalog")
+        return _spec(row)
 
-    def add(self, spec: FactSpec) -> None:
+    def add(self, spec: FactSpec, *, actor: int | None = None) -> None:
         """Add a fact written by an administrator. Raises FactError if it is invalid or taken.
 
         Invalid means: an unknown probe, TEXT without a reason, CHOICE without choices, a parser or
         a key other than an attribute on a secret file (`FactSpec.secret`), or a name that was ever
         used.
         """
-        raise NotImplementedError
+        _validate(spec)
+        self._insert(spec, "accepted", actor)
 
     def propose(self, spec: FactSpec) -> None:
         """Keep a fact proposed by the model until an administrator decides on it.
@@ -37,19 +56,97 @@ class FactCatalog:
         It is not collected before it is accepted. Raises FactError on the same grounds as `add`,
         or if it asks for root: only `accept` grants that.
         """
-        raise NotImplementedError
+        _validate(spec)
+        if spec.root:
+            raise FactError("A proposal cannot ask for root: an administrator decides that")
+        self._insert(spec, "proposed", None)
 
     def proposals(self) -> list[FactSpec]:
         """Return the facts waiting for a decision, ordered by name."""
-        raise NotImplementedError
+        return self._with_state("proposed")
 
-    def accept(self, name: str, *, root: bool = False) -> None:
+    def accept(self, name: str, *, root: bool = False, actor: int | None = None) -> None:
         """Move a proposal into the catalog, reading it with the root helper if `root` (SRV-05).
 
         Raises FactError if there is no such proposal.
         """
-        raise NotImplementedError
+        self._decide(name, "accepted", root, actor)
 
-    def reject(self, name: str) -> None:
-        """Drop a proposal. Raises FactError if there is no such proposal."""
-        raise NotImplementedError
+    def reject(self, name: str, *, actor: int | None = None) -> None:
+        """Drop a proposal. Raises FactError if there is no such proposal.
+
+        The name stays taken, so it is never given to another entry.
+        """
+        self._decide(name, "rejected", False, actor)
+
+    def _with_state(self, state: str) -> list[FactSpec]:
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"SELECT {COLUMNS} FROM facts WHERE state = %s ORDER BY name", (state,)
+            ).fetchall()
+        return [_spec(row) for row in rows]
+
+    def _insert(self, spec: FactSpec, state: str, actor: int | None) -> None:
+        decided = state == "accepted"
+        with self.database.transaction() as connection:
+            try:
+                connection.execute(
+                    f"INSERT INTO facts ({COLUMNS}, state, created_by, decided_at, decided_by)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                    " CASE WHEN %s THEN now() END, %s)",
+                    (
+                        spec.name,
+                        spec.probe,
+                        spec.subject,
+                        spec.type.value,
+                        spec.key,
+                        spec.parser,
+                        list(spec.choices),
+                        spec.many,
+                        spec.reason,
+                        spec.root,
+                        state,
+                        actor,
+                        decided,
+                        actor if decided else None,
+                    ),
+                )
+            except psycopg.errors.UniqueViolation:
+                raise FactError(f"The name {spec.name!r} was already used") from None
+            except psycopg.errors.CheckViolation:
+                raise FactError(
+                    "A fact name is lowercase words of letters, digits and underscores joined by"
+                    " dots, up to 64 characters"
+                ) from None
+
+    def _decide(self, name: str, state: str, root: bool, actor: int | None) -> None:
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "UPDATE facts SET state = %s, root = %s, decided_at = now(), decided_by = %s"
+                " WHERE name = %s AND state = 'proposed' RETURNING name",
+                (state, root, actor, name),
+            ).fetchone()
+        if row is None:
+            raise FactError(f"There is no proposal {name!r}")
+
+
+def _validate(spec: FactSpec) -> None:
+    try:
+        get_probe(spec.probe)
+    except ValueError as error:
+        raise FactError(str(error)) from None
+    if spec.type is FactType.TEXT and not spec.reason.strip():
+        raise FactError("A TEXT fact needs a reason: prefer a type checks can compare")
+    if spec.type is FactType.CHOICE and not spec.choices:
+        raise FactError("A CHOICE fact needs its choices")
+    if spec.secret and (spec.parser or spec.key not in FILE_ATTRIBUTES):
+        raise FactError(
+            f"{spec.subject} may hold secrets: only its {', '.join(FILE_ATTRIBUTES)} can be read"
+        )
+
+
+def _spec(row: tuple) -> FactSpec:
+    name, probe, subject, kind, key, parser, choices, many, reason, root = row
+    return FactSpec(
+        name, probe, subject, FactType(kind), key, parser, tuple(choices), many, reason, root
+    )
