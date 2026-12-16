@@ -1,0 +1,114 @@
+import psycopg
+
+from agent.assistant.logged_conversation import LoggedConversation
+from agent.assistant.logged_message import LoggedMessage
+from agent.assistant.message_role import MessageRole
+from agent.assistant.redacted_value import redacted_value
+from agent.assistant.redactor import Redactor
+from agent.storage import Database
+
+_CONVERSATION = "id, user_id, title, thread_id, created_at, archived_at"
+_MESSAGE = "id, created_at, conversation_id, role, content, provider, model"
+
+
+class ConversationStore:
+    """The users' conversations and their messages, for the screen and audits (#69).
+
+    Titles and bodies are redacted before they are stored: an address the user typed is kept as
+    the name of its server (SEC-04). Messages are only added, split by month; the app cannot
+    change or delete them. Who may read them and for how long is undecided (#38), so nothing
+    here deletes. The state the agent continues from stays in the checkpointer (#46).
+    """
+
+    def __init__(self, database: Database, redactor: Redactor) -> None:
+        self.database = database
+        self.redactor = redactor
+
+    def start(self, user_id: int, thread_id: str, title: str) -> LoggedConversation:
+        """Store a new conversation of a user. A thread belongs to one conversation."""
+        try:
+            with self.database.transaction() as connection:
+                row = connection.execute(
+                    "INSERT INTO conversations (user_id, title, thread_id) VALUES (%s, %s, %s)"
+                    f" RETURNING {_CONVERSATION}",
+                    (user_id, redacted_value(self.redactor, title), thread_id),
+                ).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise ValueError("Another conversation already uses that thread") from None
+        except psycopg.errors.ForeignKeyViolation:
+            raise LookupError("No such user") from None
+        return LoggedConversation(*row)
+
+    def get(self, thread_id: str) -> LoggedConversation | None:
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                f"SELECT {_CONVERSATION} FROM conversations WHERE thread_id = %s", (thread_id,)
+            ).fetchone()
+        return LoggedConversation(*row) if row else None
+
+    def of_user(self, user_id: int) -> list[LoggedConversation]:
+        """A user's conversations, newest first, archived ones included."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"SELECT {_CONVERSATION} FROM conversations WHERE user_id = %s"
+                " ORDER BY created_at DESC, id DESC",
+                (user_id,),
+            ).fetchall()
+        return [LoggedConversation(*row) for row in rows]
+
+    def rename(self, conversation_id: int, title: str) -> None:
+        self._update(
+            "UPDATE conversations SET title = %s WHERE id = %s",
+            (redacted_value(self.redactor, title), conversation_id),
+        )
+
+    def archive(self, conversation_id: int) -> None:
+        """Hide a conversation from its user's list. Its messages are kept."""
+        self._update(
+            "UPDATE conversations SET archived_at = coalesce(archived_at, clock_timestamp())"
+            " WHERE id = %s",
+            (conversation_id,),
+        )
+
+    def add_message(
+        self,
+        conversation_id: int,
+        role: MessageRole,
+        content: str,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> LoggedMessage:
+        """Store a message, redacted. It belongs to the conversation's user."""
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "INSERT INTO messages (conversation_id, user_id, role, content, provider, model)"
+                " SELECT id, user_id, %s, %s, %s, %s FROM conversations WHERE id = %s"
+                f" RETURNING {_MESSAGE}",
+                (role, redacted_value(self.redactor, content), provider, model, conversation_id),
+            ).fetchone()
+        if row is None:
+            raise LookupError("No such conversation")
+        return _message(row)
+
+    def messages(self, conversation_id: int) -> list[LoggedMessage]:
+        """The messages of a conversation in the order they were stored."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"SELECT {_MESSAGE} FROM messages WHERE conversation_id = %s"
+                " ORDER BY created_at, id",
+                (conversation_id,),
+            ).fetchall()
+        return [_message(row) for row in rows]
+
+    def _update(self, statement: str, parameters: tuple) -> None:
+        with self.database.transaction() as connection:
+            if connection.execute(statement, parameters).rowcount == 0:
+                raise LookupError("No such conversation")
+
+
+def _message(row: tuple) -> LoggedMessage:
+    message_id, created_at, conversation_id, role, content, provider, model = row
+    return LoggedMessage(
+        message_id, created_at, conversation_id, MessageRole(role), content, provider, model
+    )

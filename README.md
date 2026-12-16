@@ -170,7 +170,7 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 | `snapshots` | 서버를 읽는 유일한 부품인 수집기, 스냅숏과 그 저장소 |
 | `checks` | 점검과 점검 언어의 인터페이스, 점검의 판과 활성화 |
 | `scan` | 스냅숏으로 판정, 정기 점검 |
-| `assistant` | LLM 에이전트 |
+| `assistant` | LLM 에이전트, 대화와 도구 호출·모델 호출 기록 |
 | `application.py`, `cli.py` | 부품 연결, `vuln-agent` 명령 |
 
 모델 제공사, 알림 채널, 패키지 수집기, 조회 기능은 각 모듈의 인터페이스를 구현하고 `registry.py`에 등록하면 추가됩니다.
