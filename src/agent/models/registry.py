@@ -90,7 +90,13 @@ def chosen_effort_settings(spec: str, model: BaseChatModel, effort: str | None) 
 
 
 def create_task_model(spec: str, task: ModelTask) -> Runnable[LanguageModelInput, AIMessage]:
-    """The model from `spec`, called at the effort for `task`. For calls outside a conversation."""
+    """The model from `spec`, called at the effort for `task`. For calls outside a conversation.
+
+    Only for calls without tools: bind_tools() or with_structured_output() on the result binds
+    the unbound model again and drops the effort. To give tools, create the model with
+    create_model and bind them with the effort at once:
+    `model.bind_tools(tools, **effort_settings(spec, model, task))`.
+    """
     model = create_model(spec)
     return model.bind(**effort_settings(spec, model, task))
 
