@@ -1,43 +1,211 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import psycopg
 import pytest
 
+from agent.checks import (
+    Activation,
+    ActivationState,
+    Author,
+    Check,
+    CheckError,
+    CheckExample,
+    CheckStore,
+)
+from agent.packages import Inventory, Package
+from agent.results import Status
+from agent.servers import Server, ServerStore
+from agent.snapshots import Snapshot
+from agent.users import UserStore
 
-@pytest.mark.skip(reason="AGT-04: to do")
-def test_saving_the_same_name_adds_a_version():
+ACTIVE = ActivationState.ACTIVE
+EXAMPLES = (
+    CheckExample(
+        Status.VULNERABLE,
+        Snapshot(
+            "example",
+            datetime.now(UTC),
+            inventory=Inventory((Package("Debian:12", "openssh-server", "1:9.2p1-2"),)),
+            facts={"sshd.port": 22, "sshd.ciphers": ("aes128-ctr", "chacha20")},
+        ),
+    ),
+)
+
+
+def _server(name):
+    return Server(name, f"{name}.internal", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA")
+
+
+@pytest.fixture
+def servers(database, empty_database):
+    store = ServerStore(database)
+    for name in ("db1", "web1"):
+        store.add(_server(name))
+    return store
+
+
+@pytest.fixture
+def store(database, servers):
+    return CheckStore(database)
+
+
+def _save(store, name="ports", author=Author.MODEL, source="v"):
+    return store.save(Check(name, source, author), EXAMPLES if author is Author.MODEL else ())
+
+
+def _active(store, server):
+    return [(c.name, c.version) for c in store.active_for(server)]
+
+
+def test_saving_the_same_name_adds_a_version(database, store):
     """The earlier version, and its activation, stay as they were."""
-    raise NotImplementedError
+    first = _save(store, source="one")
+    store.activate("ports", 1, "web1")
+    second = _save(store, source="two")
+    assert (first.version, second.version) == (1, 2)
+    reopened = CheckStore(database)
+    assert reopened.get("ports", 1) == first
+    assert reopened.get("ports") == second
+    assert reopened.activation("ports", 1) == Activation(ACTIVE, ("web1",))
+    assert reopened.activation("ports", 2) == Activation()
+    assert reopened.all() == [first, second]
+    [example] = reopened.examples("ports", 1)
+    assert example == EXAMPLES[0]
 
 
-@pytest.mark.skip(reason="AGT-04: to do")
-def test_name_of_another_author_is_refused():
+def test_name_of_another_author_is_refused(store):
     """The model cannot save a version of a check an administrator wrote."""
-    raise NotImplementedError
+    _save(store, author=Author.ADMIN)
+    with pytest.raises(CheckError, match="another author"):
+        _save(store)
+    with pytest.raises(CheckError, match="needs examples"):
+        store.save(Check("other", "v", Author.MODEL))
+    assert [c.name for c in store.all()] == ["ports"]
 
 
-@pytest.mark.skip(reason="SRV-04: to do")
-def test_drafts_and_dismissed_versions_are_never_active():
+def test_drafts_and_dismissed_versions_are_never_active(store):
     """active_for leaves them out on every server."""
-    raise NotImplementedError
+    _save(store, "draft")
+    _save(store, "dismissed")
+    store.activate("dismissed", 1)
+    store.dismiss("dismissed", 1)
+    assert store.activation("dismissed", 1) == Activation(ActivationState.DISMISSED)
+    assert _active(store, "web1") == _active(store, "db1") == []
 
 
-@pytest.mark.skip(reason="SRV-04: to do")
-def test_version_applied_to_one_server_is_active_only_there():
+def test_version_applied_to_one_server_is_active_only_there(store):
     """Applying to web1 leaves db1 without it."""
-    raise NotImplementedError
+    _save(store)
+    store.activate("ports", 1, "web1")
+    assert (_active(store, "web1"), _active(store, "db1")) == ([("ports", 1)], [])
+    with pytest.raises(CheckError, match="No server is registered"):
+        store.activate("ports", 1, "app1")
 
 
-@pytest.mark.skip(reason="SRV-04: to do")
-def test_version_applied_to_all_servers_is_active_everywhere():
-    """Every registered server gets it."""
-    raise NotImplementedError
+def test_version_applied_to_all_servers_is_active_everywhere(store, servers):
+    """Every registered server gets it, and a server registered later does not (SRV-04)."""
+    _save(store)
+    store.activate("ports", 1)
+    servers.add(_server("app1"))
+    assert _active(store, "web1") == _active(store, "db1") == [("ports", 1)]
+    assert _active(store, "app1") == []
+    assert store.activation("ports", 1) == Activation(ACTIVE, ("db1", "web1"))
+    # It is offered for the new server instead.
+    assert [(c.name, c.version) for c in store.activated_on_all_servers()] == [("ports", 1)]
+    store.activate("ports", 1, "app1")
+    assert _active(store, "app1") == [("ports", 1)]
+    store.deactivate("ports", 1)
+    assert store.activated_on_all_servers() == []
+    assert store.activation("ports", 1) == Activation()
 
 
-@pytest.mark.skip(reason="SRV-04: to do")
-def test_new_version_waits_for_its_own_activation():
+def test_new_version_waits_for_its_own_activation(store):
     """Until it is activated, the earlier active version keeps being used."""
-    raise NotImplementedError
+    _save(store)
+    store.activate("ports", 1)
+    _save(store)
+    assert _active(store, "web1") == [("ports", 1)]
+    store.activate("ports", 2, "web1")
+    assert (_active(store, "web1"), _active(store, "db1")) == ([("ports", 2)], [("ports", 1)])
 
 
-@pytest.mark.skip(reason="SRV-04: to do")
-def test_unregistered_server_loses_its_activations():
+def test_checks_by_administrators_apply_everywhere(store, servers):
+    """Without activation, on servers registered later too, and only their newest version."""
+    _save(store, "admin_check", Author.ADMIN)
+    _save(store, "admin_check", Author.ADMIN)
+    servers.add(_server("app1"))
+    assert _active(store, "app1") == [("admin_check", 2)]
+    assert store.activation("admin_check", 1) == Activation(ACTIVE, ("app1", "db1", "web1"))
+    with pytest.raises(CheckError, match="without activation"):
+        store.activate("admin_check", 2)
+
+
+def test_deactivating_the_last_server_leaves_a_draft(store):
+    _save(store)
+    store.activate("ports", 1, "web1")
+    with pytest.raises(CheckError, match="not active on that server"):
+        store.deactivate("ports", 1, "db1")
+    store.deactivate("ports", 1, "web1")
+    assert store.activation("ports", 1) == Activation()
+
+
+def test_unregistered_server_loses_its_activations(store, servers):
     """forget_server removes activations limited to that server, not the others."""
-    raise NotImplementedError
+    _save(store, "one")
+    _save(store, "both")
+    store.activate("one", 1, "web1")
+    store.activate("both", 1)
+    store.forget_server("web1")
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert _active(store, "web1") == []
+    assert _active(store, "db1") == [("both", 1)]
+    assert store.activation("one", 1) == Activation()
+
+
+def test_changes_are_recorded_with_who_made_them(database, store):
+    admin = UserStore(database).create_admin("admin").id
+    _save(store)
+    store.activate("ports", 1, actor=admin)
+    store.deactivate("ports", 1, "web1", actor=admin)
+    store.dismiss("ports", 1, actor=admin)
+    with database.transaction() as connection:
+        events = connection.execute(
+            "SELECT action, server, actor_id FROM check_activation_events ORDER BY id"
+        ).fetchall()
+    assert events == [
+        ("activate_all", "db1", admin),
+        ("activate_all", "web1", admin),
+        ("deactivate", "web1", admin),
+        ("dismiss", None, admin),
+    ]
+
+
+def test_unknown_versions_are_refused(store):
+    for call in (
+        lambda: store.get("nope"),
+        lambda: store.examples("nope", 1),
+        lambda: store.activation("nope", 1),
+        lambda: store.activate("nope", 1),
+        lambda: store.dismiss("nope", 1),
+    ):
+        with pytest.raises(CheckError, match="No such version"):
+            call()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE checks SET source = 'changed'",
+        "DELETE FROM checks",
+        "UPDATE check_examples SET expected = 'ok'",
+        "DELETE FROM check_activation_events",
+        "DELETE FROM check_activations",
+    ],
+)
+def test_versions_and_history_cannot_be_rewritten(database, store, statement):
+    _save(store)
+    store.activate("ports", 1)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
+        c.execute(statement)

@@ -246,7 +246,7 @@ export interface components {
     schemas: {
         /**
          * ActivationScope
-         * @description One registered server, or all servers if None (SRV-04).
+         * @description One registered server, or all servers registered now if None (SRV-04).
          */
         ActivationScope: {
             /** Server */
