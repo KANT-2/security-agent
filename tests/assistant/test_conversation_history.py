@@ -104,17 +104,42 @@ def test_deleted_and_unknown_conversations_are_gone(chat):
     assert asyncio.run(chat.history.transcript("never")) is None
 
 
-def test_compacted_conversation_keeps_its_title_and_hides_the_summary(chat, monkeypatch):
-    """#51: the summary was written for the model; the user sees their own messages."""
+@pytest.fixture
+def compact_early(monkeypatch):
+    """Compact before every model call once there is a turn to summarize, keeping one message."""
     monkeypatch.setattr(CompactionMiddleware, "tokens", 1)
     monkeypatch.setattr(CompactionMiddleware, "keep_messages", 1)
+
+
+def shown(transcript):
+    return [part.text for entry in transcript.entries for part in entry.parts]
+
+
+def test_compacted_conversation_is_shown_whole_without_the_summary(chat, compact_early):
+    """#51: compaction changes what the model reads, not what the user sees."""
     chat("t", "Write a ports check", AIMessage("Written"))
     chat("t", "Is it active?", AIMessage("Wrote the ports check"), AIMessage("Still waiting"))
 
     transcript = asyncio.run(chat.history.transcript("t"))
     assert transcript.title == "Write a ports check"
-    # The first turn was compacted away; its summary is not shown in its place.
-    shown = [part.text for entry in transcript.entries for part in entry.parts]
-    assert shown == ["Is it active?", "Still waiting"]
+    assert shown(transcript) == ["Write a ports check", "Written", "Is it active?", "Still waiting"]
     [summary] = asyncio.run(chat.history.summaries())
     assert summary.title == "Write a ports check"
+
+
+def test_conversation_compacted_twice_is_shown_whole(chat, compact_early):
+    chat("t", "Q1", AIMessage("A1"))
+    chat("t", "Q2", AIMessage("Summary 1"), AIMessage("A2"))
+    chat("t", "Q3", AIMessage("Summary 2"), AIMessage("A3"))
+    assert shown(asyncio.run(chat.history.transcript("t"))) == ["Q1", "A1", "Q2", "A2", "Q3", "A3"]
+
+
+def test_conversation_never_compacted_reads_only_its_latest_checkpoint(chat):
+    chat("t", "Q1", AIMessage("A1"))
+    chat("t", "Q2", AIMessage("A2"))
+
+    def earlier(*args, **kwargs):
+        raise AssertionError("earlier checkpoints were read")
+
+    chat.history._checkpointer.alist = earlier
+    assert shown(asyncio.run(chat.history.transcript("t"))) == ["Q1", "A1", "Q2", "A2"]
