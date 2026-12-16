@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 
 from agent.assistant.conversation_summary import ConversationSummary
@@ -19,7 +20,8 @@ class ConversationHistory:
     """The conversations kept by the checkpointer, read without a model (WEB-01).
 
     Only what the screen showed while streaming is returned: the user's messages, the model's
-    text and the names of the tools it ran. Tool inputs and outputs stay on the server.
+    text and the names of the tools it ran. Tool inputs and outputs stay on the server. The
+    summary of a compacted conversation (#51) was written for the model, so it is not shown.
     """
 
     def __init__(self, checkpointer: BaseCheckpointSaver[Any]) -> None:
@@ -45,25 +47,51 @@ class ConversationHistory:
         return sorted(summaries, key=lambda summary: summary.updated, reverse=True)
 
     async def transcript(self, thread_id: str) -> Transcript | None:
-        """The conversation, or None if there is no such conversation."""
-        saved = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        """The whole conversation, or None if there is no such conversation.
+
+        The parts compaction (#51) took out of the state are shown too.
+        """
+        config: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+        saved = await self._checkpointer.aget_tuple(config)
         if saved is None:
             return None
-        titles: dict[str, tuple[str, str]] = {}
-        async for earlier in self._checkpointer.alist({"configurable": {"thread_id": thread_id}}):
-            _keep_first_title(titles, thread_id, earlier)
-        messages = _messages(saved)
+        messages = await self._all_messages(config, saved)
         requests = tuple(
             {"id": pending.id, **pending.value}
             for _, channel, value in saved.pending_writes or ()
             if channel == INTERRUPT
             for pending in value
         )
-        title = titles.get(thread_id, ("", ""))[1]
-        return Transcript(thread_id, title, _entries(messages), requests)
+        return Transcript(thread_id, _title(messages) or "", _entries(messages), requests)
 
     async def delete(self, thread_id: str) -> None:
         await self._checkpointer.adelete_thread(thread_id)
+
+    async def _all_messages(
+        self, config: RunnableConfig, latest: CheckpointTuple
+    ) -> list[AnyMessage]:
+        """Every message of the conversation in order, without summaries.
+
+        Compaction deletes the summarized messages from the state, but the checkpoints before it
+        still hold them for the retention period of #46. So for each summary, the messages are
+        read from the last checkpoint without it, as far back as there are summaries. A
+        conversation that was never compacted needs only its latest checkpoint. Parts whose
+        checkpoints are gone are left out.
+        """
+        parts = [_stored(latest)]
+        summary = _summary_id(parts[0])
+        if summary is None:
+            return _joined(parts)
+        # Newest first.
+        async for saved in self._checkpointer.alist(config):
+            older = _stored(saved)
+            if any(message.id == summary for message in older):
+                continue
+            parts.append(older)
+            summary = _summary_id(older)
+            if summary is None:
+                break
+        return _joined(parts)
 
 
 def _keep_first_title(
@@ -76,25 +104,50 @@ def _keep_first_title(
     when = saved.checkpoint["ts"]
     if thread_id in titles and titles[thread_id][0] <= when:
         return
-    if title := _title(_messages(saved)):
+    if title := _title(_stored(saved)):
         titles[thread_id] = (when, title)
 
-    def get(self, thread_id: str) -> str:
-        return self._found.get(thread_id, ("", ""))[1]
+
+def _stored(saved: CheckpointTuple) -> list[AnyMessage]:
+    """The messages in the state of a checkpoint, summaries included."""
+    return saved.checkpoint["channel_values"].get("messages", [])
 
 
-def _messages(saved: CheckpointTuple) -> list[AnyMessage]:
-    """The messages, without the summary of a compacted conversation (#51).
+def _is_summary(message: AnyMessage) -> bool:
+    return message.additional_kwargs.get("lc_source") == SUMMARY_SOURCE
 
-    The summary was written for the model, not by the user, so it is neither shown nor taken as
-    the title. The messages it replaced are no longer in the state.
+
+def _summary_id(messages: list[AnyMessage]) -> str | None:
+    return next((message.id for message in messages if _is_summary(message)), None)
+
+
+def _joined(parts: list[list[AnyMessage]]) -> list[AnyMessage]:
+    """The messages of the parts, newest part first, joined in order without summaries.
+
+    The parts overlap: messages compaction kept are in both. Each is taken once, where it first
+    appeared, as it was last stored. Messages without an id are taken as they are.
     """
-    messages = saved.checkpoint["channel_values"].get("messages", [])
-    return [m for m in messages if m.additional_kwargs.get("lc_source") != SUMMARY_SOURCE]
+    newest: dict[str, AnyMessage] = {}
+    for part in parts:
+        for message in part:
+            if message.id is not None:
+                newest.setdefault(message.id, message)
+    joined: list[AnyMessage] = []
+    seen: set[str] = set()
+    for part in reversed(parts):
+        for message in part:
+            if _is_summary(message) or message.id in seen:
+                continue
+            if message.id is not None:
+                seen.add(message.id)
+                message = newest[message.id]
+            joined.append(message)
+    return joined
 
 
 def _title(messages: list[AnyMessage]) -> str | None:
-    first = next((m for m in messages if isinstance(m, HumanMessage)), None)
+    """The user's first message, shortened. A summary is not the user's."""
+    first = next((m for m in messages if isinstance(m, HumanMessage) and not _is_summary(m)), None)
     if first is None:
         return None
     text = " ".join(str(first.text).split())
