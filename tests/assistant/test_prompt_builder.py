@@ -6,10 +6,12 @@ from langchain_core.tools import tool
 from agent.assistant import build_tools
 from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.system_prompt import ROLE, TOOL_RULES
+from agent.assistant.tools import preference_tool
 from agent.checks import CheckStore
 from agent.probes import FactCatalog
 from agent.scan import Scanner
 from agent.servers import ServerStore
+from agent.users import PreferenceStore
 
 TOOLS = build_tools(
     create_autospec(ServerStore, instance=True),
@@ -17,10 +19,12 @@ TOOLS = build_tools(
     create_autospec(CheckStore, instance=True),
     create_autospec(Scanner, instance=True),
 )
+# The assistant adds this one when it remembers answer settings (#47).
+ALL_TOOLS = [*TOOLS, preference_tool(create_autospec(PreferenceStore, instance=True))]
 
 
 def test_every_tool_of_the_assistant_has_a_rule():
-    assert sorted(tool.name for tool in TOOLS) == sorted(TOOL_RULES)
+    assert sorted(tool.name for tool in ALL_TOOLS) == sorted(TOOL_RULES)
 
 
 def test_a_tool_without_a_rule_is_rejected():

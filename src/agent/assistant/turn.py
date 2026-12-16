@@ -13,20 +13,29 @@ class Turn:
     or when the caller stops listening. Call close if none of them is used.
     """
 
-    def __init__(self, assistant: Assistant, thread_id: str, release: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        assistant: Assistant,
+        thread_id: str,
+        release: Callable[[], None],
+        *,
+        user: int | None = None,
+    ) -> None:
         self._assistant = assistant
         self._thread_id = thread_id
         self._release = release
+        self._user = user
 
     def ask(self, message: str) -> AsyncGenerator[StreamEvent, None]:
-        return self._released(self._assistant.stream_ask(self._thread_id, message))
+        return self._released(self._assistant.stream_ask(self._thread_id, message, user=self._user))
 
     def retry(self) -> AsyncGenerator[StreamEvent, None]:
-        return self._released(self._assistant.stream_retry(self._thread_id))
+        return self._released(self._assistant.stream_retry(self._thread_id, user=self._user))
 
     def resume(self, answers: Mapping[str, Any] | None = None) -> AsyncGenerator[StreamEvent, None]:
         """`answers` holds the answers to questions by request id (see Assistant.resume)."""
-        return self._released(self._assistant.stream_resume(self._thread_id, answers))
+        events = self._assistant.stream_resume(self._thread_id, answers, user=self._user)
+        return self._released(events)
 
     def close(self) -> None:
         self._release()

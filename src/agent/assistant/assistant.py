@@ -36,8 +36,10 @@ from agent.assistant.task_end import TaskEnd
 from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_start import TaskStart
+from agent.assistant.tools import preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
 from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
+from agent.users import PreferenceStore
 
 
 class Assistant:
@@ -50,6 +52,11 @@ class Assistant:
     `effort` is the reasoning effort the user picked among the model's levels (MDL-01). It is a
     setting of each call of the conversation, hooks included; without it the model runs at its
     own default. Summaries keep the effort of their own task.
+
+    With `preferences`, the assistant remembers how each user wants answers (#47). `user` is the
+    signed-in user of a turn, given by the web server and never chosen by the model: their saved
+    settings go into the prompt, and the remember_preference tool saves for them. A turn without
+    a user remembers nothing.
     """
 
     def __init__(
@@ -59,13 +66,18 @@ class Assistant:
         redactor: Redactor,
         checkpointer: BaseCheckpointSaver[Any],
         effort: str | None = None,
+        *,
+        preferences: PreferenceStore | None = None,
     ) -> None:
+        if preferences is not None:
+            tools = [*tools, preference_tool(preferences)]
         chat_model = create_model(model)
         chat_effort = chosen_effort_settings(model, chat_model, effort)
         summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
         summarizer = Summarizer(HookModel(chat_model.bind(**summary_effort), redactor), redactor)
         self._model = model
         self._redactor = redactor
+        self._preferences = preferences
         self._agent = create_agent(
             chat_model,
             tools,
@@ -88,46 +100,52 @@ class Assistant:
             HookModel(chat_model.bind(**chat_effort), redactor),
         )
 
-    async def ask(self, thread_id: str, message: str) -> Reply:
+    async def ask(self, thread_id: str, message: str, *, user: int | None = None) -> Reply:
         """Answer the user's message.
 
         The message is redacted before it enters the conversation, so the model, the hooks and the
         stored conversation all see the same redacted text (#46).
         """
         [redacted] = self._redactor.redact([HumanMessage(message)])
-        return await self._run(thread_id, {"messages": [redacted]}, redacted.text)
+        return await self._run(thread_id, {"messages": [redacted]}, redacted.text, user=user)
 
-    async def retry(self, thread_id: str) -> Reply:
+    async def retry(self, thread_id: str, *, user: int | None = None) -> Reply:
         """Answer the last message again after a failure, usually with another model."""
-        return await self._run(thread_id, None)
+        return await self._run(thread_id, None, user=user)
 
-    async def resume(self, thread_id: str, answers: Mapping[str, Any] | None = None) -> Reply:
+    async def resume(
+        self, thread_id: str, answers: Mapping[str, Any] | None = None, *, user: int | None = None
+    ) -> Reply:
         """Continue after the user has settled the requests of the last reply.
 
         Every pending request is answered at once. An activation request's answer carries no
         decision: the tool reads it from the store (SRV-04). `answers` holds the answers to
         questions by request id; ids that are not pending are ignored.
         """
-        return await self._run(thread_id, await self._resume_value(thread_id, answers))
+        return await self._run(thread_id, await self._resume_value(thread_id, answers), user=user)
 
-    def stream_ask(self, thread_id: str, message: str) -> AsyncGenerator[StreamEvent, None]:
+    def stream_ask(
+        self, thread_id: str, message: str, *, user: int | None = None
+    ) -> AsyncGenerator[StreamEvent, None]:
         """Like ask, as events while the turn runs (#48). A failure is an event, not an error.
 
         END is the last event. Closing the events before it stops the turn.
         """
         [redacted] = self._redactor.redact([HumanMessage(message)])
-        return self._streamed(thread_id, {"messages": [redacted]}, redacted.text)
+        return self._streamed(thread_id, {"messages": [redacted]}, redacted.text, user=user)
 
-    def stream_retry(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
+    def stream_retry(
+        self, thread_id: str, *, user: int | None = None
+    ) -> AsyncGenerator[StreamEvent, None]:
         """Like retry, as events."""
-        return self._streamed(thread_id, None)
+        return self._streamed(thread_id, None, user=user)
 
     async def stream_resume(
-        self, thread_id: str, answers: Mapping[str, Any] | None = None
+        self, thread_id: str, answers: Mapping[str, Any] | None = None, *, user: int | None = None
     ) -> AsyncGenerator[StreamEvent, None]:
         """Like resume, as events."""
         value = await self._resume_value(thread_id, answers)
-        async with aclosing(self._streamed(thread_id, value)) as events:
+        async with aclosing(self._streamed(thread_id, value, user=user)) as events:
             async for event in events:
                 yield event
 
@@ -140,14 +158,15 @@ class Assistant:
         return Command(resume={pending.id: given.get(pending.id) for pending in state.interrupts})
 
     async def _streamed(
-        self, thread_id: str, value: Any, message: str = ""
+        self, thread_id: str, value: Any, message: str = "", user: int | None = None
     ) -> AsyncGenerator[StreamEvent, None]:
         # The events are made inside the run, so they pass through a queue to the caller.
         queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
 
         async def run() -> None:
             try:
-                await queue.put(await self._run_with_events(thread_id, value, message, queue.put))
+                ended = await self._run_with_events(thread_id, value, message, queue.put, user)
+                await queue.put(ended)
             finally:
                 await queue.put(None)
 
@@ -168,10 +187,11 @@ class Assistant:
         value: Any,
         message: str,
         emit: Callable[[StreamEvent], Awaitable[None]],
+        user: int | None = None,
     ) -> StreamEvent:
         """Run the turn, emitting its events, and return the END event."""
         try:
-            reply = await self._run(thread_id, value, message, emit)
+            reply = await self._run(thread_id, value, message, emit, user)
         except ModelFailureError as error:
             await emit(
                 StreamEvent(EventKind.MODEL_FAILURE, failure=error.kind, reason=error.reason)
@@ -188,11 +208,12 @@ class Assistant:
         value: Any,
         message: str = "",
         emit: Callable[[StreamEvent], Awaitable[None]] | None = None,
+        user: int | None = None,
     ) -> Reply:
         config = self._config(thread_id)
         start = TaskStart(ModelTask.CHAT, thread_id, self._model, message)
         seen = {m.id for m in await self._messages(config)}
-        context = TaskContext()
+        context = TaskContext(user=user, preferences=self._settings(user))
 
         async def work() -> dict[str, Any]:
             if emit is None:
@@ -265,6 +286,12 @@ class Assistant:
                     elif node == "tools" and isinstance(done, ToolMessage):
                         await emit(StreamEvent(EventKind.TOOL_END, tool=done.name or ""))
         return {"messages": await self._messages(config), "__interrupt__": tuple(interrupts)}
+
+    def _settings(self, user: int | None) -> dict[str, str]:
+        """The saved answer settings of the user of the turn, read once per turn (#47)."""
+        if self._preferences is None or user is None:
+            return {}
+        return self._preferences.get(user)
 
     async def _messages(self, config: RunnableConfig) -> list[AnyMessage]:
         state = await self._agent.aget_state(config)

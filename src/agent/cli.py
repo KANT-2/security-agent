@@ -140,6 +140,21 @@ async def list_users(app: Application, args: argparse.Namespace) -> None:
         print(f"{user.login}  {user.role}  {user.status}")
 
 
+async def list_memory(app: Application, args: argparse.Namespace) -> None:
+    user = app.users.find(args.user)
+    settings = app.preferences.get(user.id)
+    if not settings:
+        print(f"{user.login} has no saved answer settings.")
+    for key, value in settings.items():
+        print(f"{key}={value}")
+
+
+async def clear_memory(app: Application, args: argparse.Namespace) -> None:
+    user = app.users.find(args.user)
+    app.preferences.clear(user.id)
+    print(f"Cleared the saved answer settings of {user.login}.")
+
+
 def _print_check(app: Application, name: str, version: int) -> None:
     """Show a version as the administrator should see it before activating it (SRV-04)."""
     check = app.checks.get(name, version)
@@ -265,6 +280,15 @@ def build_parser() -> argparse.ArgumentParser:
     admin.add_argument("login")
     admin.set_defaults(handler=create_admin)
     actions.add_parser("list", help="list users").set_defaults(handler=list_users)
+
+    memory = commands.add_parser("memory", help="see or clear what is remembered of a user (#47)")
+    actions = memory.add_subparsers(required=True, metavar="ACTION")
+    shown = actions.add_parser("list", help="show a user's saved answer settings")
+    shown.add_argument("--user", required=True, metavar="LOGIN")
+    shown.set_defaults(handler=list_memory)
+    cleared = actions.add_parser("clear", help="forget a user's saved answer settings")
+    cleared.add_argument("--user", required=True, metavar="LOGIN")
+    cleared.set_defaults(handler=clear_memory)
 
     web = commands.add_parser("web", help="open the web interface on this computer")
     web.add_argument("--port", type=int, default=8000)

@@ -1,15 +1,28 @@
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Sequence
 from typing import Any
 
-from langchain.tools import tool
+from langchain.tools import ToolRuntime, tool
+from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.types import interrupt
 
+from agent.assistant.task_context import TaskContext
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
+from agent.users import PREFERENCE_CHOICES, PreferenceStore, UserError
+
+
+def has_tool_result_in_user_turn(messages: Sequence[AnyMessage]) -> bool:
+    """Check whether the current model turn already includes tool output."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, ToolMessage):
+            return True
+    return False
 
 
 def build_tools(
@@ -169,6 +182,37 @@ def build_tools(
         request_activation,
         propose_fact,
     ]
+
+
+def preference_tool(preferences: PreferenceStore) -> BaseTool:
+    """The tool that saves an answer setting for the user of the turn (#47).
+
+    The user comes from the run's TaskContext: the tool has no user argument, so the model cannot
+    save for anyone else. Only the keys and values of PREFERENCE_CHOICES are saved (SEC-06).
+    """
+    choices = "; ".join(f"{key}: {', '.join(values)}" for key, values in PREFERENCE_CHOICES.items())
+
+    @tool(
+        description=(
+            "Save how the user wants answers, for this and later conversations. "
+            f"Keys and their values: {choices}."
+        )
+    )
+    async def remember_preference(key: str, value: str, runtime: ToolRuntime[TaskContext]) -> str:
+        context = runtime.context
+        if not isinstance(context, TaskContext) or context.user is None:
+            return "Rejected: settings are saved only for a signed-in user"
+        if has_tool_result_in_user_turn(runtime.state["messages"]):
+            return "Rejected: settings cannot be saved after reading tool results"
+        try:
+            preferences.set(context.user, key, value)
+        except UserError as error:
+            return f"Rejected: {error}"
+        # The next model call of this turn already follows the new setting.
+        context.preferences[key] = value
+        return f"Saved {key}={value}"
+
+    return remember_preference
 
 
 def _describe(spec: FactSpec) -> dict[str, Any]:

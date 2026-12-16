@@ -26,8 +26,12 @@ class Conversations:
         """A new conversation id. The server makes ids; ids from the browser are not trusted."""
         return uuid4().hex
 
-    def start(self, model: str, thread_id: str, effort: str | None = None) -> Turn:
-        """Reserve the conversation for one turn with `model` at `effort`.
+    def start(
+        self, model: str, thread_id: str, effort: str | None = None, *, user: int | None = None
+    ) -> Turn:
+        """Reserve the conversation for one turn with `model` at `effort`, for `user`.
+
+        `user` is the signed-in user, whose saved answer settings the turn uses (#47).
 
         Raises ConversationBusyError at once if a turn of it is still running, for example from
         another browser tab. The check and the reservation happen without a pause, so two
@@ -38,7 +42,7 @@ class Conversations:
             raise ConversationBusyError(f"A turn of conversation {thread_id} is still running")
         assistant = self._assistant(model, effort)
         self._running.add(thread_id)
-        return Turn(assistant, thread_id, lambda: self._running.discard(thread_id))
+        return Turn(assistant, thread_id, lambda: self._running.discard(thread_id), user=user)
 
     def _assistant(self, model: str, effort: str | None) -> Assistant:
         if (model, effort) not in self._assistants:

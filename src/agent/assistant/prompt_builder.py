@@ -24,11 +24,19 @@ class PromptBuilder:
     def __init__(self, tools: Sequence[BaseTool]) -> None:
         if missing := [tool.name for tool in tools if tool.name not in TOOL_RULES]:
             raise ValueError(f"No usage rule for tools: {', '.join(missing)}")
-        rules = "\n".join(f"- {tool.name}: {TOOL_RULES[tool.name]}" for tool in tools)
-        self._fixed = f"{ROLE}\nWhen to use the tools:\n{rules}\n"
+        self._rules = {tool.name: TOOL_RULES[tool.name] for tool in tools}
 
-    def build(self, memory: Mapping[str, str] | None = None, summary: str | None = None) -> str:
-        sections = [self._fixed]
+    def build(
+        self,
+        memory: Mapping[str, str] | None = None,
+        summary: str | None = None,
+        *,
+        hidden_tool: str | None = None,
+    ) -> str:
+        rules = "\n".join(
+            f"- {name}: {rule}" for name, rule in self._rules.items() if name != hidden_tool
+        )
+        sections = [f"{ROLE}\nWhen to use the tools:\n{rules}\n"]
         if memory:
             settings = "\n".join(f"{key}={value}" for key, value in memory.items())
             sections.append(_data("memory", f"The user's answer settings:\n{settings}"))

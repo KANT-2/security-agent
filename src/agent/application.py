@@ -12,7 +12,7 @@ from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan
 from agent.servers import Server, ServerStore, check_key_file
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
-from agent.users import UserStore
+from agent.users import PreferenceStore, UserStore
 
 
 class Application:
@@ -26,6 +26,7 @@ class Application:
     ) -> None:
         self.database = database
         self.users = UserStore(database)
+        self.preferences = PreferenceStore(database)
         self.servers = ServerStore(database)
         self.grants = RootGrantStore(database)
         files = data / "agent.db"
@@ -69,7 +70,9 @@ class Application:
     ) -> Assistant:
         """effort is the reasoning effort the user picked; None keeps the model's default."""
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
-        return Assistant(model, tools, Redactor(self.servers), checkpointer, effort)
+        return Assistant(
+            model, tools, Redactor(self.servers), checkpointer, effort, preferences=self.preferences
+        )
 
     def conversations(self, checkpointer: BaseCheckpointSaver[Any]) -> Conversations:
         """The conversations of the web server process, kept in one checkpointer (#48)."""

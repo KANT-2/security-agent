@@ -5,6 +5,7 @@ made from the command line. Approving, disabling and changing roles are never mo
 users prove who they are (a password or single sign-on) is undecided (WEB-01).
 """
 
+from agent.users.preference_choices import PREFERENCE_CHOICES
 from agent.users.preference_store import PreferenceStore
 from agent.users.role import Role
 from agent.users.session_store import SessionStore
@@ -16,6 +17,7 @@ from agent.users.user_status import UserStatus
 from agent.users.user_store import UserStore
 
 __all__ = [
+    "PREFERENCE_CHOICES",
     "PreferenceStore",
     "Role",
     "SessionStore",
