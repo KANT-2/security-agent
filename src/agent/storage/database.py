@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -12,6 +13,11 @@ from psycopg_pool import AsyncConnectionPool, ConnectionPool, PoolTimeout
 
 from agent.storage.database_error import DatabaseError
 from agent.storage.postgres_checkpointer import PostgresCheckpointer
+
+# psycopg and its pools warn with the server, user and database in the text ("error connecting
+# in 'pool-1': connection to server at ..."), and they keep reconnecting while the web server
+# runs. Their warnings stay out of the log; a failure reaches the caller as DatabaseError.
+logging.getLogger("psycopg").setLevel(logging.ERROR)
 
 
 class Database:
