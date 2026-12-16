@@ -13,7 +13,6 @@ from agent.assistant import (
     Redactor,
     TranscriptEntry,
     TranscriptPart,
-    model_failure_middleware,
 )
 from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.assistant.system_prompt import TOOL_RULES
@@ -34,7 +33,6 @@ async def ask(question: str) -> str:
 @pytest.fixture
 def chat(add_model, monkeypatch):
     """Start conversations that share one checkpointer, and read them back."""
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
     monkeypatch.setitem(TOOL_RULES, "ask", "When you need the user to choose.")
     redactor = create_autospec(Redactor, instance=True)
     redactor.redact.side_effect = lambda messages: messages

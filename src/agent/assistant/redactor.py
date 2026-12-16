@@ -1,4 +1,7 @@
-from langchain_core.messages import AnyMessage
+import re
+from typing import Any
+
+from langchain_core.messages import AIMessage, AnyMessage
 
 from agent.servers import ServerStore
 
@@ -10,5 +13,37 @@ class Redactor:
         self.servers = servers
 
     def redact(self, messages: list[AnyMessage]) -> list[AnyMessage]:
-        """Return copies with the addresses of registered servers replaced by their names."""
-        raise NotImplementedError
+        """Return copies with the addresses of registered servers replaced by their names.
+
+        Every text the model reads is covered: the content of each kind of message, tool calls
+        and the provider's raw form of them. An address is replaced only where it stands alone,
+        so 10.0.0.1 stays in 10.0.0.15, and host names match in any case. The servers are read on
+        every call, so a server registered during a conversation is covered from then on.
+        """
+        names = {server.address.lower(): server.name for server in self.servers.all()}
+        if not names:
+            return [message.model_copy() for message in messages]
+        # Longest first, so an address inside a longer one is not replaced on its own.
+        addresses = "|".join(re.escape(a) for a in sorted(names, key=len, reverse=True))
+        pattern = re.compile(rf"(?<![\w.-])(?:{addresses})(?![\w-]|\.[\w-])", re.IGNORECASE)
+
+        def replaced(value: Any) -> Any:
+            if isinstance(value, str):
+                return pattern.sub(lambda match: names[match.group(0).lower()], value)
+            if isinstance(value, list):
+                return [replaced(item) for item in value]
+            if isinstance(value, dict):
+                return {key: replaced(item) for key, item in value.items()}
+            return value
+
+        copies = []
+        for message in messages:
+            update = {
+                "content": replaced(message.content),
+                "additional_kwargs": replaced(message.additional_kwargs),
+            }
+            if isinstance(message, AIMessage):
+                update["tool_calls"] = replaced(message.tool_calls)
+                update["invalid_tool_calls"] = replaced(message.invalid_tool_calls)
+            copies.append(message.model_copy(update=update))
+        return copies
