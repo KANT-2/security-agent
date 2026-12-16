@@ -27,6 +27,22 @@ def test_name_and_port_have_a_plain_shape(servers, web1, name, port):
         servers.add(replace(web1, name=name, port=port))
 
 
+def test_a_name_is_never_an_address(servers, web1):
+    """No name is the address of a registered server, in any case, its own included (SEC-04)."""
+    servers.add(replace(web1, name="db1", address="App.Internal"))
+    servers.add(replace(web1, name="cache.internal", address="10.0.0.7"))
+    overlapping = [
+        replace(web1, name="10.0.0.5"),  # its own address
+        replace(web1, name="app.internal"),  # the address of db1
+        replace(web1, address="CACHE.internal"),  # the name of a registered server
+    ]
+    for server in overlapping:
+        with pytest.raises(ServerError, match="cannot be the address") as error:
+            servers.add(server)
+        assert "10.0.0" not in str(error.value) and "internal" not in str(error.value)
+    assert [server.name for server in servers.all()] == ["cache.internal", "db1"]
+
+
 def test_removed_server_can_no_longer_be_used(servers, web1):
     """Getting a removed server raises ServerError."""
     servers.add(web1)

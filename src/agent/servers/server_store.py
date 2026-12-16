@@ -20,8 +20,26 @@ class ServerStore:
         self.database = database
 
     def add(self, server: Server, *, actor: int | None = None) -> None:
-        """Register a server. Raises ServerError if the name is already taken."""
+        """Register a server. Raises ServerError if the name is taken or overlaps an address.
+
+        Names and addresses are kept apart, in any case: no name is the address of a registered
+        server, its own included, and no address is the name of one. The model is shown names in
+        place of addresses (SEC-04), so a name that is an address would reach it, or be taken for
+        another server when what was already redacted is redacted again.
+        """
         with self.database.transaction() as connection:
+            # Registrations wait for each other, so two cannot overlap unnoticed.
+            connection.execute("LOCK TABLE servers IN SHARE ROW EXCLUSIVE MODE")
+            overlap = connection.execute(
+                "SELECT 1 FROM servers WHERE lower(address) = lower(%s) OR lower(name) = lower(%s)",
+                (server.name, server.address),
+            ).fetchone()
+            if overlap is not None or server.name.lower() == server.address.lower():
+                # Neither is echoed: either may be an address (SEC-04).
+                raise ServerError(
+                    "A server name cannot be the address of a registered server, nor an address"
+                    " the name of one"
+                )
             try:
                 connection.execute(
                     f"INSERT INTO servers ({COLUMNS}, registered_by)"

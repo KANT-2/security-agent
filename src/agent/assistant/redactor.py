@@ -19,6 +19,7 @@ class Redactor:
         and the provider's raw form of them. An address is replaced only where it stands alone,
         so 10.0.0.1 stays in 10.0.0.15, and host names match in any case. The servers are read on
         every call, so a server registered during a conversation is covered from then on.
+        Registration keeps names and addresses apart, so redacting a copy again changes nothing.
         """
         names = {server.address.lower(): server.name for server in self.servers.all()}
         if not names:
