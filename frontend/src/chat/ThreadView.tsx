@@ -5,6 +5,7 @@ import { ActivationCard } from './ActivationCard'
 import { AgentTurnView } from './AgentTurnView'
 import { type AgentTurn, type Decision, isPending, type Item, type Thread, turnText } from './conversation'
 import { FailureNotice } from './FailureNotice'
+import { Logo } from './Logo'
 import { QuestionCard } from './QuestionCard'
 import { useStickToBottom } from './useStickToBottom'
 
@@ -87,7 +88,12 @@ export function ThreadView(props: Props) {
   const waiting = thread.items.some(isPending)
   return (
     <div ref={content} className="thread" role="log" aria-busy={thread.busy}>
-      {!thread.loaded && <p className="thinking">{t('chat.loading')}</p>}
+      {!thread.loaded && (
+        <p className="thinking">
+          <Logo size={18} spinning />
+          {t('chat.loading')}
+        </p>
+      )}
       {first > 0 && <div ref={earlier} className="earlier" aria-hidden="true" />}
       {thread.items.slice(first).map((item) => (
         <Message

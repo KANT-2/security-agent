@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { AssistantText } from './AssistantText'
+import { Logo } from './Logo'
 import { toolName } from './toolNames'
 import type { AgentTurn, Part } from './conversation'
 
@@ -29,8 +30,13 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
           </ul>
         ),
       )}
-      {writing && turn.parts.length === 0 && <p className="thinking">{t('turn.thinking')}</p>}
-      {writing && <span className="caret" aria-hidden="true" />}
+      {writing && turn.parts.length === 0 && (
+        <p className="thinking">
+          <Logo size={18} spinning />
+          {t('turn.thinking')}
+        </p>
+      )}
+      {writing && turn.parts.length > 0 && <Logo size={18} spinning className="writing-mark" />}
       {turn.error && (
         <p role="alert" className="turn-error">
           {t('turn.failed', { reason: turn.error })}

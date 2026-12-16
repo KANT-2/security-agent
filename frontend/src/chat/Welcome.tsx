@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type ModelSummary, type ServerSummary } from '../api/client'
 import { Composer } from './Composer'
+import { Logo } from './Logo'
 import type { ModelChoice } from './modelChoice'
 
 interface Props {
@@ -39,6 +40,7 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
 
   return (
     <div className="welcome">
+      <Logo size={44} className="welcome-mark" />
       <h1>{t('welcome.title')}</h1>
       <p className="welcome-servers">
         {servers.isSuccess &&
