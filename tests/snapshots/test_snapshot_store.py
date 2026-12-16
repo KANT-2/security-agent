@@ -57,12 +57,14 @@ def test_server_never_collected_has_no_snapshot(store):
     assert store.latest("web1") is None
 
 
-def test_judging_a_stored_snapshot_again_gives_the_same_result(store):
-    """A snapshot read back from the store gives the same report as before it was saved.
+@pytest.mark.skip(reason="CHK-06: to do")
+def test_judging_a_stored_snapshot_again_gives_the_same_result():
+    """A snapshot read back from the store gives the same report as before it was saved."""
+    raise NotImplementedError
 
-    Judging is a function of the snapshot alone (CHK-06), so it is enough that the snapshot reads
-    back equal, with every value of the same type.
-    """
+
+def test_snapshot_reads_back_as_saved(store):
+    """Every value comes back equal and of the same type, so judging it again can agree."""
     saved = _snapshot(NOW)
     store.save(saved)
     read = store.latest("web1")

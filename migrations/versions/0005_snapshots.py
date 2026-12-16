@@ -6,7 +6,7 @@ Revises: 0004
 
 from alembic import context, op
 
-from agent.storage import grant_log, grant_state, partition_monthly
+from agent.storage import grant_log, partition_monthly
 
 revision = "0005"
 down_revision = "0004"
@@ -40,7 +40,23 @@ def upgrade() -> None:
             decided_by bigint REFERENCES users (id)
         )
     """)
-    op.execute(grant_state("facts", app, delete=False))
+    # The app role may only decide a proposal: what an entry reads and its name stay as written, so
+    # stored snapshots keep meaning what they meant, and a decision is not changed afterwards.
+    op.execute(
+        f"GRANT SELECT, INSERT, UPDATE (state, root, decided_at, decided_by) ON facts TO {app}"
+    )
+    op.execute("""
+        CREATE FUNCTION facts_keep_decisions() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'A decided fact cannot be changed'
+                USING ERRCODE = 'insufficient_privilege';
+        END
+        $$
+    """)
+    op.execute("""
+        CREATE TRIGGER facts_keep_decisions BEFORE UPDATE ON facts
+            FOR EACH ROW WHEN (OLD.state <> 'proposed') EXECUTE FUNCTION facts_keep_decisions()
+    """)
 
     # Snapshots are history: only added, split by the month they were collected in. The children
     # carry collected_at too, so each lands in the same month as its snapshot. `seq` keeps the
@@ -109,3 +125,4 @@ def downgrade() -> None:
     op.execute(f"DELETE FROM partitioned_tables WHERE name IN ({names})")
     for table in (*reversed(SNAPSHOT_TABLES), "facts"):
         op.execute(f"DROP TABLE {table}")
+    op.execute("DROP FUNCTION facts_keep_decisions()")

@@ -71,6 +71,8 @@ def test_invalid_entry_is_refused(catalog, case, spec, message):
     [
         FactSpec("shadow.root", "file", "/etc/shadow", FactType.TEXT, "root", "passwd", reason="r"),
         FactSpec("app.secret", "file", "/srv/app/.env", FactType.TEXT, "SECRET", reason="r"),
+        # POSIX keeps two leading slashes as they are, yet they name the same file.
+        FactSpec("shadow.two", "file", "//etc/shadow", FactType.TEXT, "root", "passwd", reason="r"),
     ],
 )
 def test_contents_of_secret_files_cannot_be_read(catalog, spec):
@@ -130,7 +132,20 @@ def test_who_decided_is_kept(database, catalog):
     ]
 
 
-def test_names_cannot_be_freed_by_the_agent(database, catalog):
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "DELETE FROM facts",
+        "UPDATE facts SET name = 'sshd.old_port'",
+        "UPDATE facts SET subject = '/etc/shadow', parser = 'passwd'",
+        "UPDATE facts SET state = 'rejected'",
+        "UPDATE facts SET root = true",
+        "UPDATE facts SET decided_by = NULL",
+    ],
+)
+def test_names_and_decisions_cannot_be_changed_by_the_agent(database, catalog, statement):
+    """The app role may only decide a proposal: names, what is read and decisions stay (CHK-06)."""
     catalog.add(PORT)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
-        connection.execute("DELETE FROM facts")
+        connection.execute(statement)
+    assert catalog.get("sshd.port") == PORT
