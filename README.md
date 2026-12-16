@@ -197,4 +197,6 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
 - [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
+- [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
+- [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
