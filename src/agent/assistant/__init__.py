@@ -1,6 +1,13 @@
 """The LLM agent. It writes checks and explains results, but never decides verdicts (AGT-03)."""
 
 from agent.assistant.assistant import Assistant
+from agent.assistant.attempt_history import AttemptHistory
+from agent.assistant.attempt_kind import AttemptKind
+from agent.assistant.classification_answer import ClassificationAnswer
+from agent.assistant.classification_attempt import ClassificationAttempt
+from agent.assistant.classification_request import ClassificationRequest
+from agent.assistant.classification_round import ClassificationRound
+from agent.assistant.classification_round_result import ClassificationRoundResult
 from agent.assistant.conversation_busy_error import ConversationBusyError
 from agent.assistant.conversation_history import ConversationHistory
 from agent.assistant.conversation_summary import ConversationSummary
@@ -10,15 +17,25 @@ from agent.assistant.failure_kind import FailureKind
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
+from agent.assistant.round_stop import RoundStop
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.tools import build_tools
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
+from agent.assistant.triage import Triage
 from agent.assistant.turn import Turn
+from agent.assistant.unclassified import Unclassified
 
 __all__ = [
     "Assistant",
+    "AttemptHistory",
+    "AttemptKind",
+    "ClassificationAnswer",
+    "ClassificationAttempt",
+    "ClassificationRequest",
+    "ClassificationRound",
+    "ClassificationRoundResult",
     "ConversationBusyError",
     "ConversationHistory",
     "ConversationSummary",
@@ -28,10 +45,13 @@ __all__ = [
     "ModelFailureError",
     "Redactor",
     "Reply",
+    "RoundStop",
     "StreamEvent",
     "Transcript",
     "TranscriptEntry",
     "TranscriptPart",
+    "Triage",
     "Turn",
+    "Unclassified",
     "build_tools",
 ]

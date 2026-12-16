@@ -133,14 +133,23 @@ def add_model(monkeypatch):
     sent = []
     efforts = []
 
-    def add(name, *replies, supports_effort=False):
-        def stream():
-            for reply in replies:
-                if isinstance(reply, Exception):
-                    raise reply
-                yield reply
+    class Replies:
+        """The replies in turn. An exception is raised for its call, and the next call goes on."""
 
-        monkeypatch.setitem(PROVIDERS, name, Provider(name, stream(), supports_effort))
+        def __init__(self, replies):
+            self.replies = iter(replies)
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            reply = next(self.replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    def add(name, *replies, supports_effort=False):
+        monkeypatch.setitem(PROVIDERS, name, Provider(name, Replies(replies), supports_effort))
         return f"{name}:model"
 
     add.sent = sent
