@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChatApp } from './ChatApp'
@@ -241,6 +241,32 @@ it('tells what to set when no model is configured', async () => {
   expect(await screen.findByText(/쓸 수 있는 모델이 없습니다/)).toHaveTextContent('ANTHROPIC_API_KEY')
 })
 
+it('shows the reply as it is written, before it is finished', async () => {
+  // WEB-01: the stream stays open while the text is checked.
+  const encoder = new TextEncoder()
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined
+  const push = (event: string, data: object) => stream!.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+  serve((path) => {
+    if (!path.endsWith('/messages')) return undefined
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (stream = controller) })
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+  })
+  await start('Explain web1')
+  await waitFor(() => expect(stream).toBeDefined())
+
+  act(() => push('text', { text: 'web1 allows ' }))
+  expect(await screen.findByText('web1 allows')).toBeInTheDocument()
+  expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'true')
+
+  act(() => {
+    push('text', { text: 'password login.' })
+    push(...END)
+    stream!.close()
+  })
+  expect(await screen.findByText('web1 allows password login.')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false'))
+})
+
 it('streams the reply with its steps, then saves the decision through the check API', async () => {
   const fetch = serve((path, init) => {
     if (path.endsWith('/messages')) {
@@ -282,6 +308,38 @@ it('streams the reply with its steps, then saves the decision through the check 
   expect(decision.body).toEqual({ server: 'web1' })
   expect(decision.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
   // Continuing carries no decision: the model reads it from the store.
+  expect(sent(fetch, '/resume').body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: null, answers: {} })
+})
+
+it('saves each root decision through the server API, and goes on once every file has one (SRV-05)', async () => {
+  const ROOT = {
+    id: 'r1',
+    type: 'root',
+    server: 'web1',
+    files: [
+      { fact: 'sshd.password_authentication', path: '/etc/ssh/sshd_config' },
+      { fact: 'sudoers.nopasswd', path: '/etc/sudoers' },
+    ],
+  }
+  const fetch = serve((path, init) => {
+    if (path.endsWith('/messages')) return sse(['tool_start', { tool: 'scan_server' }], ['activation_request', { requests: [ROOT] }], END)
+    const root = /^\/api\/servers\/web1\/root\/(.+)$/.exec(path)
+    if (root && init?.method === 'POST') return json({ server: 'web1', fact: root[1], path: '', decision: 'once' })
+    if (path.endsWith('/resume')) return sse(['text', { text: 'Collected again' }], END)
+  })
+  const user = await start('Scan web1')
+
+  const card = await screen.findByRole('article', { name: 'web1의 root 읽기 요청' })
+  await user.click(within(within(card).getByRole('group', { name: '/etc/ssh/sshd_config' })).getByRole('button', { name: '이번만' }))
+  const saved = sent(fetch, '/root/sshd.password_authentication')
+  expect(saved.body).toEqual({ decision: 'once' })
+  expect(saved.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/resume'))).toBe(false)
+
+  await user.click(within(within(card).getByRole('group', { name: '/etc/sudoers' })).getByRole('button', { name: '거부' }))
+  expect(await screen.findByText('Collected again')).toBeInTheDocument()
+  expect(sent(fetch, '/root/sudoers.nopasswd').body).toEqual({ decision: 'deny' })
+  // Continuing carries no decision: the collection reads them from the store.
   expect(sent(fetch, '/resume').body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: null, answers: {} })
 })
 

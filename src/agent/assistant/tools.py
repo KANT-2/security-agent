@@ -35,7 +35,10 @@ def build_tools(
 
     @tool(response_format="content_and_artifact")
     async def scan_server(server: str) -> tuple[str, ServerReport | None]:
-        """Collect a registered server now, and report its vulnerabilities and active checks."""
+        """Collect a registered server now, and report its vulnerabilities and active checks.
+
+        If some files can be read only as root, the user is asked first.
+        """
         return await _reported(_scan(server))
 
     @tool
@@ -88,6 +91,17 @@ def build_tools(
 
     async def _scan(server: str) -> ServerReport:
         [report] = await scanner.scan([server])
+        if requests := scanner.root_requests(report.server):
+            # Built from the catalog, never from the model's words. The answer is ignored: the
+            # user's decisions are saved through the server API, and on resume this runs again,
+            # so the server is collected again with them (SRV-05, SEC-06).
+            interrupt(
+                {
+                    "type": "root",
+                    "server": report.server,
+                    "files": [{"fact": r.fact, "path": r.path} for r in requests],
+                }
+            )
         return report
 
     async def _write(name: str, source: str, vulnerable: Any, safe: Any) -> str:

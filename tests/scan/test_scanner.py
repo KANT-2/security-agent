@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from agent.access import RootRequest
 from agent.advisories import AdvisoryError
 from agent.checks import Author, Check
 from agent.packages import Inventory, Package
@@ -96,3 +97,15 @@ def test_server_named_twice_is_collected_once(scanner):
     reports = asyncio.run(scanner.scan(["web1", "web1"]))
     assert [report.server for report in reports] == ["web1"]
     assert scanner.collector.collect.await_count == 1
+
+
+def test_root_requests_come_from_the_latest_snapshot(scanner):
+    """SRV-05: a server never collected has nothing to ask about."""
+    assert scanner.root_requests("web1") == []
+    snapshot = Snapshot("web1", COLLECTED_AT)
+    request = RootRequest("web1", "sshd.password_authentication", "/etc/ssh/sshd_config")
+    scanner.snapshots.latest.return_value = snapshot
+    scanner.collector.root_requests.return_value = [request]
+
+    assert scanner.root_requests("web1") == [request]
+    scanner.collector.root_requests.assert_called_once_with(snapshot)

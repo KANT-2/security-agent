@@ -145,9 +145,18 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     const text = String(body.text)
     const known = conversations.get(id)
     conversations.set(id, { title: known?.title ?? text.slice(0, 40), updated: Date.now(), entries: known?.entries ?? [user(text)] })
-    return text.includes('거부') ? stream(REFUSAL) : stream(firstTurn())
+    if (text.includes('거부')) return stream(REFUSAL)
+    return text.includes('수집') ? stream(rootTurn(text)) : stream(firstTurn())
   }
   if (path.endsWith('/retry')) return stream(words('다른 모델로 다시 답합니다. 무엇을 확인할까요?'))
+  const root = /^\/api\/servers\/([^/]+)\/root\/([^/]+)$/.exec(path)
+  if (root) {
+    const [, server, fact] = root
+    const file = ROOT_FILES.find((f) => f.fact === fact)
+    rootDecisions[fact] = String(body.decision)
+    return json({ server, fact, path: file?.path ?? '', decision: body.decision })
+  }
+  if (path.endsWith('/resume') && Object.keys(rootDecisions).length) return stream(rootReport())
   if (path.endsWith('/resume')) return stream(secondTurn(body.answers as Record<string, string[]>))
   return json({ detail: `Preview has no answer for ${path}` }, 404)
 }
@@ -192,6 +201,42 @@ function firstTurn(): Event[] {
       },
       200,
     ],
+    ['end', { reports: [], stop_reason: '' }],
+  ]
+}
+
+const ROOT_FILES = [
+  { fact: 'sshd.password_authentication', path: '/etc/ssh/sshd_config' },
+  { fact: 'sudoers.nopasswd', path: '/etc/sudoers' },
+]
+let rootDecisions: Record<string, string> = {}
+
+function rootTurn(text: string): Event[] {
+  rootDecisions = {}
+  const server = text.includes('mail1') ? 'mail1' : 'db1'
+  return [
+    ...words(`${server}을(를) 지금 수집합니다.`),
+    ['tool_start', { tool: 'scan_server' }, 300],
+    [
+      'activation_request',
+      { requests: [{ id: crypto.randomUUID(), type: 'root', server, files: ROOT_FILES }] },
+      1200,
+    ],
+    ['end', { reports: [], stop_reason: '' }],
+  ]
+}
+
+function rootReport(): Event[] {
+  const read = ROOT_FILES.filter((f) => rootDecisions[f.fact] && rootDecisions[f.fact] !== 'deny')
+  const unread = ROOT_FILES.filter((f) => !read.includes(f))
+  const lines = [
+    ...read.map((f) => `| \`${f.fact}\` | 읽음 |`),
+    ...unread.map((f) => `| \`${f.fact}\` | **확인 불가** (root 필요) |`),
+  ]
+  return [
+    ...tool('scan_server'),
+    ...words(`수집을 마쳤습니다. root 권한이 필요한 항목은 이렇습니다.\n\n| 사실 | 결과 |\n|---|---|\n${lines.join('\n')}\n\n`),
+    ...words(read.length ? '읽은 값으로 판정한 결과 새로 취약한 항목은 없습니다.' : '허용한 파일이 없어 이 항목들은 판정하지 못했습니다.'),
     ['end', { reports: [], stop_reason: '' }],
   ]
 }

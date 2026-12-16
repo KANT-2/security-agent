@@ -987,6 +987,47 @@ textarea {
   color: var(--form);
 }
 
+/* Files to read as root: one bordered row each, the path first and the choices under it. */
+.root-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  margin: 0.2rem 1.1rem 0 var(--indent);
+  padding: 0;
+  list-style: none;
+}
+
+.root-file {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.7rem;
+}
+
+.root-path {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.root-fact {
+  margin-top: 0.15rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.root-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ask-source {
+  margin: 0.55rem 1.1rem 1rem var(--indent);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
 /* The choices of a question: one bordered row each, marked when picked. */
 .options {
   display: grid;

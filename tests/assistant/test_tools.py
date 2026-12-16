@@ -24,7 +24,9 @@ def parts():
     checks.save.side_effect = lambda check, examples: Check(
         check.name, check.source, check.author, 4
     )
-    return servers, facts, checks, create_autospec(Scanner, instance=True)
+    scanner = create_autospec(Scanner, instance=True)
+    scanner.root_requests.return_value = []
+    return servers, facts, checks, scanner
 
 
 @pytest.fixture

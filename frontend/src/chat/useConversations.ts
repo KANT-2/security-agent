@@ -1,6 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { startTransition, useCallback, useRef, useState } from 'react'
-import { ApiError, deleteJson, getJson, type NewConversation, postJson, postStream, type Transcript } from '../api/client'
+import {
+  ApiError,
+  deleteJson,
+  getJson,
+  type NewConversation,
+  postJson,
+  postStream,
+  type RootDecision,
+  type RootGrantSummary,
+  type Transcript,
+} from '../api/client'
 import { readEvents } from '../api/events'
 import i18n from '../i18n/i18n'
 import type { ModelChoice } from './modelChoice'
@@ -196,6 +206,20 @@ export function useConversations(choice: ModelChoice) {
     continueIfSettled(id)
   }
 
+  /** Save the decision on one file through the server API, then go on once every file has one. */
+  async function decideRoot(id: string, request: string, fact: string, decision: RootDecision) {
+    const item = latest.current[id]?.items.find((other) => other.id === request)
+    if (item?.kind !== 'root') return
+    const server = encodeURIComponent(item.request.server)
+    await postJson<RootGrantSummary>(`/api/servers/${server}/root/${encodeURIComponent(fact)}`, { decision })
+    updateItems(id, (items) =>
+      items.map((other) =>
+        other.id === request && other.kind === 'root' ? { ...other, decisions: { ...other.decisions, [fact]: decision } } : other,
+      ),
+    )
+    continueIfSettled(id)
+  }
+
   function answer(id: string, request: string, values: string[]) {
     updateItems(id, (items) =>
       items.map((other) => (other.id === request && other.kind === 'question' ? { ...other, answer: values } : other)),
@@ -226,6 +250,7 @@ export function useConversations(choice: ModelChoice) {
     send,
     retry: (id: string) => void run(id, 'retry'),
     decide,
+    decideRoot,
     answer,
     skip,
     remove,

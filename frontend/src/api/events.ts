@@ -25,8 +25,25 @@ export interface QuestionRequest {
   multi_select?: boolean
 }
 
+/** A file of the fact catalog that the scan account could not read. */
+export interface RootFile {
+  fact: string
+  path: string
+}
+
+/**
+ * Files a scan could read only as root (SRV-05). Built from the fact catalog, never by the model.
+ * The user decides on each file through the server API.
+ */
+export interface RootRequest {
+  id: string
+  type: 'root'
+  server: string
+  files: RootFile[]
+}
+
 /** What the user has to settle before the conversation goes on (Reply.activation_requests on the server). */
-export type PendingRequest = ActivationRequest | QuestionRequest | { id: string; type: string }
+export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest | { id: string; type: string }
 
 /**
  * The events of a conversation stream, in the order the server sends them (WEB-01).
