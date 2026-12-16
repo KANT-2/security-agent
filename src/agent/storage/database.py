@@ -86,6 +86,7 @@ class Database:
             min_size=1,
             max_size=max_size,
             timeout=self._timeout,
+            check=AsyncConnectionPool.check_connection,
             open=False,
             # What the library asks of its connections.
             kwargs={
