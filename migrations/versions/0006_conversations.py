@@ -6,7 +6,7 @@ Revises: 0005
 
 from alembic import context, op
 
-from agent.storage import grant_log, grant_state, partition_monthly
+from agent.storage import grant_log, partition_monthly
 
 revision = "0006"
 down_revision = "0005"
@@ -31,7 +31,8 @@ def upgrade() -> None:
         )
     """)
     op.execute("CREATE INDEX conversations_user ON conversations (user_id, created_at)")
-    op.execute(grant_state("conversations", app, delete=False))
+    # Only the title and archiving change: who a conversation belongs to and its thread stay.
+    op.execute(f"GRANT SELECT, INSERT, UPDATE (title, archived_at) ON conversations TO {app}")
 
     # The bodies are redacted before they are stored (SEC-04). `result` is a message a scheduled
     # job left in the conversation (WEB-02).

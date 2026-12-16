@@ -19,6 +19,7 @@ from agent.assistant import (
 )
 from agent.models import ModelTask
 from agent.servers import Server, ServerStore
+from agent.storage import Database
 from agent.users import UserStore
 
 NOW = datetime.now(UTC)
@@ -160,6 +161,8 @@ def test_model_calls_hold_no_body(database):
         "UPDATE model_calls SET input_tokens = 0",
         "DELETE FROM model_calls",
         "DELETE FROM conversations",
+        "UPDATE conversations SET user_id = user_id + 1",
+        "UPDATE conversations SET thread_id = 'thread-2'",
     ],
 )
 def test_app_cannot_change_or_delete_the_record(database, conversations, alice, statement):
@@ -205,6 +208,34 @@ def test_unknown_owners_are_rejected(database, conversations, alice):
     with pytest.raises(ValueError, match="Invalid model call"):
         ModelCallLog(database).add(_model_call(conversation.id, input_tokens=-1))
     assert conversations.get("thread-2") is None
+
+
+def test_a_time_without_a_partition_is_not_taken_for_a_wrong_value(database, conversations, alice):
+    """Postgres reports a missing partition as a check violation, but no CHECK failed."""
+    conversation = conversations.start(alice, "thread-1", "t")
+    message = conversations.add_message(conversation.id, MessageRole.USER, "hi")
+    long_ago = NOW - timedelta(days=400)
+    with pytest.raises(psycopg.errors.CheckViolation, match="no partition"):
+        ToolCallLog(database, conversations.redactor).add(_tool_call(message, long_ago))
+    with pytest.raises(psycopg.errors.CheckViolation, match="no partition"):
+        ModelCallLog(database).add(_model_call(conversation.id, at=long_ago))
+
+
+def test_redacting_does_not_need_a_second_connection(postgres, empty_database):
+    """The servers are read before a connection is held, so one connection is enough."""
+    with Database(postgres.app_url, max_size=1, timeout=2) as single:
+        ServerStore(single).add(
+            Server("web1", "10.0.0.5", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA")
+        )
+        redactor = Redactor(ServerStore(single))
+        store = ConversationStore(single, redactor)
+        user = UserStore(single).sign_up("alice").id
+        conversation = store.start(user, "thread-1", "check 10.0.0.5")
+        store.rename(conversation.id, "10.0.0.5 again")
+        message = store.add_message(conversation.id, MessageRole.USER, "is 10.0.0.5 safe?")
+        ToolCallLog(single, redactor).add(_tool_call(message, result="10.0.0.5: ok"))
+        assert store.messages(conversation.id)[0].content == "is web1 safe?"
+        assert store.get("thread-1").title == "web1 again"
 
 
 def test_calls_go_to_the_partition_of_their_month(database, conversations, alice):

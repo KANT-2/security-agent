@@ -25,6 +25,9 @@ class ToolCallLog:
 
     def add(self, call: ToolCallRecord) -> None:
         """Store a call under the message that asked for it, in that message's conversation."""
+        # Redacting reads the servers with a connection of its own: it is done before one is held.
+        arguments = Jsonb(redacted_value(self.redactor, call.arguments))
+        result = redacted_value(self.redactor, call.result)
         try:
             with self.database.transaction() as connection:
                 row = connection.execute(
@@ -35,8 +38,8 @@ class ToolCallLog:
                         call.message_id,
                         call.message_at,
                         call.tool,
-                        Jsonb(redacted_value(self.redactor, call.arguments)),
-                        redacted_value(self.redactor, call.result),
+                        arguments,
+                        result,
                         call.status,
                         call.started_at,
                         call.ended_at,
@@ -45,7 +48,9 @@ class ToolCallLog:
                         call.message_at,
                     ),
                 ).fetchone()
-        except psycopg.errors.CheckViolation:
+        except psycopg.errors.CheckViolation as error:
+            if error.diag.constraint_name is None:
+                raise  # No partition holds that time; it is not a wrong value.
             raise ValueError("A tool call cannot have that status") from None
         if row is None:
             raise LookupError("No such message")

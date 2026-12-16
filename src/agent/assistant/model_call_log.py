@@ -43,7 +43,9 @@ class ModelCallLog:
                         call.langsmith_run_id,
                     ),
                 )
-        except psycopg.errors.CheckViolation:
+        except psycopg.errors.CheckViolation as error:
+            if error.diag.constraint_name is None:
+                raise  # No partition holds that time; it is not a wrong value.
             raise ValueError(
                 "Invalid model call: a negative count, or a message without its time"
             ) from None

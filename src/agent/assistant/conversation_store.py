@@ -26,12 +26,14 @@ class ConversationStore:
 
     def start(self, user_id: int, thread_id: str, title: str) -> LoggedConversation:
         """Store a new conversation of a user. A thread belongs to one conversation."""
+        # Redacting reads the servers with a connection of its own: it is done before one is held.
+        title = redacted_value(self.redactor, title)
         try:
             with self.database.transaction() as connection:
                 row = connection.execute(
                     "INSERT INTO conversations (user_id, title, thread_id) VALUES (%s, %s, %s)"
                     f" RETURNING {_CONVERSATION}",
-                    (user_id, redacted_value(self.redactor, title), thread_id),
+                    (user_id, title, thread_id),
                 ).fetchone()
         except psycopg.errors.UniqueViolation:
             raise ValueError("Another conversation already uses that thread") from None
@@ -57,10 +59,8 @@ class ConversationStore:
         return [LoggedConversation(*row) for row in rows]
 
     def rename(self, conversation_id: int, title: str) -> None:
-        self._update(
-            "UPDATE conversations SET title = %s WHERE id = %s",
-            (redacted_value(self.redactor, title), conversation_id),
-        )
+        title = redacted_value(self.redactor, title)
+        self._update("UPDATE conversations SET title = %s WHERE id = %s", (title, conversation_id))
 
     def archive(self, conversation_id: int) -> None:
         """Hide a conversation from its user's list. Its messages are kept."""
@@ -80,12 +80,13 @@ class ConversationStore:
         model: str | None = None,
     ) -> LoggedMessage:
         """Store a message, redacted. It belongs to the conversation's user."""
+        content = redacted_value(self.redactor, content)
         with self.database.transaction() as connection:
             row = connection.execute(
                 "INSERT INTO messages (conversation_id, user_id, role, content, provider, model)"
                 " SELECT id, user_id, %s, %s, %s, %s FROM conversations WHERE id = %s"
                 f" RETURNING {_MESSAGE}",
-                (role, redacted_value(self.redactor, content), provider, model, conversation_id),
+                (role, content, provider, model, conversation_id),
             ).fetchone()
         if row is None:
             raise LookupError("No such conversation")
