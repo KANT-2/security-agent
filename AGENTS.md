@@ -77,3 +77,7 @@ ruff check . && ruff format .
 
 - 사용자가 요청할 때만 커밋하고 푸시한다.
 - 커밋 메시지는 영어로 쓰고 `Co-Authored-By` 줄을 넣지 않는다.
+- PR은 squash로 병합해서 PR 하나가 `main`의 커밋 하나가 되게 한다. 저장소 설정이 병합 커밋과 rebase 병합을 막고, `main`에는 일렬 히스토리만 들어간다.
+- squash 커밋의 제목과 본문도 영어로 쓴다. PR에 커밋이 여럿이면 GitHub가 PR 제목을 커밋 제목으로 넣으므로, 병합할 때 영어로 고친다.
+- `main`과 충돌하면 `main`을 브랜치에 병합하지 말고, 브랜치를 `main` 위로 rebase한다.
+- 다른 PR 위에 쌓은 PR은 아래 PR이 병합되면 `main` 위로 rebase하고 기준을 `main`으로 바꾼다. squash된 아래 PR의 커밋이 섞여 들어가지 않게 하기 위해서다.
