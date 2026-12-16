@@ -12,10 +12,14 @@ class Evaluator:
     """Reaches verdicts from snapshots alone, without connecting to servers (CHK-06, AGT-03).
 
     Treating snapshots older than a limit as unknown waits for that limit to be decided (CHK-04).
+    Suppressions do not change verdicts: they only keep results out of alerts (AGT-04).
     """
 
     def __init__(
-        self, matcher: AdvisoryMatcher, checks: CheckStore, language: CheckLanguage | None = None
+        self,
+        matcher: AdvisoryMatcher,
+        checks: CheckStore,
+        language: CheckLanguage | None = None,
     ) -> None:
         self.matcher = matcher
         self.checks = checks

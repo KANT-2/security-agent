@@ -4,6 +4,7 @@ import pytest
 
 from agent.notify import (
     CHANNELS,
+    Delivery,
     NotificationChannel,
     NotificationError,
     available_channels,
@@ -102,6 +103,20 @@ def test_send_all_continues_after_failures(notification, http_server, monkeypatc
         "Unknown notification channel 'fax'. Available: email, slack, webhook, console, broken",
     ]
     assert "CVE-2024-6387" in capsys.readouterr().out
+    # Channel by channel, with only the error's type (OPS-02).
+    assert error.value.deliveries == (
+        Delivery("webhook", "NotificationError"),
+        Delivery("slack", "ValueError"),
+        Delivery("broken", "RuntimeError"),
+        Delivery("fax", "ValueError"),
+        Delivery("console"),
+    )
+
+
+def test_send_all_tells_how_each_channel_went(notification, capsys):
+    deliveries = asyncio.run(send_all(["console"], notification))
+    assert deliveries == [Delivery("console")]
+    assert deliveries[0].sent
 
 
 def test_send_all_needs_a_channel(notification):

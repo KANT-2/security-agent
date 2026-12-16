@@ -9,5 +9,17 @@ from agent.scan.evaluator import Evaluator
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
+from agent.scan.suppression import Suppression
+from agent.scan.suppression_store import SuppressionStore
+from agent.scan.suppression_target import SuppressionTarget
 
-__all__ = ["Evaluator", "ReportStore", "Scanner", "ScheduledScan", "build_alert"]
+__all__ = [
+    "Evaluator",
+    "ReportStore",
+    "Scanner",
+    "ScheduledScan",
+    "Suppression",
+    "SuppressionStore",
+    "SuppressionTarget",
+    "build_alert",
+]

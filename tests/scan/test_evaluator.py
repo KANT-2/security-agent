@@ -5,7 +5,13 @@ import pytest
 from agent.access import OperatingSystem
 from agent.checks import Author, Check, CheckError
 from agent.packages import Inventory, Package
-from agent.results import CheckResult, Status, Unknown, UnknownError, UnknownReason
+from agent.results import (
+    CheckResult,
+    Status,
+    Unknown,
+    UnknownError,
+    UnknownReason,
+)
 from agent.scan import Evaluator
 from agent.snapshots import Snapshot
 
@@ -90,12 +96,6 @@ def test_failing_check_does_not_take_the_report_with_it(evaluator):
 @pytest.mark.skip(reason="AGT-04: to do")
 def test_ok_from_a_model_check_keeps_the_vulnerable_packages():
     """A model check that finds the server OK leaves the advisory matches in the report and alert."""
-    raise NotImplementedError
-
-
-@pytest.mark.skip(reason="AGT-04: to do")
-def test_suppression_ends_on_its_expiry_date():
-    """An administrator's suppression hides a finding until the date, then it is back."""
     raise NotImplementedError
 
 
