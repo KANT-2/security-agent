@@ -119,9 +119,11 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     # It listens only on this computer, until users and login are decided (WEB-01). A trusted
     # proxy on this computer, such as VS Code port forwarding, may bring other host names.
     hosts = [*LOCAL_HOSTS, *args.allow_host]
-    web = create_app(app, frontend=FRONTEND, hosts=hosts)
-    print(f"Open http://127.0.0.1:{args.port} on this computer.")
-    await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
+    # Conversations are kept in the database, so they survive a restart (#46).
+    async with app.database.checkpointer() as checkpointer:
+        web = create_app(app, frontend=FRONTEND, hosts=hosts, checkpointer=checkpointer)
+        print(f"Open http://127.0.0.1:{args.port} on this computer.")
+        await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
 
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
@@ -310,8 +312,10 @@ def main() -> int:
         data = data_dir()
         # Connects on first use: commands that do not touch the database work without it.
         database = Database(database_url())
+        # psycopg cannot run async on Windows' default event loop (#46).
+        loop = asyncio.SelectorEventLoop if sys.platform == "win32" else None
         try:
-            asyncio.run(args.handler(Application(data, database), args))
+            asyncio.run(args.handler(Application(data, database), args), loop_factory=loop)
         finally:
             database.close()
     except (

@@ -7,7 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.assistant import Assistant, Redactor, build_tools, model_failure_middleware
+from agent.assistant import Assistant, Redactor, build_tools
 from agent.assistant import tools as tools_module
 from agent.checks import CheckStore
 from agent.probes import FactCatalog
@@ -42,19 +42,24 @@ def scanner():
     return create_autospec(Scanner, instance=True)
 
 
+def no_servers():
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    return servers
+
+
 @pytest.fixture
-def start(preferences, scanner, monkeypatch):
+def start(preferences, scanner):
     """Start an assistant that remembers answer settings in the store."""
-    redactor = create_autospec(Redactor, instance=True)
-    redactor.redact.side_effect = lambda messages: messages
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+    servers = no_servers()
     tools = build_tools(
-        create_autospec(ServerStore, instance=True),
+        servers,
         create_autospec(FactCatalog, instance=True),
         create_autospec(CheckStore, instance=True),
         scanner,
     )
     checkpointer = InMemorySaver()
+    redactor = Redactor(servers)
     return lambda model: Assistant(model, tools, redactor, checkpointer, preferences=preferences)
 
 
@@ -160,16 +165,15 @@ def test_model_cannot_choose_the_user(start, add_model, preferences, kim, lee):
     assert set(tool.tool_call_schema.model_json_schema()["properties"]) == {"key", "value"}
 
 
-def test_assistant_without_the_store_has_no_memory_tool(add_model, monkeypatch):
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
-    redactor = create_autospec(Redactor, instance=True)
-    redactor.redact.side_effect = lambda messages: messages
+def test_assistant_without_the_store_has_no_memory_tool(add_model):
+    servers = no_servers()
     tools = build_tools(
-        create_autospec(ServerStore, instance=True),
+        servers,
         create_autospec(FactCatalog, instance=True),
         create_autospec(CheckStore, instance=True),
         create_autospec(Scanner, instance=True),
     )
-    assistant = Assistant(add_model("a", AIMessage("Hi")), tools, redactor, InMemorySaver())
+    model = add_model("a", AIMessage("Hi"))
+    assistant = Assistant(model, tools, Redactor(servers), InMemorySaver())
     asyncio.run(assistant.ask("t1", "Hello", user=1))
     assert "remember_preference" not in prompt(add_model.sent[0])

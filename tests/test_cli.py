@@ -1,9 +1,13 @@
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, create_autospec
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.base import empty_checkpoint
 
 from agent import cli
 from agent.access import HostKey, OperatingSystem
@@ -13,6 +17,7 @@ from agent.probes import FactCatalog, FactSpec, FactType
 from agent.results import Status, UnknownError, UnknownReason
 from agent.servers import Server
 from agent.snapshots import Snapshot
+from agent.storage import PostgresCheckpointer
 
 
 @pytest.fixture
@@ -90,6 +95,41 @@ def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
     client = TestClient(config.app, headers={"X-Vuln-Agent": "1"})
     response = client.get("/api/models", headers={"Host": "abc-8123.devtunnels.ms"})
     assert response.status_code == 200
+
+
+def test_web_interface_keeps_conversations_in_the_database(app, run, monkeypatch):
+    """#46: they survive a restart. The checkpointer is open while the server runs, then closed.
+
+    On Windows the loop is a SelectorEventLoop, as psycopg cannot run async on the default one.
+    """
+    given = []
+    listed = []
+    create_app = cli.create_app
+
+    def create(*args, **kwargs):
+        given.append(kwargs["checkpointer"])
+        return create_app(*args, **kwargs)
+
+    async def serve(server):
+        [checkpointer] = given
+        assert isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop)
+        saved = empty_checkpoint()
+        saved["channel_values"] = {"messages": [HumanMessage("Is web1 up?")]}
+        saved["channel_versions"] = {"messages": 1}
+        config = {"configurable": {"thread_id": "t1", "checkpoint_ns": ""}}
+        await checkpointer.aput(config, saved, {}, {"messages": 1})
+        transport = httpx.ASGITransport(app=server.config.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            response = await client.get("/api/chat", headers={"X-Vuln-Agent": "1"})
+        listed.extend((c["thread_id"], c["title"]) for c in response.json())
+
+    monkeypatch.setattr(cli, "create_app", create)
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web") == 0
+    assert listed == [("t1", "Is web1 up?")]
+    [checkpointer] = given
+    assert isinstance(checkpointer, PostgresCheckpointer)
+    assert checkpointer.conn.closed
 
 
 def test_advisories_only_does_not_collect(app, run):

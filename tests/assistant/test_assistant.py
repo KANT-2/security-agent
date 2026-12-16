@@ -237,7 +237,10 @@ def test_user_picks_another_model_after_a_failure(start, add_model, failure, kin
 
 
 def test_answers_reach_the_pending_questions(start, add_model, monkeypatch):
-    """A question the model asks gets the user's answer when the conversation goes on."""
+    """A question the model asks gets the user's answer when the conversation goes on.
+
+    The answer is redacted like a message, as it is kept with the conversation (#46, SEC-04).
+    """
     from langchain.tools import tool
     from langgraph.types import interrupt
 
@@ -248,16 +251,19 @@ def test_answers_reach_the_pending_questions(start, add_model, monkeypatch):
 
     call = AIMessage("", tool_calls=[{"name": "ask", "args": {"question": "Which?"}, "id": "1"}])
     model = add_model("a", call, AIMessage("Thanks"))
-    redactor = create_autospec(Redactor, instance=True)
-    redactor.redact.side_effect = lambda messages: messages
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = [Server("web1", "10.0.0.1", "scan", "/key", "key")]
     monkeypatch.setitem(TOOL_RULES, "ask", "When you need the user to choose.")
-    assistant = Assistant(model, [ask], redactor, InMemorySaver())
+    checkpointer = InMemorySaver()
+    assistant = Assistant(model, [ask], Redactor(servers), checkpointer)
     [request] = asyncio.run(assistant.ask("t", "Hi")).activation_requests
     assert (request["type"], request["question"]) == ("question", "Which?")
 
-    reply = asyncio.run(assistant.resume("t", {request["id"]: ["web1"], "other": ["ignored"]}))
+    answers = {request["id"]: ["10.0.0.1"], "other": ["ignored"]}
+    reply = asyncio.run(assistant.resume("t", answers))
     assert reply.text == "Thanks"
     assert add_model.sent[-1][-1].content == "The user chose ['web1']"
+    assert "10.0.0.1" not in repr(checkpointer.writes)
 
 
 def test_conversation_needs_a_model(start):

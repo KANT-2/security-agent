@@ -1,8 +1,9 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import BaseMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
@@ -13,8 +14,8 @@ class RedactionMiddleware(AgentMiddleware):
     """Redacts everything sent to the model, including the user's own messages and the prompt.
 
     Tool results are redacted before they enter the conversation too, so the stored conversation
-    holds no more than the model saw (#46). The user's message is redacted by the assistant
-    before it starts the turn.
+    holds no more than the model saw (#46). So is what a Command a tool returns writes to the
+    state. The user's message and answers are redacted by the assistant before it starts the turn.
     """
 
     def __init__(self, redactor: Redactor) -> None:
@@ -37,7 +38,19 @@ class RedactionMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         result = await handler(request)
-        if not isinstance(result, ToolMessage):
-            return result
-        [redacted] = self.redactor.redact([result])
-        return redacted
+        if isinstance(result, ToolMessage):
+            [redacted] = self.redactor.redact([result])
+            return redacted
+        if isinstance(result.update, dict):
+            update = {key: self._redacted(value) for key, value in result.update.items()}
+            return replace(result, update=update)
+        return result
+
+    def _redacted(self, value: Any) -> Any:
+        """A value a Command writes to the state: messages, lists of them, or plain values."""
+        if isinstance(value, BaseMessage):
+            [redacted] = self.redactor.redact([value])
+            return redacted
+        if isinstance(value, list):
+            return [self._redacted(item) for item in value]
+        return self.redactor.redact_value(value)

@@ -1,9 +1,11 @@
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.application import Application
@@ -21,13 +23,18 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 
 def create_app(
-    application: Application, *, frontend: Path | None = None, hosts: Sequence[str] = LOCAL_HOSTS
+    application: Application,
+    *,
+    frontend: Path | None = None,
+    hosts: Sequence[str] = LOCAL_HOSTS,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
 ) -> FastAPI:
     """Build the web app for one computer: users and login are not decided yet (WEB-01).
 
     `frontend` is the built React app. It is served from the same address, so no cross-origin
     access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
-    trust, such as VS Code port forwarding. Conversations are kept in memory and end when the app
+    trust, such as VS Code port forwarding. Conversations are kept in `checkpointer`: the web
+    command gives the database's (#46). Without one they are kept in memory and end when the app
     stops.
     """
     # The interactive API pages load scripts from the internet, so they are left out.
@@ -37,7 +44,9 @@ def create_app(
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
-    app.include_router(chat_router(application, InMemorySaver(), availability))
+    if checkpointer is None:
+        checkpointer = InMemorySaver()
+    app.include_router(chat_router(application, checkpointer, availability))
     app.include_router(check_router(application))
     app.include_router(server_router(application))
     app.include_router(model_router(availability))

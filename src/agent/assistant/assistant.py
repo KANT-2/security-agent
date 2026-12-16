@@ -153,7 +153,8 @@ class Assistant:
         self, thread_id: str, answers: Mapping[str, Any] | None = None
     ) -> Command[Any]:
         state = await self._agent.aget_state(self._config(thread_id))
-        given = answers or {}
+        # The answers are kept with the conversation, so they are redacted like the messages (#46).
+        given = self._redactor.redact_value(dict(answers or {}))
         # A request without an answer, such as a skipped question, gets None.
         return Command(resume={pending.id: given.get(pending.id) for pending in state.interrupts})
 
