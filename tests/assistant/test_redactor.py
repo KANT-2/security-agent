@@ -1,7 +1,64 @@
+from pathlib import Path
+from unittest.mock import create_autospec
+
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from agent.assistant import Redactor
+from agent.servers import Server, ServerStore
 
 
-@pytest.mark.skip(reason="SEC-04: to do")
-def test_addresses_become_server_names():
+@pytest.fixture
+def redactor():
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = [
+        Server("web1", "10.0.0.1", "scan", Path("/keys/web1"), "ssh-ed25519 AAAA"),
+        Server("db1", "db1.corp.example", "scan", Path("/keys/db1"), "ssh-ed25519 BBBB"),
+        Server("v6", "fd00::1", "scan", Path("/keys/v6"), "ssh-ed25519 CCCC"),
+    ]
+    return Redactor(servers)
+
+
+def test_addresses_become_server_names(redactor):
     """In every kind of message, including tool results."""
-    raise NotImplementedError
+    call = {"name": "scan_server", "args": {"server": "10.0.0.1"}, "id": "1", "type": "tool_call"}
+    messages = [
+        SystemMessage([{"type": "text", "text": "Known: 10.0.0.1 and DB1.Corp.Example."}]),
+        HumanMessage("Is scan@10.0.0.1:22 safe? Compare with [fd00::1]."),
+        AIMessage(
+            "Scanning 10.0.0.1.",
+            tool_calls=[call],
+            additional_kwargs={
+                "tool_calls": [{"function": {"arguments": '{"server": "10.0.0.1"}'}}]
+            },
+        ),
+        ToolMessage("ssh to db1.corp.example failed", tool_call_id="1"),
+    ]
+
+    system, human, ai, tool = redactor.redact(messages)
+
+    assert system.content == [{"type": "text", "text": "Known: web1 and db1."}]
+    assert human.content == "Is scan@web1:22 safe? Compare with [v6]."
+    assert ai.content == "Scanning web1."
+    assert ai.tool_calls[0]["args"] == {"server": "web1"}
+    assert ai.additional_kwargs["tool_calls"][0]["function"]["arguments"] == '{"server": "web1"}'
+    assert tool.content == "ssh to db1 failed"
+    assert (tool.tool_call_id, ai.id) == ("1", messages[2].id)
+    # Copies: the conversation itself keeps what was said.
+    assert messages[1].content == "Is scan@10.0.0.1:22 safe? Compare with [fd00::1]."
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["10.0.0.15", "110.0.0.1", "10.0.0.1.5", "api.db1.corp.example", "db1.corp.example-old"],
+)
+def test_other_addresses_that_contain_one_are_kept(redactor, text):
+    [message] = redactor.redact([HumanMessage(text)])
+    assert message.content == text
+
+
+def test_no_registered_servers_changes_nothing():
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    message = HumanMessage("Is 10.0.0.1 safe?")
+    assert Redactor(servers).redact([message]) == [message]

@@ -16,7 +16,6 @@ from agent.assistant import (
     Redactor,
     StreamEvent,
     build_tools,
-    model_failure_middleware,
 )
 from agent.assistant import tools as tools_module
 from agent.assistant.compaction_middleware import CompactionMiddleware
@@ -39,6 +38,16 @@ from agent.scan import Scanner
 from agent.servers import Server, ServerStore
 
 CHECK = Check("ports", "source", Author.MODEL, version=2)
+# A refusal as langchain-anthropic reports it.
+REFUSAL = AIMessage(
+    "",
+    response_metadata={
+        "model_provider": "anthropic",
+        "stop_reason": "refusal",
+        "normalized_finish_reason": "refusal",
+        "stop_details": {"category": "cyber", "explanation": None, "type": "refusal"},
+    },
+)
 REQUEST = AIMessage(
     "",
     tool_calls=[
@@ -71,15 +80,8 @@ def start(checks, scanner, monkeypatch):
     """Start an assistant. All of them share one checkpointer."""
     servers = create_autospec(ServerStore, instance=True)
     servers.get.side_effect = lambda name: Server(name, "10.0.0.1", "scan", "/key", "key")
-    redactor = create_autospec(Redactor, instance=True)
-    redactor.redact.side_effect = lambda messages: [
-        m.model_copy(update={"content": m.content.replace("10.0.0.1", "web1")}) for m in messages
-    ]
-    monkeypatch.setattr(
-        model_failure_middleware,
-        "refusal_reason",
-        lambda message: message.response_metadata.get("refusal"),
-    )
+    servers.all.return_value = [Server("web1", "10.0.0.1", "scan", "/key", "key")]
+    redactor = Redactor(servers)
     facts = create_autospec(FactCatalog, instance=True)
     tools = build_tools(servers, facts, checks, scanner)
     checkpointer = InMemorySaver()
@@ -174,6 +176,19 @@ def test_user_decides_on_root_before_the_report(start, scanned, add_model):
     assert add_model.sent[-1][-1].content == "web1: done"
 
 
+def test_no_request_to_the_model_holds_a_registered_address(start, scanned, add_model, monkeypatch):
+    """SEC-04: not the user's words, the prompt or a tool result."""
+    monkeypatch.setattr(PromptBuilder, "build", lambda self, **_: "Servers: 10.0.0.1")
+    monkeypatch.setattr(tools_module, "format_report", lambda report: "10.0.0.1: port 23 open")
+    assistant = start(add_model("a", SCAN, AIMessage("Close it")))
+
+    asyncio.run(assistant.ask("t", "Check 10.0.0.1 please"))
+
+    assert len(add_model.sent) == 2
+    assert "10.0.0.1" not in str(add_model.sent)
+    assert add_model.sent[-1][-1].content == "web1: port 23 open"
+
+
 def test_root_request_left_undecided_is_not_asked_again_in_the_same_turn(start, scanned, add_model):
     scanned.root_requests.return_value = [ROOT]
     assistant = start(add_model("a", SCAN, AIMessage("Still unknown")))
@@ -204,7 +219,7 @@ def test_root_and_activation_requests_keep_the_order_of_their_calls(
     ("failure", "kind", "reason"),
     [
         (TimeoutError("too slow"), FailureKind.ERROR, "TimeoutError: too slow"),
-        (AIMessage("", response_metadata={"refusal": "cyber"}), FailureKind.REFUSAL, "cyber"),
+        (REFUSAL, FailureKind.REFUSAL, "cyber"),
     ],
 )
 def test_user_picks_another_model_after_a_failure(start, add_model, failure, kind, reason):
@@ -235,7 +250,6 @@ def test_answers_reach_the_pending_questions(start, add_model, monkeypatch):
     model = add_model("a", call, AIMessage("Thanks"))
     redactor = create_autospec(Redactor, instance=True)
     redactor.redact.side_effect = lambda messages: messages
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
     monkeypatch.setitem(TOOL_RULES, "ask", "When you need the user to choose.")
     assistant = Assistant(model, [ask], redactor, InMemorySaver())
     [request] = asyncio.run(assistant.ask("t", "Hi")).activation_requests
@@ -419,7 +433,7 @@ def test_hook_does_not_fall_back_when_the_model_refuses(start, add_model, record
 
     monkeypatch.setitem(PRE_HOOKS, ModelTask.CHAT, (Ask(),))
     add_model("b", AIMessage("unused"))
-    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    refusal = REFUSAL
     reply = asyncio.run(start(add_model("a", refusal)).ask("t", "Hi"))
     assert reply.stop_reason == "Ask failed: ModelFailureError"
     assert len(add_model.sent) == 1, "another model was called"
@@ -491,7 +505,7 @@ def test_unknown_stays_unknown_after_compaction(start, add_model, scanner, monke
 
 def test_summary_refusal_is_not_sent_to_another_model(start, add_model, compact_early):
     add_model("b", AIMessage("unused"), supports_effort=True)
-    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    refusal = REFUSAL
     assistant = start(add_model("a", AIMessage("Hello"), refusal))
     asyncio.run(assistant.ask("t", "Hi"))
     with pytest.raises(ModelFailureError) as error:
@@ -571,7 +585,7 @@ def test_streamed_activation_request_waits_for_the_administrator(start, checks, 
 
 def test_streamed_refusal_is_an_event_and_not_sent_elsewhere(start, add_model):
     add_model("b", AIMessage("unused"))
-    refusal = AIMessage("", response_metadata={"refusal": "cyber"})
+    refusal = REFUSAL
     streamed = events(start(add_model("a", refusal)).stream_ask("t", "Scan web1"))
 
     assert streamed == [

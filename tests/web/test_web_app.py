@@ -10,7 +10,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.access import RootDecision, RootGrantStore, RootRequest
 from agent.application import Application
-from agent.assistant import Redactor, model_failure_middleware
 from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
 from agent.models import PROVIDERS
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
@@ -29,9 +28,6 @@ def application(tmp_path, database, monkeypatch):
     application = Application(tmp_path, database)
     monkeypatch.setattr(application.servers, "all", lambda: [WEB1])
     monkeypatch.setattr(application.servers, "get", lambda name: _get(name))
-    # Not filled in yet; the assistant tests stand in for them the same way.
-    monkeypatch.setattr(Redactor, "redact", lambda self, messages: messages)
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
     return application
 
 
