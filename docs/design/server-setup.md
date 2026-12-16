@@ -55,5 +55,5 @@
 
 ## 아직 하지 않은 것
 
-- 서버가 켜질 때 부품을 열고 닫는 일(lifespan)은 #29에서 한다. 대화 기록 체크포인터는 `Database.checkpointer()`로 연다 ([대화 기록 저장](conversation-history.md), #46). 메모리 저장소는 #47에서 만든다.
+- 서버가 켜질 때 부품을 열고 닫는 일(lifespan)은 #29에서 한다. 대화 기록 체크포인터는 `Database.checkpointer()`로 연다 ([대화 기록 저장](conversation-history.md), #46). 답변 설정은 `Conversations.start(..., user=...)`로 로그인한 사용자를 넘기면 쓰인다 ([답변 설정 기억](memory.md), #47).
 - 웹 서버를 여러 프로세스로 띄우면 프로세스 사이에서는 동시 실행을 막지 못한다. 그때는 Postgres 잠금 같은 방법이 필요하다.

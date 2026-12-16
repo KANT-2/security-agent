@@ -195,3 +195,18 @@ def test_first_administrator_is_made_once_from_the_command_line(app, run, capsys
     assert "An administrator exists" in capsys.readouterr().err
     assert run("user", "list") == 0
     assert capsys.readouterr().out == "admin  admin  approved\n"
+
+
+def test_remembered_settings_are_listed_and_cleared(app, run, capsys):
+    """#47: the administrator can see and clear what is remembered of a user."""
+    kim = app.users.sign_up("kim")
+    assert run("memory", "list", "--user", "kim") == 0
+    assert capsys.readouterr().out == "kim has no saved answer settings.\n"
+    app.preferences.set(kim.id, "language", "ko")
+    app.preferences.set(kim.id, "detail", "short")
+    assert run("memory", "list", "--user", "kim") == 0
+    assert capsys.readouterr().out == "detail=short\nlanguage=ko\n"
+    assert run("memory", "clear", "--user", "kim") == 0
+    assert app.preferences.get(kim.id) == {}
+    assert run("memory", "list", "--user", "nobody") == 1
+    assert "There is no user 'nobody'" in capsys.readouterr().err

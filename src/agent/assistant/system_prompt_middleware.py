@@ -3,8 +3,11 @@ from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
+from langchain_core.tools import BaseTool
 
 from agent.assistant.prompt_builder import PromptBuilder
+from agent.assistant.task_context import TaskContext
+from agent.assistant.tools import has_tool_result_in_user_turn
 
 # What SummarizationMiddleware puts before a summary, and the mark it leaves on the message.
 SUMMARY_START = "Here is a summary of the conversation to date:\n\n"
@@ -18,7 +21,8 @@ class SystemPromptMiddleware(AgentMiddleware):
 
     A summary of a compacted conversation (#51) arrives as a user message. It is moved into the
     <summary> section, so the model reads it as data and not as the user's words (SEC-06). The
-    conversation state keeps it as it is.
+    conversation state keeps it as it is. The user's saved answer settings (#47) go into the
+    <memory> section, from the TaskContext of the run.
 
     It goes before RedactionMiddleware, which then redacts the prompt with the messages (SEC-04).
     """
@@ -33,8 +37,30 @@ class SystemPromptMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
         summary, messages = _take_summary(request.messages)
-        prompt = SystemMessage(self.builder.build(summary=summary))
-        return await handler(request.override(system_message=prompt, messages=messages))
+        context = request.runtime.context if request.runtime is not None else None
+        memory = context.preferences if isinstance(context, TaskContext) else None
+        hide_preference = (
+            not isinstance(context, TaskContext)
+            or context.user is None
+            or has_tool_result_in_user_turn(request.messages)
+        )
+        tools = request.tools
+        if hide_preference:
+            tools = [
+                tool
+                for tool in tools
+                if not isinstance(tool, BaseTool) or tool.name != "remember_preference"
+            ]
+        prompt = SystemMessage(
+            self.builder.build(
+                memory=memory,
+                summary=summary,
+                hidden_tool="remember_preference" if hide_preference else None,
+            )
+        )
+        return await handler(
+            request.override(system_message=prompt, messages=messages, tools=tools)
+        )
 
 
 def _take_summary(messages: list[AnyMessage]) -> tuple[str, list[AnyMessage]]:

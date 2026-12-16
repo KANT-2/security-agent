@@ -78,7 +78,7 @@ def add_model(monkeypatch):
     """Register a model that gives the listed replies. An exception is raised instead.
 
     The model's profile lists reasoning effort low and high. `add.sent` records the messages of
-    each call and `add.efforts` its reasoning effort. With `supports_effort` the provider also
+    each call, `add.efforts` its reasoning effort and `add.tools` the names of the tools offered. With `supports_effort` the provider also
     gives the effort of a task (ModelTask).
     """
     PROFILE = {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}
@@ -86,11 +86,12 @@ def add_model(monkeypatch):
     class Model(GenericFakeChatModel):
         def bind_tools(self, tools, **kwargs):
             # Keep the call settings, such as reasoning_effort, as real models do.
-            return self.bind(**kwargs)
+            return self.bind(offered=[getattr(tool, "name", tool) for tool in tools], **kwargs)
 
         def _generate(self, messages, *args, **kwargs):
             sent.append(messages)
             efforts.append(kwargs.get("reasoning_effort"))
+            offered.append(kwargs.get("offered", []))
             return super()._generate(messages, *args, **kwargs)
 
         def _stream(self, messages, stop=None, run_manager=None, **kwargs):
@@ -132,6 +133,7 @@ def add_model(monkeypatch):
 
     sent = []
     efforts = []
+    offered = []
 
     def add(name, *replies, supports_effort=False):
         def stream():
@@ -145,6 +147,7 @@ def add_model(monkeypatch):
 
     add.sent = sent
     add.efforts = efforts
+    add.tools = offered
     return add
 
 

@@ -28,7 +28,7 @@ def created():
 
 @pytest.fixture
 def conversations(created, closed):
-    async def answer(*_):
+    async def answer(*_, **__):
         try:
             yield StreamEvent(EventKind.TEXT, text="Hello")
             yield END
@@ -67,7 +67,7 @@ def test_assistant_is_built_once_per_model_and_effort(conversations, created):
 
 def test_answers_go_with_the_continuation(conversations, created):
     collect(conversations.start("a:x", "1").resume({"q1": ["web1"]}))
-    created["a:x", None].stream_resume.assert_called_once_with("1", {"q1": ["web1"]})
+    created["a:x", None].stream_resume.assert_called_once_with("1", {"q1": ["web1"]}, user=None)
 
 
 def test_second_turn_of_a_running_conversation_is_rejected(conversations):
@@ -95,7 +95,7 @@ def test_conversation_is_free_when_the_listener_stops(conversations, closed):
 
 
 def test_conversation_is_free_when_the_turn_fails(conversations, created):
-    async def failing(*_):
+    async def failing(*_, **__):
         raise RuntimeError("store is down")
         yield
 
@@ -110,3 +110,14 @@ def test_conversation_ids_are_made_by_the_server():
     ids = {Conversations.new_thread() for _ in range(100)}
     assert len(ids) == 100
     assert all(len(thread) == 32 and int(thread, 16) >= 0 for thread in ids)
+
+
+def test_turn_is_run_for_the_signed_in_user(conversations, created):
+    """#47: the user goes with every kind of turn, so their settings are used."""
+    collect(conversations.start("a:x", "1", user=7).ask("Hi"))
+    collect(conversations.start("a:x", "1", user=7).retry())
+    collect(conversations.start("a:x", "1", user=7).resume({"q1": "yes"}))
+    assistant = created["a:x", None]
+    assistant.stream_ask.assert_called_once_with("1", "Hi", user=7)
+    assistant.stream_retry.assert_called_once_with("1", user=7)
+    assistant.stream_resume.assert_called_once_with("1", {"q1": "yes"}, user=7)
