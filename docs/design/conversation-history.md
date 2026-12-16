@@ -23,6 +23,7 @@ async with application.database.checkpointer() as checkpointer:
 - 접속하지 못하면 `DatabaseError`를 낸다. 접속 정보는 오류에 넣지 않고, 원래 오류도 잇지 않는다.
 - 쓰는 중에 난 DB 오류도 `DatabaseError`로 바꾼다 (`PostgresCheckpointer`). psycopg의 오류 글에는 호스트와 사용자가 들어갈 수 있다.
 - 접속하는 중에 취소되면(서버를 끌 때) 풀을 닫고 취소를 그대로 올린다.
+- 웹은 `DatabaseError`를 브라우저에 그대로 보내지 않는다. 대화 중이면 `error` 이벤트로, 그 밖의 요청은 503으로 "DB에 닿지 못했다"고만 알리고, 오류 글은 서버 로그에 남긴다 ([웹 화면](web.md)).
 
 ## 테이블
 

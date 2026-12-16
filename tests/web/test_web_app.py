@@ -16,6 +16,7 @@ from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.results import Status
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
+from agent.storage import DatabaseError
 from agent.web import create_app
 
 GUARD = {"X-Vuln-Agent": "1"}
@@ -124,6 +125,41 @@ def test_turn_of_a_busy_conversation_is_refused(application, add_model, monkeypa
     assert [event for event, _ in received] == ["error"]
     assert "still answering" in received[0][1]["detail"]
     running.close()
+
+
+class UnreachableCheckpointer(InMemorySaver):
+    """As when the database goes away while the web server runs."""
+
+    async def aget_tuple(self, config):
+        raise DatabaseError("Could not use the stored conversations (OperationalError)")
+
+    async def alist(self, config, **kwargs):
+        raise DatabaseError("Could not use the stored conversations (OperationalError)")
+        yield
+
+    async def adelete_thread(self, thread_id):
+        raise DatabaseError("Could not use the stored conversations (OperationalError)")
+
+
+def test_database_error_during_a_turn_is_an_error_event(application, add_model, caplog):
+    """#46: the browser is told, instead of the stream breaking off. The cause stays in the log."""
+    app = create_app(application, hosts=["testserver"], checkpointer=UnreachableCheckpointer())
+    client = TestClient(app, headers=GUARD)
+    model = add_model("a", AIMessage("unused"))
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    assert received == [("error", {"detail": "Could not reach the database. Try again later."})]
+    assert "OperationalError" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/api/chat"), ("GET", "/api/chat/t1"), ("DELETE", "/api/chat/t1")]
+)
+def test_database_error_answers_503(application, caplog, method, path):
+    app = create_app(application, hosts=["testserver"], checkpointer=UnreachableCheckpointer())
+    response = TestClient(app, headers=GUARD).request(method, path)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Could not reach the database. Try again later."}
+    assert "OperationalError" in caplog.text
 
 
 def test_changes_need_the_header(application):

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,16 @@ from agent.checks import CheckError
 from agent.models import ModelAvailability
 from agent.probes import FactError
 from agent.servers import ServerError
-from agent.web.chat_routes import chat_router
+from agent.storage import DatabaseError
+from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
 from agent.web.model_routes import model_router
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -44,6 +48,7 @@ def create_app(
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
+    app.add_exception_handler(DatabaseError, _unavailable)
     if checkpointer is None:
         checkpointer = InMemorySaver()
     app.include_router(chat_router(application, checkpointer, availability))
@@ -61,3 +66,11 @@ async def _rejected(request: Request, error: Exception) -> JSONResponse:
 
 async def _not_implemented(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Not implemented yet"}, status_code=501)
+
+
+async def _unavailable(request: Request, error: Exception) -> JSONResponse:
+    # A DatabaseError never holds the connection string, so its text may be logged.
+    logger.warning(
+        "%s %s failed with a database error: %s", request.method, request.url.path, error
+    )
+    return JSONResponse({"detail": DATABASE_UNAVAILABLE}, status_code=503)
