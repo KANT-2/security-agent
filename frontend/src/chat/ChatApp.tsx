@@ -21,7 +21,11 @@ export function ChatApp() {
   const [stored, setStored] = useState<ModelChoice>(loadChoice)
   const [sidebar, setSidebar] = useState(() => window.matchMedia?.(WIDE).matches ?? true)
   const [current, open] = useRoute()
-  const models = useQuery({ queryKey: ['models'], queryFn: () => getJson<ModelSummary[]>('/api/models') })
+  const models = useQuery({
+    queryKey: ['models'],
+    queryFn: () => getJson<ModelSummary[]>('/api/models'),
+    refetchInterval: 60_000,
+  })
   const choice = usableChoice(stored, models.data)
   const chat = useConversations(choice)
   const listed = useQuery({ queryKey: ['conversations'], queryFn: () => getJson<ConversationSummary[]>('/api/chat') })

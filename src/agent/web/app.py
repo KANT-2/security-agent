@@ -8,6 +8,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.application import Application
 from agent.checks import CheckError
+from agent.models import ModelAvailability
 from agent.probes import FactError
 from agent.servers import ServerError
 from agent.web.chat_routes import chat_router
@@ -30,15 +31,16 @@ def create_app(
     stops.
     """
     # The interactive API pages load scripts from the internet, so they are left out.
-    app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None)
+    availability = ModelAvailability()
+    app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None, lifespan=availability.lifespan)
     app.add_middleware(RequestGuard, hosts=hosts)
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
-    app.include_router(chat_router(application, InMemorySaver()))
+    app.include_router(chat_router(application, InMemorySaver(), availability))
     app.include_router(check_router(application))
     app.include_router(server_router(application))
-    app.include_router(model_router())
+    app.include_router(model_router(availability))
     if frontend is not None and frontend.is_dir():
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
     return app

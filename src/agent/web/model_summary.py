@@ -6,6 +6,7 @@ class ModelSummary(BaseModel):
 
     id: str
     """'<provider>:<model ID>', as the chat routes take it."""
+    available: bool | None
     name: str
     provider: str
     provider_label: str

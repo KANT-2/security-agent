@@ -5,7 +5,7 @@ export interface Placement {
   maxHeight: number
 }
 
-const ITEMS = '[role="menuitemradio"]'
+const ITEMS = '[role="menuitemradio"]:not(:disabled)'
 
 /**
  * A button that opens a menu of choices. The menu opens towards the side with more room, and moves

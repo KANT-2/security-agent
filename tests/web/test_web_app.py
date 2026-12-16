@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from unittest.mock import create_autospec
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
@@ -174,6 +175,7 @@ def test_only_configured_models_are_offered(client, monkeypatch):
     assert (opus["name"], opus["provider_label"]) == ("Claude Opus 5.5", "Anthropic")
     assert models[-1] == {
         "id": "openai_compatible:qwen3:8b",
+        "available": True,
         "name": "qwen3:8b",
         "provider": "openai_compatible",
         "provider_label": "OpenAI-compatible server",
@@ -259,3 +261,28 @@ def _now():
     from datetime import UTC, datetime
 
     return datetime.now(UTC)
+
+
+def test_openai_list_is_shared_and_unlisted_models_cannot_start_turns(application, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    allowed, missing = PROVIDERS["openai"].models()[:2]
+    calls = []
+
+    async def lookup(client, path):
+        calls.append(path)
+        return httpx.Response(
+            200, request=httpx.Request("GET", path), json={"data": [{"id": allowed.id}]}
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", lookup)
+    with TestClient(create_app(application, hosts=["testserver"]), headers=GUARD) as client:
+        for _ in range(2):
+            models = {m["id"]: m["available"] for m in client.get("/api/models").json()}
+            assert models[f"openai:{allowed.id}"] is True
+            assert models[f"openai:{missing.id}"] is False
+        reply = client.post(
+            "/api/chat/t1/messages", json={"model": f"openai:{missing.id}", "text": "Hello"}
+        )
+        assert events(reply)[0][0] == "error"
+        assert "unavailable" in events(reply)[0][1]["detail"]
+        assert calls == ["/v1/models"]

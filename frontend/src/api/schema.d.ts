@@ -334,6 +334,8 @@ export interface components {
         ModelSummary: {
             /** Id */
             id: string;
+            /** Available */
+            available: boolean | null;
             /** Name */
             name: string;
             /** Provider */

@@ -19,6 +19,7 @@ from agent.assistant import (
     Turn,
 )
 from agent.checks import CheckError
+from agent.models import ModelAvailability
 from agent.probes import FactError
 from agent.servers import ServerError
 from agent.web.chat_message import ChatMessage
@@ -29,7 +30,11 @@ from agent.web.resume_request import ResumeRequest
 Run = Callable[[Turn], AsyncIterator[StreamEvent]]
 
 
-def chat_router(application: Application, checkpointer: BaseCheckpointSaver[Any]) -> APIRouter:
+def chat_router(
+    application: Application,
+    checkpointer: BaseCheckpointSaver[Any],
+    availability: ModelAvailability,
+) -> APIRouter:
     """Conversations, streamed as server-sent events while the model writes (WEB-01).
 
     The events are those of the assistant (docs/design/server-setup.md): text, tool_start and
@@ -68,6 +73,8 @@ def chat_router(application: Application, checkpointer: BaseCheckpointSaver[Any]
         thread_id: str, choice: ModelChoice, run: Run
     ) -> AsyncIterator[ServerSentEvent]:
         try:
+            if not availability.available(choice.model):
+                raise ValueError("The selected model is unavailable. Please choose another model.")
             turn = conversations.start(choice.model, thread_id, choice.effort)
             # Closing the stream, as when the browser goes away, stops the turn (#48).
             async with aclosing(run(turn)) as stream:

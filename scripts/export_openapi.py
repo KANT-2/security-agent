@@ -6,12 +6,13 @@ import tempfile
 from pathlib import Path
 
 from agent.application import Application
+from agent.storage import Database
 from agent.web import create_app
 
 
 def main() -> None:
     with tempfile.TemporaryDirectory() as data:
-        spec = create_app(Application(Path(data))).openapi()
+        spec = create_app(Application(Path(data), Database(""))).openapi()
     Path(sys.argv[1]).write_text(json.dumps(spec, indent=2) + "\n")
 
 

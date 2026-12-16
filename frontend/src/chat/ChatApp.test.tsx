@@ -27,6 +27,7 @@ const MODELS = [
     id: 'anthropic:claude-opus-5-5',
     name: 'Claude Opus 5.5',
     provider: 'anthropic',
+    available: true,
     provider_label: 'Anthropic',
     destination: 'Anthropic',
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -36,6 +37,7 @@ const MODELS = [
     id: 'openai:gpt-6.2-sol',
     name: 'GPT-6.2 Sol',
     provider: 'openai',
+    available: true,
     provider_label: 'OpenAI',
     destination: 'OpenAI',
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -45,6 +47,7 @@ const MODELS = [
     id: 'google_genai:gemini-4-carbon',
     name: 'Gemini 4 Carbon',
     provider: 'google_genai',
+    available: true,
     provider_label: 'Google',
     destination: 'Google',
     efforts: ['low', 'medium', 'high'],
@@ -54,6 +57,7 @@ const MODELS = [
     id: 'openai_compatible:qwen3:8b',
     name: 'qwen3:8b',
     provider: 'openai_compatible',
+    available: true,
     provider_label: 'OpenAI-compatible server',
     destination: 'llm.internal:8000',
     efforts: [],
@@ -397,4 +401,19 @@ it('does not send while Hangul is being composed', async () => {
   fireEvent.change(box, { target: { value: '안녕' } })
   fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
   expect(fetch.mock.calls.some(([path]) => path.endsWith('/messages'))).toBe(false)
+})
+
+it('disables missing models, ignores a saved unavailable choice and skips it with arrow keys', async () => {
+  localStorage.setItem('vuln-agent.model-choice', JSON.stringify({ model: MODELS[1].id }))
+  serve(() => undefined, { models: MODELS.map((model) => ({ ...model, available: model.provider !== 'openai' })) })
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  const unavailable = await screen.findByRole('menuitemradio', { name: /GPT-6.2 Sol.*사용 불가/ })
+  expect(unavailable).toBeDisabled()
+  expect(unavailable).toHaveAttribute('aria-checked', 'false')
+  expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '먼저 아래에서 모델을 고르세요')
+  screen.getByRole('menuitemradio', { name: /Claude Opus/ }).focus()
+  await user.keyboard('{ArrowDown}')
+  expect(screen.getByRole('menuitemradio', { name: /Gemini 4 Carbon/ })).toHaveFocus()
 })

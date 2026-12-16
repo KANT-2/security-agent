@@ -42,7 +42,7 @@ export function saveChoice(choice: ModelChoice): void {
  */
 export function usableChoice(choice: ModelChoice, models: ModelSummary[] | undefined): ModelChoice {
   const model = models?.find((m) => m.id === choice.model)
-  if (!model) return NO_CHOICE
+  if (!model?.available) return NO_CHOICE
   return { model: model.id, effort: choice.effort !== null && model.efforts.includes(choice.effort) ? choice.effort : null }
 }
 

@@ -44,6 +44,7 @@ const MODEL = (
   id: `${provider}:${id}`,
   name,
   provider,
+  available: true,
   provider_label: label,
   destination,
   efforts,

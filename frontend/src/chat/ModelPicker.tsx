@@ -61,6 +61,7 @@ export function ModelPicker({ models, value, onChange }: Props) {
                   type="button"
                   role="menuitemradio"
                   aria-checked={model.id === value}
+                  disabled={!model.available}
                   className="model-option"
                   onClick={() => {
                     onChange(model.id)
@@ -70,7 +71,11 @@ export function ModelPicker({ models, value, onChange }: Props) {
                   <ProviderIcon provider={model.provider} />
                   <span className="model-option-text">
                     <span className="model-option-name">{model.name}</span>
-                    {descriptions[model.id] && (
+                    {!model.available ? (
+                      <span className="model-option-description">
+                        {model.available === null ? t('model.unverified') : t('model.unavailable')}
+                      </span>
+                    ) : descriptions[model.id] && (
                       <span className="model-option-description">{descriptions[model.id]}</span>
                     )}
                   </span>
