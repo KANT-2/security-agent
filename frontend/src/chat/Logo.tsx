@@ -6,7 +6,7 @@ interface Props {
 }
 
 /**
- * The mark of vuln-agent: an iris closing on a small opening, its colors going around.
+ * The mark of vuln-agent: an iris closing on a small opening, its pinks going around.
  * The drawing is public/logo.svg, also the favicon. It is decoration: a name or a status is
  * always beside it.
  */
