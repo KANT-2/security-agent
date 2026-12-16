@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage
@@ -21,22 +22,7 @@ class Redactor:
         every call, so a server registered during a conversation is covered from then on.
         Registration keeps names and addresses apart, so redacting a copy again changes nothing.
         """
-        names = {server.address.lower(): server.name for server in self.servers.all()}
-        if not names:
-            return [message.model_copy() for message in messages]
-        # Longest first, so an address inside a longer one is not replaced on its own.
-        addresses = "|".join(re.escape(a) for a in sorted(names, key=len, reverse=True))
-        pattern = re.compile(rf"(?<![\w.-])(?:{addresses})(?![\w-]|\.[\w-])", re.IGNORECASE)
-
-        def replaced(value: Any) -> Any:
-            if isinstance(value, str):
-                return pattern.sub(lambda match: names[match.group(0).lower()], value)
-            if isinstance(value, list):
-                return [replaced(item) for item in value]
-            if isinstance(value, dict):
-                return {key: replaced(item) for key, item in value.items()}
-            return value
-
+        replaced = self._replacer()
         copies = []
         for message in messages:
             update = {
@@ -48,3 +34,29 @@ class Redactor:
                 update["invalid_tool_calls"] = replaced(message.invalid_tool_calls)
             copies.append(message.model_copy(update=update))
         return copies
+
+    def redact_value(self, value: Any) -> Any:
+        """Return a copy of text, or of lists and dicts of it, with addresses replaced by names.
+
+        For what is kept besides messages, such as the user's answers to a question (#46).
+        """
+        return self._replacer()(value)
+
+    def _replacer(self) -> Callable[[Any], Any]:
+        names = {server.address.lower(): server.name for server in self.servers.all()}
+        # Longest first, so an address inside a longer one is not replaced on its own.
+        addresses = "|".join(re.escape(a) for a in sorted(names, key=len, reverse=True))
+        pattern = re.compile(rf"(?<![\w.-])(?:{addresses})(?![\w-]|\.[\w-])", re.IGNORECASE)
+
+        def replaced(value: Any) -> Any:
+            if isinstance(value, str):
+                if not names:
+                    return value
+                return pattern.sub(lambda match: names[match.group(0).lower()], value)
+            if isinstance(value, list):
+                return [replaced(item) for item in value]
+            if isinstance(value, dict):
+                return {key: replaced(item) for key, item in value.items()}
+            return value
+
+        return replaced

@@ -3,22 +3,23 @@
 import asyncio
 from unittest.mock import create_autospec
 
+import psycopg
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from agent.assistant import (
     Assistant,
     ConversationHistory,
+    ModelFailureError,
     Redactor,
     build_tools,
-    model_failure_middleware,
 )
 from agent.assistant import tools as tools_module
 from agent.checks import CheckStore
 from agent.probes import FactCatalog
 from agent.results import CheckResult, Status
 from agent.scan import Scanner
-from agent.servers import ServerStore
+from agent.servers import Server, ServerStore
 
 CONFIG = {"configurable": {"thread_id": "t1", "checkpoint_ns": ""}}
 
@@ -35,24 +36,31 @@ def scanner():
 
 
 @pytest.fixture
-def start(scanner, monkeypatch):
-    """Start an assistant on a checkpointer. The redactor names web1 for its address."""
-    redactor = create_autospec(Redactor, instance=True)
-    redactor.redact.side_effect = lambda messages: [
-        m.model_copy(update={"content": m.content.replace("10.0.0.1", "web1")}) for m in messages
-    ]
-    monkeypatch.setattr(model_failure_middleware, "refusal_reason", lambda message: None)
+def start(scanner):
+    """Start an assistant on a checkpointer. web1 is registered at 10.0.0.1."""
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = [Server("web1", "10.0.0.1", "scan", "/key", "key")]
     tools = build_tools(
-        create_autospec(ServerStore, instance=True),
+        servers,
         create_autospec(FactCatalog, instance=True),
         create_autospec(CheckStore, instance=True),
         scanner,
     )
 
     def start(model, checkpointer):
-        return Assistant(model, tools, redactor, checkpointer)
+        return Assistant(model, tools, Redactor(servers), checkpointer)
 
     return start
+
+
+def stored(url):
+    """Everything kept of the conversations, as text."""
+    with psycopg.connect(url) as connection:
+        rows = [
+            connection.execute(f"SELECT * FROM {table}").fetchall()
+            for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+        ]
+    return repr(rows)
 
 
 def conversation(messages):
@@ -83,9 +91,12 @@ def test_conversation_continues_after_a_restart_with_another_model(
 
 
 def test_stored_conversation_has_names_not_addresses(
-    database, empty_database, start, add_model, scanner, monkeypatch
+    database, empty_database, postgres, start, add_model, scanner, monkeypatch
 ):
-    """#46, SEC-04: the user's message and the tool results are redacted before they are kept."""
+    """#46, SEC-04: the user's message and the tool results are redacted before they are kept.
+
+    The model's own words are kept as they are: it is never shown an address to repeat.
+    """
     monkeypatch.setattr(tools_module, "format_report", lambda report: "10.0.0.1: ports is safe")
     scanner.run_check.return_value = CheckResult("web1", "ports", Status.OK, version=2)
     call = AIMessage(
@@ -103,7 +114,24 @@ def test_stored_conversation_has_names_not_addresses(
     kept = run(scenario())
     assert [m.text for m in kept if isinstance(m, HumanMessage)] == ["Is web1 safe?"]
     assert [m.text for m in kept if isinstance(m, ToolMessage)] == ["web1: ports is safe"]
-    assert not any("10.0.0.1" in m.text for m in kept)
+    assert "10.0.0.1" not in stored(postgres.owner_url)
+
+
+def test_failed_step_is_kept_without_its_error_text(
+    database, empty_database, postgres, start, add_model
+):
+    """#46, SEC-04: LangGraph keeps a failed step's error, whose text the model never saw."""
+    model = add_model("a", ConnectionError("Could not reach 10.0.0.1 as scan"))
+
+    async def scenario():
+        async with database.checkpointer() as checkpointer:
+            with pytest.raises(ModelFailureError):
+                await start(model, checkpointer).ask("t1", "Is web1 up?")
+
+    run(scenario())
+    kept = stored(postgres.owner_url)
+    assert "ModelFailureError" in kept
+    assert "10.0.0.1" not in kept and "as scan" not in kept
 
 
 def test_deleted_conversation_does_not_come_back(database, empty_database, start, add_model):

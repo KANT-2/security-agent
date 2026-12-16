@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -10,6 +12,12 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, ConnectionPool, PoolTimeout
 
 from agent.storage.database_error import DatabaseError
+from agent.storage.postgres_checkpointer import PostgresCheckpointer
+
+# psycopg and its pools warn with the server, user and database in the text ("error connecting
+# in 'pool-1': connection to server at ..."), and they keep reconnecting while the web server
+# runs. Their warnings stay out of the log; a failure reaches the caller as DatabaseError.
+logging.getLogger("psycopg").setLevel(logging.ERROR)
 
 
 class Database:
@@ -78,9 +86,17 @@ class Database:
 
         The library needs async connections, so it gets a pool of its own: the same database,
         as the same role. Its tables come from the migrations, and setup() is never called,
-        because the app role may not create tables. On Windows the event loop must be a
-        SelectorEventLoop: psycopg cannot run async on the default one.
+        because the app role may not create tables. Errors while it is in use are DatabaseError
+        too, and a failed step is kept without its error text (PostgresCheckpointer).
+
+        On Windows the event loop must be a SelectorEventLoop: psycopg cannot run async on the
+        default ProactorEventLoop, and would only fail to connect, so that is refused by name.
         """
+        if isinstance(asyncio.get_running_loop(), getattr(asyncio, "ProactorEventLoop", ())):
+            raise DatabaseError(
+                "The stored conversations need a SelectorEventLoop on Windows: psycopg cannot run"
+                " async on the ProactorEventLoop"
+            )
         pool: AsyncConnectionPool = AsyncConnectionPool(
             self._pool.conninfo,
             min_size=1,
@@ -102,8 +118,12 @@ class Database:
             # The cause names the host and the user, so it is not chained.
             await pool.close()
             raise DatabaseError("Could not connect to the database") from None
+        except BaseException:
+            # Cancelled while connecting, as when the server is stopped: leave no pool behind.
+            await pool.close()
+            raise
         try:
-            yield AsyncPostgresSaver(pool)
+            yield PostgresCheckpointer(pool)
         finally:
             await pool.close()
 

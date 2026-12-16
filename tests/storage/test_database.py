@@ -146,3 +146,11 @@ def test_failed_connection_hides_the_connection_string():
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__
     assert password not in repr(raised.value)
+
+
+def test_failed_connection_leaves_no_connection_details_in_the_log(caplog):
+    """The pool's own warnings name the server and the user, so they are not logged."""
+    with pytest.raises(DatabaseError):
+        Database("postgresql://agent_login@127.0.0.1:1/agent", timeout=1).open()
+    assert "127.0.0.1" not in caplog.text
+    assert "agent_login" not in caplog.text

@@ -62,6 +62,18 @@ def test_no_registered_servers_changes_nothing():
     servers.all.return_value = []
     message = HumanMessage("Is 10.0.0.1 safe?")
     assert Redactor(servers).redact([message]) == [message]
+    assert Redactor(servers).redact_value({"a": ["10.0.0.1"]}) == {"a": ["10.0.0.1"]}
+
+
+def test_values_kept_besides_messages_are_redacted_too(redactor):
+    """#46: such as the user's answers to a question, which are kept with the conversation."""
+    answers = {"q1": ["10.0.0.1", "other"], "q2": {"host": "DB1.corp.example"}, "q3": None}
+    assert redactor.redact_value(answers) == {
+        "q1": ["web1", "other"],
+        "q2": {"host": "db1"},
+        "q3": None,
+    }
+    assert answers["q1"] == ["10.0.0.1", "other"]
 
 
 def test_redacting_again_changes_nothing():

@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 정했다. 체크포인터와 테이블을 만들었다. 웹 서버에는 아직 연결하지 않았다 |
+| 상태 | 2026-12-16에 정했다. 체크포인터와 테이블을 만들고 웹 서버에 연결했다 |
 | 관련 이슈 | #37, #46, #38, #48, #29, #69 |
 | 관련 요구사항 | [MDL-04](../requirements/MDL-04-no-automatic-fallback.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -11,13 +11,19 @@
 1. 대화 상태는 LangGraph 체크포인터로 공용 Postgres DB에 저장한다. `langgraph-checkpoint-postgres`의 `AsyncPostgresSaver`를 쓴다.
 2. `Database.checkpointer()`로 연다. 앱 역할(`DATABASE_URL`)로 접속하고, 비동기 연결 풀을 따로 하나 만든다. 라이브러리가 비동기 연결을 요구하기 때문이다.
 3. 연 체크포인터를 `Application.assistant()`, `Application.conversations()`, `ConversationHistory`에 넘긴다.
+4. 웹 서버(`vuln-agent web`)는 켜질 때 체크포인터를 열어 `create_app(..., checkpointer=...)`에 넘기고, 꺼질 때 닫는다. `create_app`에 체크포인터를 넘기지 않으면 예전처럼 메모리에 둔다. 웹 테스트가 이 길을 쓴다.
 
 ```python
 async with application.database.checkpointer() as checkpointer:
     conversations = application.conversations(checkpointer)
 ```
 
-접속하지 못하면 `DatabaseError`를 낸다. 접속 정보는 오류에 넣지 않고, 원래 오류도 잇지 않는다.
+### 오류
+
+- 접속하지 못하면 `DatabaseError`를 낸다. 접속 정보는 오류에 넣지 않고, 원래 오류도 잇지 않는다.
+- 쓰는 중에 난 DB 오류도 `DatabaseError`로 바꾼다 (`PostgresCheckpointer`). psycopg의 오류 글에는 호스트와 사용자가 들어갈 수 있다.
+- 접속하는 중에 취소되면(서버를 끌 때) 풀을 닫고 취소를 그대로 올린다.
+- 웹은 `DatabaseError`를 브라우저에 그대로 보내지 않는다. 대화 중이면 `error` 이벤트로, 그 밖의 요청은 503으로 "DB에 닿지 못했다"고만 알리고, 오류 글은 서버 로그에 남긴다 ([웹 화면](web.md)).
 
 ## 테이블
 
@@ -36,13 +42,16 @@ async with application.database.checkpointer() as checkpointer:
 | 무엇 | 어디서 |
 |---|---|
 | 사용자 메시지 | `Assistant.ask()`, `stream_ask()`가 대화에 넣기 전에 |
+| 질문과 요청에 대한 사용자의 답 | `Assistant.resume()`이 이어 가기 값(`Command(resume=...)`)을 만들기 전에 (`Redactor.redact_value`) |
 | 도구 결과 | `RedactionMiddleware.awrap_tool_call`이 대화에 넣기 전에 |
+| 도구가 돌려준 `Command`가 상태에 쓰는 것 | 같은 곳에서. 지금은 `Command`를 돌려주는 도구가 없다 |
+| 실패한 단계의 오류 | 오류 종류 이름만 남긴다 (`PostgresCheckpointer.aput_writes`). LangGraph는 실패한 단계의 오류를 저장하는데, 그 글에는 SSH 오류의 주소처럼 모델이 보지 않은 것이 들어갈 수 있다 |
 | 모델의 답 | 가리지 않는다. 모델은 주소를 받은 적이 없다 |
 
 - 모델, 훅, 저장된 대화가 모두 같은 가린 글을 본다 (SEC-04).
 - 지난 대화 화면에도 사용자가 쓴 주소 대신 등록 이름이 보인다.
 - 모델에 보낼 때 가리는 일(`awrap_model_call`)은 그대로 둔다. 시스템 프롬프트와 요약도 가려야 하기 때문이다.
-- `Redactor.redact`는 아직 비어 있다 (SEC-04 #26). 테스트는 가짜 가림을 쓴다.
+- 테스트는 진짜 `Redactor`에 가짜 서버 목록을 넣어 쓴다. 저장된 세 테이블 어디에도 주소가 없는지 본다.
 
 ## 모델을 바꾸거나 서버를 다시 켜도 이어진다
 
@@ -52,12 +61,13 @@ async with application.database.checkpointer() as checkpointer:
 
 psycopg는 Windows의 기본 이벤트 루프(`ProactorEventLoop`)에서 비동기로 돌지 않는다. Windows에서는 `SelectorEventLoop`를 써야 한다.
 
+- 명령줄(`vuln-agent`)은 Windows에서 `SelectorEventLoop`로 돈다. 그래서 `vuln-agent web`도 Windows에서 대화를 저장한다.
+- 다른 루프로 `Database.checkpointer()`를 열면 "접속하지 못했다" 대신 루프 이름을 말하는 `DatabaseError`를 낸다.
 - 테스트는 `asyncio.Runner(loop_factory=asyncio.SelectorEventLoop)`로 돈다.
 - Linux는 기본 루프가 이 루프라서 따로 할 일이 없다.
 
 ## 아직 하지 않은 것
 
-- **웹 서버 연결:** `create_app`은 아직 `InMemorySaver`를 쓴다. 서버가 켜질 때 `Database.checkpointer()`를 열어 넘기는 일은 #29에서 한다 ([서버 구성](server-setup.md#아직-하지-않은-것)).
 - **보관 기간:** 정하지 않았다. 정하기 전에는 저절로 지우는 코드를 만들지 않는다 (#38, #69).
 - **누가 어떤 대화를 보나:** `ConversationHistory.summaries()`는 지금 모든 대화를 돌려준다. 사용자별 대화 목록은 #69의 `conversations` 테이블과 `thread_id`로 잇는다.
 - **암호화:** 하지 않는다. 가림이 이미 주소를 빼고, 암호화하면 키를 따로 관리해야 한다.

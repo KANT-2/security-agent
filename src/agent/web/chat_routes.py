@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from typing import Any
@@ -22,12 +23,18 @@ from agent.checks import CheckError
 from agent.models import ModelAvailability
 from agent.probes import FactError
 from agent.servers import ServerError
+from agent.storage import DatabaseError
 from agent.web.chat_message import ChatMessage
 from agent.web.model_choice import ModelChoice
 from agent.web.new_conversation import NewConversation
 from agent.web.resume_request import ResumeRequest
 
 Run = Callable[[Turn], AsyncIterator[StreamEvent]]
+
+# What the browser is told of a database error. The error's own text stays in the server's log.
+DATABASE_UNAVAILABLE = "Could not reach the database. Try again later."
+
+logger = logging.getLogger(__name__)
 
 
 def chat_router(
@@ -43,7 +50,7 @@ def chat_router(
     the requests of activation_request: it carries answers to questions, while the administrator
     decides on activation requests through the check routes (SRV-04). An error event, with no end
     after it, stands for anything else that stopped the turn, such as a turn of the same
-    conversation that is still running.
+    conversation that is still running or a database that could not be reached.
     """
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     history = ConversationHistory(checkpointer)
@@ -87,6 +94,10 @@ def chat_router(
             yield ServerSentEvent(event="error", data={"detail": str(error)})
         except NotImplementedError:
             yield ServerSentEvent(event="error", data={"detail": "Not implemented yet"})
+        except DatabaseError as error:
+            # Conversations are kept in the database, so it can fail during a turn (#46).
+            logger.warning("Turn stopped by a database error: %s", error)
+            yield ServerSentEvent(event="error", data={"detail": DATABASE_UNAVAILABLE})
 
     @router.post("/{thread_id}/messages", response_class=EventSourceResponse)
     async def send(thread_id: str, message: ChatMessage) -> AsyncIterator[ServerSentEvent]:
