@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from agent.assistant.model_call_outcome import ModelCallOutcome
-from agent.models import ModelTask
+from agent.models import ModelTask, ReasoningEffort
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class ModelCallRecord:
     output_tokens: int
     duration_ms: int
     outcome: ModelCallOutcome
-    effort: str | None = None
+    effort: ReasoningEffort | None = None
     conversation_id: int | None = None
     message_id: int | None = None
     message_at: datetime | None = None

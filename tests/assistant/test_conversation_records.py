@@ -17,7 +17,7 @@ from agent.assistant import (
     ToolCallRecord,
     ToolCallStatus,
 )
-from agent.models import ModelTask
+from agent.models import ModelTask, ReasoningEffort
 from agent.servers import Server, ServerStore
 from agent.storage import Database
 from agent.users import UserStore
@@ -69,7 +69,7 @@ def _model_call(conversation_id=None, message=None, at=NOW, **changes):
         "output_tokens": 30,
         "duration_ms": 850,
         "outcome": ModelCallOutcome.ANSWER,
-        "effort": "low",
+        "effort": ReasoningEffort.LOW,
         "conversation_id": conversation_id,
         "message_id": message.id if message else None,
         "message_at": message.created_at if message else None,
@@ -254,3 +254,29 @@ def test_calls_go_to_the_partition_of_their_month(database, conversations, alice
             assert sorted(m for (m,) in months) == [
                 f"{table}_y{at:%Y}m{at:%m}" for at in (last_month, this_month)
             ]
+
+
+def test_model_call_belongs_to_the_conversation_of_its_message(database, conversations, alice):
+    first = conversations.start(alice, "thread-1", "t")
+    second = conversations.start(alice, "thread-2", "t")
+    message = conversations.add_message(first.id, MessageRole.ASSISTANT, "hi")
+    models = ModelCallLog(database)
+    with pytest.raises(ValueError, match="another conversation"):
+        models.add(_model_call(second.id, message))
+    with pytest.raises(LookupError, match="No such message"):
+        models.add(_model_call(None, message, message_at=message.created_at + timedelta(1)))
+    models.add(_model_call(None, message))
+    [stored] = models.of_conversation(first.id)
+    assert (stored.conversation_id, stored.effort) == (first.id, ReasoningEffort.LOW)
+
+
+def test_task_is_checked_in_code(database, conversations, alice):
+    """A task outside ModelTask is refused without a CHECK in the table."""
+    with pytest.raises(ValueError):
+        ModelCallLog(database).add(_model_call(task="translate"))
+    with database.transaction() as connection:
+        checks = connection.execute(
+            "SELECT conname FROM pg_constraint WHERE conrelid = 'model_calls'::regclass"
+            " AND contype = 'c'"
+        ).fetchall()
+    assert ("model_calls_task_check",) not in checks
