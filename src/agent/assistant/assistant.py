@@ -89,8 +89,13 @@ class Assistant:
         )
 
     async def ask(self, thread_id: str, message: str) -> Reply:
+        """Answer the user's message.
+
+        The message is redacted before it enters the conversation, so the model, the hooks and the
+        stored conversation all see the same redacted text (#46).
+        """
         [redacted] = self._redactor.redact([HumanMessage(message)])
-        return await self._run(thread_id, {"messages": [("user", message)]}, redacted.text)
+        return await self._run(thread_id, {"messages": [redacted]}, redacted.text)
 
     async def retry(self, thread_id: str) -> Reply:
         """Answer the last message again after a failure, usually with another model."""
@@ -111,7 +116,7 @@ class Assistant:
         END is the last event. Closing the events before it stops the turn.
         """
         [redacted] = self._redactor.redact([HumanMessage(message)])
-        return self._streamed(thread_id, {"messages": [("user", message)]}, redacted.text)
+        return self._streamed(thread_id, {"messages": [redacted]}, redacted.text)
 
     def stream_retry(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
         """Like retry, as events."""

@@ -236,12 +236,15 @@ def database(postgres):
 
 @pytest.fixture
 def empty_database(postgres):
-    """Start with empty tables. Truncating needs the owner: the app role may not delete history."""
+    """Start with empty tables. Truncating needs the owner: the app role may not delete history.
+
+    What the migrations record about themselves stays.
+    """
     with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
         tables = owner.execute(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
             " WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition"
-            " AND c.relname NOT IN ('alembic_version', 'partitioned_tables')"
+            " AND c.relname NOT IN ('alembic_version', 'checkpoint_migrations', 'partitioned_tables')"
         ).fetchall()
         names = sql.SQL(", ").join(sql.Identifier(name) for (name,) in tables)
         owner.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(names))
