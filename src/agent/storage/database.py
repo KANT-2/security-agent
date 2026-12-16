@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import TracebackType
@@ -14,11 +15,14 @@ class Database:
 
     It connects as the app role. On logs, that role may only read and add rows: changing or
     deleting them is refused by the database itself, not only by the code. Every session uses
-    UTC, so timestamps read back the same whoever wrote them.
+    UTC, so timestamps read back the same whoever wrote them. It connects on first use, so a
+    command that never touches the database does not need it to be up.
     """
 
     def __init__(self, url: str, *, max_size: int = 10, timeout: float = 10.0) -> None:
         self._timeout = timeout
+        self._opened = False
+        self._lock = threading.Lock()
         self._pool = ConnectionPool(
             url,
             min_size=1,
@@ -30,12 +34,16 @@ class Database:
 
     def open(self) -> None:
         """Connect, or raise DatabaseError without the connection string or the server's reply."""
-        try:
-            self._pool.open(wait=True, timeout=self._timeout)
-        except PoolTimeout:
-            # The cause names the host and the user, so it is not chained.
-            self._pool.close()
-            raise DatabaseError("Could not connect to the database") from None
+        with self._lock:
+            if self._opened:
+                return
+            try:
+                self._pool.open(wait=True, timeout=self._timeout)
+            except PoolTimeout:
+                # The cause names the host and the user, so it is not chained.
+                self._pool.close()
+                raise DatabaseError("Could not connect to the database") from None
+            self._opened = True
 
     def close(self) -> None:
         self._pool.close()
@@ -55,6 +63,7 @@ class Database:
     @contextmanager
     def transaction(self) -> Iterator[psycopg.Connection]:
         """A connection whose work is committed at the end, or rolled back on an exception."""
+        self.open()
         try:
             with self._pool.connection() as connection:
                 yield connection

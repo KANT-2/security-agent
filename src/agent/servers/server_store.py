@@ -1,24 +1,86 @@
 from pathlib import Path
 
+import psycopg
+
 from agent.servers.server import Server
+from agent.servers.server_error import ServerError
+from agent.storage import Database
+
+COLUMNS = "name, address, account, key_path, host_key, port, library_roots"
 
 
 class ServerStore:
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    """The registered servers: the only ones the agent connects to (SEC-02).
 
-    def add(self, server: Server) -> None:
+    `actor` is the administrator who made a change, or None from the command line, where who ran
+    it cannot be told. Every registration and removal is kept in server_events.
+    """
+
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def add(self, server: Server, *, actor: int | None = None) -> None:
         """Register a server. Raises ServerError if the name is already taken."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            try:
+                connection.execute(
+                    f"INSERT INTO servers ({COLUMNS}, registered_by)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        server.name,
+                        server.address,
+                        server.user,
+                        str(server.key_path),
+                        server.host_key,
+                        server.port,
+                        list(server.library_roots),
+                        actor,
+                    ),
+                )
+            except psycopg.errors.UniqueViolation:
+                raise ServerError(f"The name {server.name!r} is already registered") from None
+            except psycopg.errors.CheckViolation:
+                raise ServerError(
+                    "A server name is letters, digits, dots, dashes and underscores, and a port"
+                    " is 1 to 65535"
+                ) from None
+            _record(connection, server.name, "register", actor)
 
     def get(self, name: str) -> Server:
         """Return a registered server. Raises ServerError for any other name or address (SEC-02)."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                f"SELECT {COLUMNS} FROM servers WHERE name = %s", (name,)
+            ).fetchone()
+        if row is None:
+            # The text is not echoed: it may be an address the user typed (SEC-04).
+            raise ServerError("No server is registered under that name")
+        return _server(row)
 
     def all(self) -> list[Server]:
         """Return all registered servers, ordered by name."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            rows = connection.execute(f"SELECT {COLUMNS} FROM servers ORDER BY name").fetchall()
+        return [_server(row) for row in rows]
 
-    def remove(self, name: str) -> None:
+    def remove(self, name: str, *, actor: int | None = None) -> None:
         """Unregister a server. Raises ServerError if it is not registered."""
-        raise NotImplementedError
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "DELETE FROM servers WHERE name = %s RETURNING name", (name,)
+            ).fetchone()
+            if row is None:
+                raise ServerError("No server is registered under that name")
+            _record(connection, name, "remove", actor)
+
+
+def _server(row: tuple) -> Server:
+    name, address, account, key_path, host_key, port, library_roots = row
+    return Server(name, address, account, Path(key_path), host_key, port, tuple(library_roots))
+
+
+def _record(connection: psycopg.Connection, server: str, action: str, actor: int | None) -> None:
+    connection.execute(
+        "INSERT INTO server_events (server, action, actor_id) VALUES (%s, %s, %s)",
+        (server, action, actor),
+    )

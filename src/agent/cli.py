@@ -18,7 +18,7 @@ from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 from agent.storage import Database, DatabaseError, upgrade
-from agent.users import UserError, UserStore
+from agent.users import UserError
 from agent.web import LOCAL_HOSTS, create_app
 
 # The built React app, when the agent runs from its repository.
@@ -126,21 +126,17 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
     upgrade(database_owner_url(), database_app_role())
-    with Database(database_url()) as database:
-        created = database.ensure_partitions()
+    created = app.database.ensure_partitions()
     print(f"The database is up to date. Created {created} monthly partitions.")
 
 
 async def create_admin(app: Application, args: argparse.Namespace) -> None:
-    with Database(database_url()) as database:
-        user = UserStore(database).create_admin(args.login)
+    user = app.users.create_admin(args.login)
     print(f"Created the administrator {user.login}. They approve other users on the web page.")
 
 
 async def list_users(app: Application, args: argparse.Namespace) -> None:
-    with Database(database_url()) as database:
-        users = UserStore(database).all()
-    for user in users:
+    for user in app.users.all():
         print(f"{user.login}  {user.role}  {user.status}")
 
 
@@ -287,7 +283,13 @@ def main() -> int:
     args = build_parser().parse_args()
     load_dotenv(find_dotenv(usecwd=True))
     try:
-        asyncio.run(args.handler(Application(data_dir()), args))
+        data = data_dir()
+        # Connects on first use: commands that do not touch the database work without it.
+        database = Database(database_url())
+        try:
+            asyncio.run(args.handler(Application(data, database), args))
+        finally:
+            database.close()
     except (
         ServerError,
         UnknownError,

@@ -22,8 +22,8 @@ WEB1 = Server("web1", "10.0.0.1", "scan", Path("/home/admin/.ssh/scan"), "ssh-ed
 
 
 @pytest.fixture
-def application(tmp_path, monkeypatch):
-    application = Application(tmp_path)
+def application(tmp_path, database, monkeypatch):
+    application = Application(tmp_path, database)
     monkeypatch.setattr(application.servers, "all", lambda: [WEB1])
     monkeypatch.setattr(application.servers, "get", lambda name: _get(name))
     # Not filled in yet; the assistant tests stand in for them the same way.

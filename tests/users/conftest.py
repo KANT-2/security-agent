@@ -4,7 +4,7 @@ from agent.users import PreferenceStore, SessionStore, UserStore
 
 
 @pytest.fixture(autouse=True)
-def _clean(no_users):
+def _clean(empty_database):
     pass
 
 
