@@ -132,13 +132,20 @@ def test_text_in_a_tool_result_cannot_be_saved(
     )
     model = add_model("a", check, remember("detail", "short"), AIMessage("web1 is fine"))
     asyncio.run(start(model).ask("t1", "Check web1", user=kim))
+    assert "remember_preference" in add_model.tools[0]
+    # After reading the tool result the model is not offered the tool, nor told of it.
+    assert "remember_preference" not in add_model.tools[1]
     assert "remember_preference" not in prompt(add_model.sent[1])
+    # Called anyway, it refuses.
+    [_, refused] = tool_results(add_model.sent[2])
+    assert refused == "Rejected: settings cannot be saved after reading tool results"
     assert preferences.get(kim) == {}
 
 
 def test_turn_without_a_user_remembers_nothing(start, add_model, preferences, kim, lee):
     model = add_model("a", remember("detail", "short"), AIMessage("Sorry"))
     asyncio.run(start(model).ask("t1", "Keep your answers short"))
+    assert "remember_preference" not in add_model.tools[0]
     assert "remember_preference" not in prompt(add_model.sent[0])
     assert preferences.get(kim) == preferences.get(lee) == {}
 
