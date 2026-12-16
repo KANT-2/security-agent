@@ -1,11 +1,13 @@
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from types import TracebackType
 from typing import Self
 
 import psycopg
-from psycopg_pool import ConnectionPool, PoolTimeout
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool, ConnectionPool, PoolTimeout
 
 from agent.storage.database_error import DatabaseError
 
@@ -69,6 +71,40 @@ class Database:
                 yield connection
         except PoolTimeout:
             raise DatabaseError("No database connection became free in time") from None
+
+    @asynccontextmanager
+    async def checkpointer(self, *, max_size: int = 10) -> AsyncIterator[AsyncPostgresSaver]:
+        """The LangGraph checkpointer that keeps the state of conversations here (#46).
+
+        The library needs async connections, so it gets a pool of its own: the same database,
+        as the same role. Its tables come from the migrations, and setup() is never called,
+        because the app role may not create tables. On Windows the event loop must be a
+        SelectorEventLoop: psycopg cannot run async on the default one.
+        """
+        pool: AsyncConnectionPool = AsyncConnectionPool(
+            self._pool.conninfo,
+            min_size=1,
+            max_size=max_size,
+            timeout=self._timeout,
+            open=False,
+            # What the library asks of its connections.
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+                "options": "-c TimeZone=UTC",
+            },
+        )
+        try:
+            await pool.open(wait=True, timeout=self._timeout)
+        except PoolTimeout:
+            # The cause names the host and the user, so it is not chained.
+            await pool.close()
+            raise DatabaseError("Could not connect to the database") from None
+        try:
+            yield AsyncPostgresSaver(pool)
+        finally:
+            await pool.close()
 
     def ensure_partitions(self, months_ahead: int = 2) -> int:
         """Create the monthly partitions of every log up to `months_ahead` months from now.
