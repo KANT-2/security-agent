@@ -34,3 +34,17 @@ def test_unregistered_server_loses_its_activations(tmp_path, database, monkeypat
     app.unregister("web1")
     # Activations go first, so a server registered later under the name never inherits them.
     assert calls == [("forget", "web1"), ("remove", "web1")]
+
+
+def test_conversations_build_assistants_of_the_chosen_model(tmp_path, database, monkeypatch):
+    app = Application(tmp_path, database)
+    built = []
+    monkeypatch.setattr(
+        app, "assistant", lambda model, saver, effort: built.append((model, saver, effort))
+    )
+    checkpointer = object()
+    conversations = app.conversations(checkpointer)
+    conversations.start("a:x", "1").close()
+    conversations.start("a:x", "2").close()
+    conversations.start("a:x", "3", "high").close()
+    assert built == [("a:x", checkpointer, None), ("a:x", checkpointer, "high")]

@@ -1,0 +1,240 @@
+/**
+ * Made-up answers for `?preview` in development, so the screen can be seen without a server or a
+ * model. Nothing here is built into the app: main.tsx loads it only in the development server.
+ */
+
+type Event = [name: string, data: object, delay?: number]
+
+const PREVIOUS = `# Telnet must not listen.
+facts["port.23.open"] == true`
+
+const SOURCE = `# Telnet must not listen, on its own port or the usual spare one.
+facts["port.23.open"] == true
+  or facts["port.2323.open"] == true`
+
+const DETAIL = {
+  name: 'telnet_open',
+  version: 2,
+  author: 'model',
+  activation: 'draft',
+  source: SOURCE,
+  previous_source: PREVIOUS,
+  examples: [
+    { expected: 'vulnerable', facts: { 'port.23.open': true, 'port.2323.open': false }, packages: [] },
+    { expected: 'vulnerable', facts: { 'port.23.open': false, 'port.2323.open': true }, packages: [] },
+    { expected: 'ok', facts: { 'port.23.open': false, 'port.2323.open': false }, packages: [] },
+    { expected: 'unknown', facts: {}, packages: [] },
+  ],
+}
+
+let decided = '결정하지 않았습니다'
+
+const DAY = 24 * 60 * 60 * 1000
+// Reasoning effort levels as LangChain's model profiles give them.
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const MODEL = (
+  id: string,
+  name: string,
+  provider: string,
+  label: string,
+  destination: string,
+  efforts: string[] = [],
+  default_effort: string | null = null,
+) => ({
+  id: `${provider}:${id}`,
+  name,
+  provider,
+  provider_label: label,
+  destination,
+  efforts,
+  default_effort,
+})
+const MODELS = [
+  MODEL('claude-fable-5-2', 'Claude Fable 5.2', 'anthropic', 'Anthropic', 'Anthropic', CLAUDE_EFFORTS, 'high'),
+  MODEL('claude-opus-5-5', 'Claude Opus 5.5', 'anthropic', 'Anthropic', 'Anthropic', CLAUDE_EFFORTS, 'medium'),
+  MODEL('claude-sonnet-5-5', 'Claude Sonnet 5.5', 'anthropic', 'Anthropic', 'Anthropic', CLAUDE_EFFORTS, 'high'),
+  MODEL('claude-haiku-5-5', 'Claude Haiku 5.5', 'anthropic', 'Anthropic', 'Anthropic'),
+  MODEL('gpt-6.3-astra', 'GPT-6.3 Astra', 'openai', 'OpenAI', 'OpenAI'),
+  MODEL('gpt-6.2-sol', 'GPT-6.2 Sol', 'openai', 'OpenAI', 'OpenAI', ['low', 'medium', 'high', 'xhigh', 'max']),
+  MODEL('gemini-4-carbon', 'Gemini 4 Carbon', 'google_genai', 'Google', 'Google', ['low', 'medium', 'high'], 'medium'),
+  MODEL('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'google_genai', 'Google', 'Google', ['low', 'medium', 'high', 'xhigh'], 'high'),
+  MODEL('qwen3:32b', 'qwen3:32b', 'openai_compatible', 'OpenAI-compatible server', 'llm.internal:8000'),
+]
+
+// Earlier conversations, as the server would list and return them.
+const user = (text: string) => ({ role: 'user', parts: [{ kind: 'text', text, tool: '' }] })
+const agent = (...parts: [string, string][]) => ({
+  role: 'agent',
+  parts: parts.map(([kind, value]) => (kind === 'tool' ? { kind, text: '', tool: value } : { kind, text: value, tool: '' })),
+})
+const conversations = new Map<string, { title: string; updated: number; entries: object[] }>([
+  [
+    'preview-ssh',
+    {
+      title: 'db1의 SSH 설정 점검 결과 설명해 줘',
+      updated: Date.now() - DAY,
+      entries: [
+        user('db1의 SSH 설정 점검 결과 설명해 줘'),
+        agent(
+          ['tool', 'scan_server'],
+          ['text', 'db1의 최신 스냅숏에서 `PermitRootLogin`이 `yes`라서 **취약**입니다. root로 바로 로그인할 수 있으니 `no`나 `prohibit-password`로 바꾸기를 권합니다.'],
+        ),
+      ],
+    },
+  ],
+  [
+    'preview-kernel',
+    {
+      title: 'mail1 커널 CVE 해당 여부',
+      updated: Date.now() - 9 * DAY,
+      entries: [
+        user('mail1 커널 CVE 해당 여부'),
+        agent(['tool', 'list_facts'], ['text', '커널 버전은 사실 목록에 있지만 mail1의 마지막 수집이 실패해 **확인 불가**입니다.']),
+      ],
+    },
+  ],
+])
+
+export function installPreviewApi() {
+  const real = window.fetch.bind(window)
+  window.fetch = async (input, init) => {
+    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const url = new URL(href, location.href)
+    if (!url.pathname.startsWith('/api/')) return real(input, init)
+    await wait(150)
+    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    return answer(url.pathname, init?.method ?? 'GET', body)
+  }
+}
+
+function answer(path: string, method: string, body: Record<string, unknown>): Response {
+  if (path === '/api/models') return json(MODELS)
+  if (path === '/api/chat' && method === 'POST') return json({ id: crypto.randomUUID().replaceAll('-', '') })
+  if (path === '/api/chat') {
+    return json(
+      [...conversations]
+        .map(([thread_id, c]) => ({ thread_id, title: c.title, updated: new Date(c.updated).toISOString() }))
+        .sort((a, b) => b.updated.localeCompare(a.updated)),
+    )
+  }
+  const thread = /^\/api\/chat\/([^/]+)$/.exec(path)?.[1]
+  if (thread && method === 'DELETE') {
+    conversations.delete(thread)
+    return new Response(null, { status: 204 })
+  }
+  if (thread) {
+    const found = conversations.get(thread)
+    if (!found) return json({ detail: 'No such conversation' }, 404)
+    return json({ thread_id: thread, title: found.title, entries: found.entries, requests: [] })
+  }
+  if (path === '/api/servers') {
+    return json(['web1', 'db1', 'mail1'].map((name) => ({ name, user: 'scan', address: 'preview', port: 22 })))
+  }
+  if (path === '/api/checks/telnet_open/2') return json(DETAIL)
+  if (path === '/api/checks/telnet_open/2/activate') {
+    decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
+    return json({ ...DETAIL, activation: 'active' })
+  }
+  if (path === '/api/checks/telnet_open/2/dismiss') {
+    decided = 'Dismiss되었습니다'
+    return json({ ...DETAIL, activation: 'dismissed' })
+  }
+  if (path.endsWith('/messages')) {
+    const id = path.split('/')[3]
+    const text = String(body.text)
+    const known = conversations.get(id)
+    conversations.set(id, { title: known?.title ?? text.slice(0, 40), updated: Date.now(), entries: known?.entries ?? [user(text)] })
+    return text.includes('거부') ? stream(REFUSAL) : stream(firstTurn())
+  }
+  if (path.endsWith('/retry')) return stream(words('다른 모델로 다시 답합니다. 무엇을 확인할까요?'))
+  if (path.endsWith('/resume')) return stream(secondTurn(body.answers as Record<string, string[]>))
+  return json({ detail: `Preview has no answer for ${path}` }, 404)
+}
+
+const REFUSAL: Event[] = [
+  ['model_failure', { kind: 'refusal', reason: 'The model declined to answer this request.' }, 600],
+  ['end', { reports: [], stop_reason: '' }],
+]
+
+function firstTurn(): Event[] {
+  decided = '결정하지 않았습니다'
+  return [
+    ...words('telnet 포트가 열려 있으면 취약으로 판정하는 점검을 고치겠습니다. 먼저 사실 목록을 확인합니다.'),
+    ...tool('list_facts'),
+    ...words(
+      '사실 목록에 `port.23.open`과 `port.2323.open`이 있습니다. 1판은 23번만 보았으니, 2323번도 보도록 고치고 예시로 검증합니다.',
+    ),
+    ...tool('write_check'),
+    ...tool('run_check'),
+    ...words(
+      '\n\nweb1의 최신 스냅숏으로 판정한 결과는 이렇습니다.\n\n| 서버 | 판정 | 근거 |\n|---|---|---|\n| web1 | **취약** | 2323번 포트가 열려 있음 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
+    ),
+    ['tool_start', { tool: 'request_activation' }, 400],
+    [
+      'activation_request',
+      {
+        requests: [
+          { id: crypto.randomUUID(), type: 'activation', check: 'telnet_open', version: 2, source: SOURCE, server: 'web1' },
+          {
+            id: crypto.randomUUID(),
+            type: 'question',
+            header: '다시 수집',
+            question: '어느 서버를 다시 수집할까요?',
+            multi_select: true,
+            options: [
+              { label: 'web1', description: '방금 취약으로 판정한 웹 서버' },
+              { label: 'db1', description: '마지막 수집 3일 전' },
+              { label: 'mail1', description: '마지막 수집 9일 전' },
+            ],
+          },
+        ],
+      },
+      200,
+    ],
+    ['end', { reports: [], stop_reason: '' }],
+  ]
+}
+
+function secondTurn(answers: Record<string, string[]> = {}): Event[] {
+  const chosen = Object.values(answers).flat()
+  const servers = chosen.length ? chosen.join(', ') : '고른 서버가 없어 web1'
+  return [
+    ...words(`telnet_open 2판은 ${decided}. ${servers}을(를) 다시 수집합니다.`),
+    ...tool('scan_server'),
+    ...words('\n\n수집을 마쳤습니다. 새 스냅숏에서도 web1의 2323번 포트가 열려 있어 **취약**입니다. 확인할 수 없었던 항목은 없습니다.'),
+    ['end', { reports: [], stop_reason: '' }],
+  ]
+}
+
+function words(text: string): Event[] {
+  return text.split(/(?<= )/).map((word) => ['text', { text: word }, 35])
+}
+
+function tool(name: string): Event[] {
+  return [
+    ['tool_start', { tool: name }, 250],
+    ['tool_end', { tool: name }, 900],
+  ]
+}
+
+function stream(events: Event[]): Response {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream({
+    async start(controller) {
+      for (const [name, data, delay = 0] of events) {
+        await wait(delay)
+        controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`))
+      }
+      controller.close()
+    },
+  })
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}

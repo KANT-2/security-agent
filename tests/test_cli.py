@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
+from fastapi.testclient import TestClient
 
 from agent import cli
 from agent.access import HostKey, OperatingSystem
@@ -72,6 +73,23 @@ def test_scheduled_scan_accepts_only_known_channels(app, run, capsys):
     app.scheduled_scan.run.assert_awaited_once_with(["email", "slack"], collect=True)
     with pytest.raises(SystemExit):
         run("scheduled-scan", "--notify", "fax")
+
+
+def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
+    """WEB-01: until users and login are decided."""
+    configs = []
+
+    async def serve(server):
+        configs.append(server.config)
+
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web", "--port", "8123", "--allow-host", "abc-8123.devtunnels.ms") == 0
+    [config] = configs
+    assert (config.host, config.port) == ("127.0.0.1", 8123)
+    # A proxy's name is accepted; it still listens only on this computer.
+    client = TestClient(config.app, headers={"X-Vuln-Agent": "1"})
+    response = client.get("/api/models", headers={"Host": "abc-8123.devtunnels.ms"})
+    assert response.status_code == 200
 
 
 def test_advisories_only_does_not_collect(app, run):

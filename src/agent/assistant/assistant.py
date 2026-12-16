@@ -1,24 +1,48 @@
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import aclosing
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
+from agent.assistant.compaction_middleware import CompactionMiddleware
+from agent.assistant.event_kind import EventKind
+from agent.assistant.hook_model import HookModel
+from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
+from agent.assistant.prompt_builder import PromptBuilder
+from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddleware
 from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
+from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
-from agent.assistant.system_prompt import SYSTEM_PROMPT
-from agent.models import create_model
+from agent.assistant.stream_event import StreamEvent
+from agent.assistant.summarizer import Summarizer
+from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
+from agent.assistant.task_context import CURRENT_TASK, TaskContext
+from agent.assistant.task_end import TaskEnd
+from agent.assistant.task_outcome import TaskOutcome
+from agent.assistant.task_runner import TaskRunner
+from agent.assistant.task_start import TaskStart
+from agent.assistant.verdict_middleware import VerdictMiddleware
+from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
 
 
 class Assistant:
     """Conversations with the model the user picked. There is no default model (MDL-01).
 
     To continue a conversation with another model, create an Assistant with the same checkpointer.
-    Every method raises ModelFailureError if the model refuses or fails.
+    Every method raises ModelFailureError if the model refuses or fails. Each turn runs between
+    the prehooks and posthooks of the chat task (#45).
+
+    `effort` is the reasoning effort the user picked among the model's levels (MDL-01). It is a
+    setting of each call of the conversation, hooks included; without it the model runs at its
+    own default. Summaries keep the effort of their own task.
     """
 
     def __init__(
@@ -27,39 +51,231 @@ class Assistant:
         tools: list[BaseTool],
         redactor: Redactor,
         checkpointer: BaseCheckpointSaver[Any],
+        effort: str | None = None,
     ) -> None:
+        chat_model = create_model(model)
+        chat_effort = chosen_effort_settings(model, chat_model, effort)
+        summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
+        summarizer = Summarizer(HookModel(chat_model.bind(**summary_effort), redactor), redactor)
+        self._model = model
+        self._redactor = redactor
         self._agent = create_agent(
-            create_model(model),
+            chat_model,
             tools,
-            system_prompt=SYSTEM_PROMPT,
-            middleware=[RedactionMiddleware(redactor), ModelFailureMiddleware()],
+            # Redaction runs right after the prompt is built, so nothing after it sees an address
+            # (SEC-04).
+            middleware=[
+                CompactionMiddleware(chat_model, summarizer.summarize),
+                SystemPromptMiddleware(PromptBuilder(tools)),
+                RedactionMiddleware(redactor),
+                ReasoningEffortMiddleware(chat_effort),
+                ModelFailureMiddleware(),
+                VerdictMiddleware(),
+            ],
             checkpointer=checkpointer,
+            context_schema=TaskContext,
+        )
+        self._runner = TaskRunner(
+            PRE_HOOKS.get(ModelTask.CHAT, ()),
+            POST_HOOKS.get(ModelTask.CHAT, ()),
+            HookModel(chat_model.bind(**chat_effort), redactor),
         )
 
     async def ask(self, thread_id: str, message: str) -> Reply:
-        return await self._run(thread_id, {"messages": [("user", message)]})
+        [redacted] = self._redactor.redact([HumanMessage(message)])
+        return await self._run(thread_id, {"messages": [("user", message)]}, redacted.text)
 
     async def retry(self, thread_id: str) -> Reply:
         """Answer the last message again after a failure, usually with another model."""
         return await self._run(thread_id, None)
 
-    async def resume(self, thread_id: str) -> Reply:
-        """Continue after the administrator has decided on the activation requests (SRV-04).
+    async def resume(self, thread_id: str, answers: Mapping[str, Any] | None = None) -> Reply:
+        """Continue after the user has settled the requests of the last reply.
 
-        Every pending request is answered at once. The answer carries no decision: the tool reads
-        it from the store.
+        Every pending request is answered at once. An activation request's answer carries no
+        decision: the tool reads it from the store (SRV-04). `answers` holds the answers to
+        questions by request id; ids that are not pending are ignored.
         """
-        config = self._config(thread_id)
-        state = await self._agent.aget_state(config)
-        answers = {pending.id: True for pending in state.interrupts}
-        return await self._run(thread_id, Command(resume=answers))
+        return await self._run(thread_id, await self._resume_value(thread_id, answers))
 
-    async def _run(self, thread_id: str, value: Any) -> Reply:
-        result = await self._agent.ainvoke(value, self._config(thread_id))
+    def stream_ask(self, thread_id: str, message: str) -> AsyncGenerator[StreamEvent, None]:
+        """Like ask, as events while the turn runs (#48). A failure is an event, not an error.
+
+        END is the last event. Closing the events before it stops the turn.
+        """
+        [redacted] = self._redactor.redact([HumanMessage(message)])
+        return self._streamed(thread_id, {"messages": [("user", message)]}, redacted.text)
+
+    def stream_retry(self, thread_id: str) -> AsyncGenerator[StreamEvent, None]:
+        """Like retry, as events."""
+        return self._streamed(thread_id, None)
+
+    async def stream_resume(
+        self, thread_id: str, answers: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """Like resume, as events."""
+        value = await self._resume_value(thread_id, answers)
+        async with aclosing(self._streamed(thread_id, value)) as events:
+            async for event in events:
+                yield event
+
+    async def _resume_value(
+        self, thread_id: str, answers: Mapping[str, Any] | None = None
+    ) -> Command[Any]:
+        state = await self._agent.aget_state(self._config(thread_id))
+        given = answers or {}
+        # A request without an answer, such as a skipped question, gets None.
+        return Command(resume={pending.id: given.get(pending.id) for pending in state.interrupts})
+
+    async def _streamed(
+        self, thread_id: str, value: Any, message: str = ""
+    ) -> AsyncGenerator[StreamEvent, None]:
+        # The events are made inside the run, so they pass through a queue to the caller.
+        queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
+
+        async def run() -> None:
+            try:
+                await queue.put(await self._run_with_events(thread_id, value, message, queue.put))
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(run())
+        try:
+            while (event := await queue.get()) is not None:
+                yield event
+            await task
+        finally:
+            # If the caller stopped listening, e.g. the browser closed the connection, stop the
+            # turn and wait until it has stopped, so that the next turn starts after it.
+            task.cancel()
+            await asyncio.wait([task])
+
+    async def _run_with_events(
+        self,
+        thread_id: str,
+        value: Any,
+        message: str,
+        emit: Callable[[StreamEvent], Awaitable[None]],
+    ) -> StreamEvent:
+        """Run the turn, emitting its events, and return the END event."""
+        try:
+            reply = await self._run(thread_id, value, message, emit)
+        except ModelFailureError as error:
+            await emit(
+                StreamEvent(EventKind.MODEL_FAILURE, failure=error.kind, reason=error.reason)
+            )
+            return StreamEvent(EventKind.END)
+        if reply.activation_requests:
+            requests = reply.activation_requests
+            await emit(StreamEvent(EventKind.ACTIVATION_REQUEST, activation_requests=requests))
+        return StreamEvent(EventKind.END, reports=reply.reports, stop_reason=reply.stop_reason)
+
+    async def _run(
+        self,
+        thread_id: str,
+        value: Any,
+        message: str = "",
+        emit: Callable[[StreamEvent], Awaitable[None]] | None = None,
+    ) -> Reply:
+        config = self._config(thread_id)
+        start = TaskStart(ModelTask.CHAT, thread_id, self._model, message)
+        seen = {m.id for m in await self._messages(config)}
+        context = TaskContext()
+
+        async def work() -> dict[str, Any]:
+            if emit is None:
+                return await self._agent.ainvoke(value, config, context=context)
+            return await self._stream(value, config, context, emit)
+
+        async def finish(result: dict[str, Any] | None, error: Exception | None) -> TaskEnd:
+            new = [m for m in await self._messages(config) if m.id not in seen]
+            replies = [m for m in new if isinstance(m, AIMessage)]
+            usage = [m.usage_metadata for m in replies if m.usage_metadata]
+            model_failed = isinstance(error, ModelFailureError)
+            if result is not None:
+                interrupted = bool(result.get("__interrupt__"))
+                outcome = TaskOutcome.ACTIVATION_REQUEST if interrupted else TaskOutcome.ANSWER
+            else:
+                outcome = TaskOutcome.FAILED
+            return TaskEnd(
+                start,
+                outcome,
+                tools=tuple(call["name"] for m in replies for call in m.tool_calls),
+                reports=tuple(context.reports),
+                # The context counts the calls outside the conversation: hooks and summaries.
+                input_tokens=sum(u["input_tokens"] for u in usage) + context.input_tokens,
+                output_tokens=sum(u["output_tokens"] for u in usage) + context.output_tokens,
+                failure=error.kind if isinstance(error, ModelFailureError) else None,
+                error=type(error).__name__ if error and not model_failed else "",
+            )
+
+        task = CURRENT_TASK.set(context)
+        try:
+            end, result = await self._runner.run(start, work, finish)
+        finally:
+            CURRENT_TASK.reset(task)
+        if result is None:
+            return Reply(stop_reason=end.stop_reason)
         if interrupts := result.get("__interrupt__"):
-            return Reply(activation_requests=tuple(pending.value for pending in interrupts))
-        return Reply(result["messages"][-1].text)
+            # The id lets the screen tell the requests apart and answer each one.
+            pending = [{"id": request.id, **request.value} for request in interrupts]
+            requests = _in_call_order(pending, result["messages"])
+            return Reply(activation_requests=requests, reports=end.reports)
+        return Reply(result["messages"][-1].text, reports=end.reports)
+
+    async def _stream(
+        self,
+        value: Any,
+        config: RunnableConfig,
+        context: TaskContext,
+        emit: Callable[[StreamEvent], Awaitable[None]],
+    ) -> dict[str, Any]:
+        """Run the turn and emit its events. Returns what ainvoke would have returned."""
+        interrupts: list[Any] = []
+        async for mode, chunk in self._agent.astream(
+            value, config, context=context, stream_mode=["messages", "updates"]
+        ):
+            if mode == "messages":
+                piece, metadata = chunk
+                # Only the answer: a summary (#51) is written in another node.
+                answer = metadata.get("langgraph_node") == "model"
+                if answer and isinstance(piece, AIMessageChunk) and piece.text:
+                    await emit(StreamEvent(EventKind.TEXT, text=piece.text))
+                continue
+            for node, update in chunk.items():
+                if node == "__interrupt__":
+                    interrupts.extend(update)
+                    continue
+                for done in update.get("messages", []) if isinstance(update, dict) else []:
+                    if node == "model" and isinstance(done, AIMessage):
+                        for call in done.tool_calls:
+                            await emit(StreamEvent(EventKind.TOOL_START, tool=call["name"]))
+                    elif node == "tools" and isinstance(done, ToolMessage):
+                        await emit(StreamEvent(EventKind.TOOL_END, tool=done.name or ""))
+        return {"messages": await self._messages(config), "__interrupt__": tuple(interrupts)}
+
+    async def _messages(self, config: RunnableConfig) -> list[AnyMessage]:
+        state = await self._agent.aget_state(config)
+        return list(state.values.get("messages", []))
 
     @staticmethod
     def _config(thread_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": thread_id}}
+
+
+def _in_call_order(
+    requests: list[dict[str, Any]], messages: list[AnyMessage]
+) -> tuple[dict[str, Any], ...]:
+    """Requests in the order the model asked for them. Activation requests are matched to their
+    tool calls; others go last.
+
+    Tool calls run at the same time, so the requests can come in any order.
+    """
+    asked = next(m for m in reversed(messages) if isinstance(m, AIMessage) and m.tool_calls)
+    calls = [(c["args"].get("name"), c["args"].get("version")) for c in asked.tool_calls]
+
+    def position(request: dict[str, Any]) -> int:
+        key = (request.get("check"), request.get("version"))
+        return calls.index(key) if key in calls else len(calls)
+
+    return tuple(sorted(requests, key=position))

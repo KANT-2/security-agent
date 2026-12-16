@@ -1,0 +1,52 @@
+from collections.abc import Sequence
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent.application import Application
+from agent.checks import CheckError
+from agent.probes import FactError
+from agent.servers import ServerError
+from agent.web.chat_routes import chat_router
+from agent.web.check_routes import check_router
+from agent.web.model_routes import model_router
+from agent.web.request_guard import RequestGuard
+from agent.web.server_routes import server_router
+
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def create_app(
+    application: Application, *, frontend: Path | None = None, hosts: Sequence[str] = LOCAL_HOSTS
+) -> FastAPI:
+    """Build the web app for one computer: users and login are not decided yet (WEB-01).
+
+    `frontend` is the built React app. It is served from the same address, so no cross-origin
+    access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
+    trust, such as VS Code port forwarding. Conversations are kept in memory and end when the app
+    stops.
+    """
+    # The interactive API pages load scripts from the internet, so they are left out.
+    app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None)
+    app.add_middleware(RequestGuard, hosts=hosts)
+    for error in (ServerError, CheckError, FactError, ValueError):
+        app.add_exception_handler(error, _rejected)
+    app.add_exception_handler(NotImplementedError, _not_implemented)
+    app.include_router(chat_router(application, InMemorySaver()))
+    app.include_router(check_router(application))
+    app.include_router(server_router(application))
+    app.include_router(model_router())
+    if frontend is not None and frontend.is_dir():
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+    return app
+
+
+async def _rejected(request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=400)
+
+
+async def _not_implemented(request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": "Not implemented yet"}, status_code=501)
