@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from agent.access import OperatingSystem
 from agent.packages import Inventory, Package
 from agent.results import Unknown, UnknownReason
+from agent.servers import Server, ServerStore
 from agent.snapshots import Snapshot, SnapshotStore
 
 NOW = datetime.now(UTC).replace(microsecond=0)
@@ -36,7 +38,18 @@ def _snapshot(at: datetime, server: str = "web1") -> Snapshot:
 
 
 @pytest.fixture
-def store(database, empty_database):
+def servers(database, empty_database, postgres):
+    """web1 and web2, registered a day before the snapshots of these tests."""
+    servers = ServerStore(database)
+    for n, name in enumerate(("web1", "web2"), start=5):
+        servers.add(Server(name, f"10.0.0.{n}", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"))
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        owner.execute("UPDATE servers SET registered_at = %s", (NOW - timedelta(days=1),))
+    return servers
+
+
+@pytest.fixture
+def store(database, servers):
     return SnapshotStore(database)
 
 
@@ -55,6 +68,24 @@ def test_latest_snapshot_is_the_newest(database, store):
 def test_server_never_collected_has_no_snapshot(store):
     """latest returns None."""
     assert store.latest("web1") is None
+
+
+def test_unregistered_server_has_no_snapshot(store, servers):
+    """Its snapshots stay, but nothing is judged on them."""
+    store.save(_snapshot(NOW))
+    servers.remove("web1")
+    assert store.latest("web1") is None
+
+
+def test_server_registered_again_starts_without_snapshots(store, servers):
+    """Another server under the same name is not judged on its predecessor's snapshot (#81)."""
+    store.save(_snapshot(NOW))
+    servers.remove("web1")
+    servers.add(Server("web1", "10.0.0.9", "scan", Path("/keys/scan"), "ssh-ed25519 BBBB"))
+    assert store.latest("web1") is None
+    collected = datetime.now(UTC) + timedelta(seconds=1)
+    store.save(_snapshot(collected))
+    assert store.latest("web1") == _snapshot(collected)
 
 
 @pytest.mark.skip(reason="CHK-06: to do")
