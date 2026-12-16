@@ -83,6 +83,23 @@ def test_task_model_is_bound_to_the_task_effort():
     assert model.kwargs == {"reasoning_effort": "high"}
 
 
+def test_tools_are_bound_together_with_the_effort():
+    """Tools bound to create_task_model's result lose the effort (#90), so bind both at once.
+
+    If the first assertion fails, LangChain keeps the effort now and the note in
+    create_task_model and docs/design/reasoning-effort.md can go.
+    """
+    spec = "anthropic:claude-opus-5-5"
+    answer = {"name": "answer", "description": "The answer", "input_schema": {"type": "object"}}
+
+    lost = create_task_model(spec, ModelTask.CLASSIFY).bind_tools([answer])
+    assert "reasoning_effort" not in lost.kwargs
+
+    model = create_model(spec)
+    kept = model.bind_tools([answer], **effort_settings(spec, model, ModelTask.CLASSIFY))
+    assert kept.kwargs["reasoning_effort"] == "low"
+
+
 def test_providers_that_say_nothing_get_no_effort(monkeypatch):
     class Provider(ModelProvider):
         name = label = destination = "plain"
