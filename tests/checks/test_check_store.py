@@ -120,6 +120,20 @@ def test_version_applied_to_all_servers_is_active_everywhere(store, servers):
     assert store.activation("ports", 1) == Activation()
 
 
+def test_version_narrowed_to_one_server_is_not_offered_for_new_servers(store):
+    """Only a version still applied to all servers since it was last chosen so is offered."""
+    _save(store)
+    store.activate("ports", 1)
+    store.deactivate("ports", 1, "web1")
+    assert [(c.name, c.version) for c in store.activated_on_all_servers()] == [("ports", 1)]
+    store.deactivate("ports", 1, "db1")
+    store.activate("ports", 1, "web1")
+    assert store.activated_on_all_servers() == []
+    store.activate("ports", 1)
+    store.dismiss("ports", 1)
+    assert store.activated_on_all_servers() == []
+
+
 def test_new_version_waits_for_its_own_activation(store):
     """Until it is activated, the earlier active version keeps being used."""
     _save(store)
@@ -164,6 +178,16 @@ def test_unregistered_server_loses_its_activations(store, servers):
     assert store.activation("one", 1) == Activation()
 
 
+def test_server_registered_again_does_not_inherit_activations(store, servers):
+    """Even an activation left behind, as when it lands while the server is unregistered."""
+    _save(store)
+    store.activate("ports", 1, "web1")
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert _active(store, "web1") == []
+    assert store.activation("ports", 1).servers == ()
+
+
 def test_changes_are_recorded_with_who_made_them(database, store):
     admin = UserStore(database).create_admin("admin").id
     _save(store)
@@ -204,6 +228,8 @@ def test_unknown_versions_are_refused(store):
         "DELETE FROM check_activations",
         "UPDATE check_activations SET version = 2",
         "UPDATE check_activations SET name = 'other'",
+        "UPDATE check_activation_servers SET server = 'app1'",
+        "UPDATE check_activation_servers SET version = 2",
     ],
 )
 def test_versions_and_history_cannot_be_rewritten(database, store, statement):

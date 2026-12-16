@@ -17,6 +17,9 @@ from agent.snapshots import Snapshot
 from agent.storage import Database
 
 _NO_VERSION = "No such version of the check"
+# A server's rows count only if made after it was registered under its name: older ones are left
+# from another server of that name (#38).
+_REGISTERED = "JOIN servers g ON g.name = s.server AND g.registered_at <= s.created_at"
 
 
 class CheckStore:
@@ -128,8 +131,8 @@ class CheckStore:
                 (name, version),
             ).fetchone()
             servers = connection.execute(
-                "SELECT server FROM check_activation_servers"
-                " WHERE name = %s AND version = %s ORDER BY server",
+                f"SELECT s.server FROM check_activation_servers s {_REGISTERED}"
+                " WHERE s.name = %s AND s.version = %s ORDER BY s.server",
                 (name, version),
             ).fetchall()
         return Activation(ActivationState(state), tuple(s for (s,) in servers))
@@ -155,6 +158,12 @@ class CheckStore:
             if not chosen:
                 raise CheckError("No server is registered")
             _set_state(connection, name, version, ActivationState.ACTIVE)
+            if server is None:
+                connection.execute(
+                    "UPDATE check_activations SET all_servers = true"
+                    " WHERE name = %s AND version = %s",
+                    (name, version),
+                )
             action = "activate" if server is not None else "activate_all"
             with connection.cursor() as cursor:
                 cursor.executemany(
@@ -202,7 +211,7 @@ class CheckStore:
             if removed.rowcount == 0:
                 raise CheckError("The version is not active on that server")
             _record(connection, name, version, "deactivate", server, actor)
-            _draft_if_unused(connection)
+            _draft_if_unused(connection, [(name, version)])
 
     def active_for(self, server: str) -> list[Check]:
         """Return the checks that take part in scheduled verdicts on a server.
@@ -214,7 +223,7 @@ class CheckStore:
             rows = connection.execute(
                 "SELECT DISTINCT ON (c.name) c.name, c.source, c.author, c.version FROM checks c"
                 " WHERE c.author = 'admin' OR EXISTS (SELECT 1 FROM check_activations a"
-                " JOIN check_activation_servers s USING (name, version)"
+                f" JOIN check_activation_servers s USING (name, version) {_REGISTERED}"
                 " WHERE a.name = c.name AND a.version = c.version AND a.state = 'active'"
                 " AND s.server = %s)"
                 " ORDER BY c.name, c.version DESC",
@@ -231,11 +240,8 @@ class CheckStore:
         with self.database.transaction() as connection:
             rows = connection.execute(
                 "SELECT c.name, c.source, c.author, c.version FROM checks c"
-                " JOIN check_activations a USING (name, version) WHERE a.state = 'active'"
-                " AND (SELECT e.action FROM check_activation_events e"
-                " WHERE e.name = c.name AND e.version = c.version"
-                " AND e.action IN ('activate_all', 'deactivate_all', 'dismiss')"
-                " ORDER BY e.id DESC LIMIT 1) = 'activate_all'"
+                " JOIN check_activations a USING (name, version)"
+                " WHERE a.state = 'active' AND a.all_servers"
                 " ORDER BY c.name, c.version DESC"
             ).fetchall()
         return [_check(row) for row in rows]
@@ -247,13 +253,21 @@ class CheckStore:
         same name never inherits them.
         """
         with self.database.transaction() as connection:
+            # Lock the versions first, in a fixed order, as activate and deactivate do: one
+            # activated on another server meanwhile is then seen, and stays active.
+            connection.execute(
+                "SELECT 1 FROM check_activations a WHERE EXISTS (SELECT 1 FROM"
+                " check_activation_servers s WHERE s.name = a.name AND s.version = a.version"
+                " AND s.server = %s) ORDER BY a.name, a.version FOR UPDATE",
+                (server,),
+            )
             removed = connection.execute(
                 "DELETE FROM check_activation_servers WHERE server = %s RETURNING name, version",
                 (server,),
             ).fetchall()
             for name, version in removed:
                 _record(connection, name, version, "forget", server, actor)
-            _draft_if_unused(connection)
+            _draft_if_unused(connection, removed)
 
 
 def _check(row: tuple) -> Check:
@@ -282,9 +296,11 @@ def _model_version(connection: psycopg.Connection, name: str, version: int) -> N
 def _set_state(
     connection: psycopg.Connection, name: str, version: int, state: ActivationState
 ) -> None:
+    """Change the state. A version that leaves `active` is no longer applied to all servers."""
     connection.execute(
-        "UPDATE check_activations SET state = %s WHERE name = %s AND version = %s",
-        (state, name, version),
+        "UPDATE check_activations SET state = %s, all_servers = all_servers AND %s"
+        " WHERE name = %s AND version = %s",
+        (state, state is ActivationState.ACTIVE, name, version),
     )
 
 
@@ -294,11 +310,18 @@ def _drop_servers(connection: psycopg.Connection, name: str, version: int) -> No
     )
 
 
-def _draft_if_unused(connection: psycopg.Connection) -> None:
+def _draft_if_unused(connection: psycopg.Connection, versions: Sequence[tuple[str, int]]) -> None:
+    """Make those of the versions left on no server drafts again."""
+    if not versions:
+        return
+    names, numbers = zip(*versions, strict=True)
     connection.execute(
-        "UPDATE check_activations a SET state = 'draft' WHERE state = 'active'"
+        "UPDATE check_activations a SET state = 'draft', all_servers = false"
+        " WHERE state = 'active' AND (name, version) IN"
+        " (SELECT * FROM unnest(%s::text[], %s::integer[]))"
         " AND NOT EXISTS (SELECT 1 FROM check_activation_servers s"
-        " WHERE s.name = a.name AND s.version = a.version)"
+        " WHERE s.name = a.name AND s.version = a.version)",
+        (list(names), list(numbers)),
     )
 
 

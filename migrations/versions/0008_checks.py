@@ -6,7 +6,7 @@ Revises: 0007
 
 from alembic import context, op
 
-from agent.storage import grant_log, grant_state
+from agent.storage import grant_log
 
 revision = "0008"
 down_revision = "0007"
@@ -49,26 +49,31 @@ def upgrade() -> None:
             name text NOT NULL,
             version integer NOT NULL,
             state text NOT NULL CHECK (state IN ('draft', 'active', 'dismissed')),
+            -- Last applied to all servers and still active: offered when a server is registered.
+            all_servers boolean NOT NULL DEFAULT false CHECK (NOT all_servers OR state = 'active'),
             PRIMARY KEY (name, version),
             FOREIGN KEY (name, version) REFERENCES checks (name, version)
         )
     """)
     # Only the state changes: a row stays with its version.
     op.execute(f"GRANT SELECT, INSERT ON check_activations TO {app}")
-    op.execute(f"GRANT UPDATE (state) ON check_activations TO {app}")
+    op.execute(f"GRANT UPDATE (state, all_servers) ON check_activations TO {app}")
     # One row per server. "All servers" is the servers registered when it was chosen, never NULL,
-    # so a server registered later is not included without the administrator (#38).
+    # so a server registered later is not included without the administrator (#38). A row made
+    # before the server was registered under its name is about another server and never counts.
     op.execute("""
         CREATE TABLE check_activation_servers (
             name text NOT NULL,
             version integer NOT NULL,
             server text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             PRIMARY KEY (name, version, server),
             FOREIGN KEY (name, version) REFERENCES check_activations (name, version)
         )
     """)
     op.execute("CREATE INDEX check_activation_servers_server ON check_activation_servers (server)")
-    op.execute(grant_state("check_activation_servers", app))
+    # Rows are added and removed, never changed.
+    op.execute(f"GRANT SELECT, INSERT, DELETE ON check_activation_servers TO {app}")
     # Who changed an activation, and how. `server` is empty for a change that applies everywhere.
     op.execute("""
         CREATE TABLE check_activation_events (

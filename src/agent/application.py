@@ -64,7 +64,7 @@ class Application:
         Activations go first: if removing the server then fails, it has only lost activations, and
         a server registered later under the same name never inherits them.
         """
-        self.checks.forget_server(name)
+        self.checks.forget_server(name, actor=actor)
         self.servers.remove(name, actor=actor)
 
     async def test_connection(self, name: str) -> OperatingSystem:
