@@ -62,3 +62,19 @@ def test_no_registered_servers_changes_nothing():
     servers.all.return_value = []
     message = HumanMessage("Is 10.0.0.1 safe?")
     assert Redactor(servers).redact([message]) == [message]
+
+
+def test_redacting_again_changes_nothing():
+    """With names and addresses apart, as registration keeps them, a second pass is a no-op.
+
+    Messages are redacted when they enter the conversation and again before each model call.
+    """
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = [
+        Server("app.internal", "10.0.0.7", "scan", Path("/keys/app"), "ssh-ed25519 AAAA"),
+        Server("db1", "db.corp.example", "scan", Path("/keys/db1"), "ssh-ed25519 BBBB"),
+    ]
+    redactor = Redactor(servers)
+    once = redactor.redact([HumanMessage("Check 10.0.0.7 and db.corp.example")])
+    assert once[0].content == "Check app.internal and db1"
+    assert redactor.redact(once) == once
