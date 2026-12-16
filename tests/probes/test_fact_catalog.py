@@ -1,20 +1,136 @@
+import psycopg
 import pytest
 
+from agent.probes import FactCatalog, FactError, FactSpec, FactType
+from agent.users import UserStore
 
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_proposal_is_not_collected_until_accepted():
+PORT = FactSpec("sshd.port", "file", "/etc/ssh/sshd_config", FactType.NUMBER, "Port", "sshd")
+
+
+@pytest.fixture
+def catalog(database, empty_database):
+    return FactCatalog(database)
+
+
+def test_proposal_is_not_collected_until_accepted(catalog):
     """all() leaves proposals out; accept() moves one in."""
-    raise NotImplementedError
+    catalog.propose(PORT)
+    assert catalog.all() == []
+    assert catalog.proposals() == [PORT]
+    with pytest.raises(FactError, match="There is no fact"):
+        catalog.get("sshd.port")
+    catalog.accept("sshd.port")
+    assert catalog.all() == [PORT]
+    assert catalog.get("sshd.port") == PORT
+    assert catalog.proposals() == []
 
 
-@pytest.mark.parametrize("case", ["unknown probe", "text without reason", "choice without choices"])
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_invalid_entry_is_refused(case):
+def test_entry_reads_back_as_written(database, catalog):
+    spec = FactSpec(
+        "nginx.protocols",
+        "file",
+        "/etc/nginx/nginx.conf",
+        FactType.CHOICE,
+        "ssl_protocols",
+        "nginx",
+        ("TLSv1.2", "TLSv1.3"),
+        many=True,
+        root=True,
+    )
+    catalog.add(spec)
+    assert FactCatalog(database).get("nginx.protocols") == spec
+
+
+@pytest.mark.parametrize(
+    ("case", "spec", "message"),
+    [
+        (
+            "unknown probe",
+            FactSpec("a.b", "shell", "id", FactType.TEXT, reason="r"),
+            "Unknown probe",
+        ),
+        ("text without reason", FactSpec("a.b", "file", "/x", FactType.TEXT, "mode"), "reason"),
+        (
+            "choice without choices",
+            FactSpec("a.b", "file", "/x", FactType.CHOICE, "k", "ini"),
+            "choices",
+        ),
+        ("name shape", FactSpec("A b", "file", "/x", FactType.BOOLEAN, "exists"), "A fact name"),
+    ],
+)
+def test_invalid_entry_is_refused(catalog, case, spec, message):
     """add() and propose() raise FactError."""
-    raise NotImplementedError
+    for write in (catalog.add, catalog.propose):
+        with pytest.raises(FactError, match=message):
+            write(spec)
+    assert catalog.all() == catalog.proposals() == []
 
 
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_contents_of_secret_files_cannot_be_read():
+@pytest.mark.parametrize(
+    "spec",
+    [
+        FactSpec("shadow.root", "file", "/etc/shadow", FactType.TEXT, "root", "passwd", reason="r"),
+        FactSpec("app.secret", "file", "/srv/app/.env", FactType.TEXT, "SECRET", reason="r"),
+    ],
+)
+def test_contents_of_secret_files_cannot_be_read(catalog, spec):
     """An entry with a parser on a secret file is refused."""
-    raise NotImplementedError
+    with pytest.raises(FactError, match="may hold secrets"):
+        catalog.add(spec)
+
+
+def test_attributes_of_secret_files_can_be_read(catalog):
+    spec = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.TEXT, "mode", reason="octal")
+    catalog.add(spec)
+    assert catalog.get("shadow.mode") == spec
+
+
+def test_proposal_cannot_ask_for_root(catalog):
+    with pytest.raises(FactError, match="cannot ask for root"):
+        catalog.propose(FactSpec("a.b", "file", "/x", FactType.BOOLEAN, "exists", root=True))
+
+
+def test_root_is_given_only_on_acceptance(catalog):
+    catalog.propose(PORT)
+    catalog.accept("sshd.port", root=True)
+    assert catalog.get("sshd.port").root is True
+
+
+def test_rejected_name_is_never_used_again(catalog):
+    catalog.propose(PORT)
+    catalog.reject("sshd.port")
+    assert catalog.proposals() == []
+    for write in (catalog.add, catalog.propose):
+        with pytest.raises(FactError, match="already used"):
+            write(PORT)
+
+
+def test_only_proposals_are_decided(catalog):
+    catalog.add(PORT)
+    for decide in (catalog.accept, catalog.reject):
+        with pytest.raises(FactError, match="There is no proposal"):
+            decide("sshd.port")
+    with pytest.raises(FactError, match="There is no proposal"):
+        catalog.accept("nothing")
+
+
+def test_who_decided_is_kept(database, catalog):
+    admin = UserStore(database).create_admin("admin")
+    catalog.add(PORT, actor=admin.id)
+    catalog.propose(FactSpec("a.b", "file", "/x", FactType.BOOLEAN, "exists"))
+    catalog.reject("a.b", actor=admin.id)
+    with database.transaction() as connection:
+        rows = connection.execute(
+            "SELECT name, state, created_by, decided_by, decided_at IS NOT NULL FROM facts"
+            " ORDER BY name"
+        ).fetchall()
+    assert rows == [
+        ("a.b", "rejected", None, admin.id, True),
+        ("sshd.port", "accepted", admin.id, admin.id, True),
+    ]
+
+
+def test_names_cannot_be_freed_by_the_agent(database, catalog):
+    catalog.add(PORT)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
+        connection.execute("DELETE FROM facts")
