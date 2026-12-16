@@ -7,8 +7,9 @@ from agent.access import OperatingSystem, RootGrantStore, SshSession
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
 from agent.assistant import Assistant, Conversations, Redactor, build_tools
 from agent.checks import CheckLanguage, CheckStore
+from agent.notify import NotificationLog
 from agent.probes import FactCatalog
-from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan
+from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan, SuppressionStore
 from agent.servers import Server, ServerStore, check_key_file
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
@@ -33,15 +34,18 @@ class Application:
         self.facts = FactCatalog(database)
         self.checks = CheckStore(files)
         self.snapshots = SnapshotStore(database)
+        self.suppressions = SuppressionStore(database)
         advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,
             Collector(self.facts, self.grants),
             self.snapshots,
             AdvisoryUpdater(OsvClient(), advisories),
-            Evaluator(AdvisoryMatcher(advisories), self.checks, language),
+            Evaluator(AdvisoryMatcher(advisories), self.checks, language, self.suppressions),
         )
-        self.scheduled_scan = ScheduledScan(self.servers, self.scanner, ReportStore(files))
+        self.scheduled_scan = ScheduledScan(
+            self.servers, self.scanner, ReportStore(database), NotificationLog(database)
+        )
 
     def register(self, server: Server, *, actor: int | None = None) -> None:
         """Register a server whose host key the administrator has confirmed (SRV-02).

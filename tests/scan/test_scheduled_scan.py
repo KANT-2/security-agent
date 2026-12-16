@@ -3,8 +3,15 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
-from agent.notify import Notification, NotificationError
-from agent.results import ServerReport
+from agent.notify import (
+    Delivery,
+    Notification,
+    NotificationError,
+    NotificationItem,
+    NotificationItemKind,
+    NotificationLog,
+)
+from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
 from agent.scan import ReportStore, Scanner, ScheduledScan, scheduled_scan
 
 ALERT = Notification("1 new vulnerability", "web1: CVE-2024-6387")
@@ -73,3 +80,36 @@ def test_failed_scan_is_reported_without_details(scan, send_all):
         asyncio.run(scan.run(["email"]))
     send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))
     scan.reports.save.assert_not_called()
+
+
+def test_each_channel_is_recorded_with_what_was_told(scan, send_all, build_alert):
+    """Whether each channel got the alert, and about which results, by key (#58)."""
+    finding = Finding("web1", "CVE-2024-6387", "Debian:12", "openssh-server", "1", FixStatus.NONE)
+    unreachable = Unknown("db1", UnknownReason.HOST_KEY_MISMATCH)
+    scan.scanner.scan.return_value = [
+        ServerReport("db1", unknowns=(unreachable,)),
+        ServerReport("web1", (finding,)),
+    ]
+    scan.notifications = create_autospec(NotificationLog, instance=True)
+    send_all.return_value = [Delivery("email"), Delivery("slack")]
+
+    asyncio.run(scan.run(["email", "slack"]))
+
+    scan.notifications.record.assert_called_once_with(
+        [Delivery("email"), Delivery("slack")],
+        [
+            NotificationItem("db1", NotificationItemKind.UNKNOWN, "db1 host_key_mismatch"),
+            NotificationItem(
+                "web1", NotificationItemKind.FINDING, "CVE-2024-6387 Debian:12/openssh-server"
+            ),
+        ],
+    )
+
+
+def test_failed_deliveries_are_recorded_too(scan, send_all):
+    scan.notifications = create_autospec(NotificationLog, instance=True)
+    deliveries = (Delivery("email"), Delivery("slack", "NotificationError"))
+    send_all.side_effect = NotificationError("Slack delivery failed", deliveries=deliveries)
+    with pytest.raises(NotificationError):
+        asyncio.run(scan.run(["email", "slack"]))
+    scan.notifications.record.assert_called_once_with(deliveries, [])
