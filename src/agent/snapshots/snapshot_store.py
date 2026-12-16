@@ -68,11 +68,17 @@ class SnapshotStore:
                 )
 
     def latest(self, server: str) -> Snapshot | None:
-        """Return the newest snapshot of a server, or None if it was never collected."""
+        """Return the newest snapshot of a registered server, or None if there is none.
+
+        Only snapshots collected since the server was registered count: a server registered
+        again under the same name is judged on nothing its predecessor left.
+        """
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT id, collected_at, distro_id, release, label, running_kernel"
-                " FROM snapshots WHERE server = %s ORDER BY collected_at DESC, id DESC LIMIT 1",
+                "SELECT s.id, s.collected_at, s.distro_id, s.release, s.label, s.running_kernel"
+                " FROM snapshots s JOIN servers v ON v.name = s.server"
+                " WHERE s.server = %s AND s.collected_at >= v.registered_at"
+                " ORDER BY s.collected_at DESC, s.id DESC LIMIT 1",
                 (server,),
             ).fetchone()
             if row is None:
