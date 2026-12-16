@@ -6,7 +6,7 @@ Revises: 0006
 
 from alembic import context, op
 
-from agent.storage import grant_log, grant_state, partition_monthly
+from agent.storage import grant_log, partition_monthly
 
 revision = "0007"
 down_revision = "0006"
@@ -43,7 +43,13 @@ def upgrade() -> None:
         CREATE UNIQUE INDEX findings_open ON findings (server, advisory_id, ecosystem, package,
             location) WHERE resolved_at IS NULL
     """)
-    op.execute(grant_state("findings", app, delete=False))
+    # The app changes only what a later scan updates. Which result a row is, and when it was
+    # first seen, never change, and a resolved row is final.
+    op.execute(f"GRANT SELECT, INSERT ON findings TO {app}")
+    op.execute(
+        "GRANT UPDATE (version, fix, fixed_version, malicious, collected_at, last_seen,"
+        f" resolved_at) ON findings TO {app}"
+    )
     # A check has one open known verdict (ok or vulnerable) and may also have an open unknown one:
     # a check that could not run keeps its last verdict (CHK-04).
     op.execute("""
@@ -68,7 +74,28 @@ def upgrade() -> None:
         CREATE UNIQUE INDEX check_results_open ON check_results (server, "check",
             (status = 'unknown')) WHERE resolved_at IS NULL
     """)
-    op.execute(grant_state("check_results", app, delete=False))
+    op.execute(f"GRANT SELECT, INSERT ON check_results TO {app}")
+    op.execute(
+        "GRANT UPDATE (detail, unknown_subject, unknown_reason, unknown_detail, collected_at,"
+        f" last_seen, resolved_at) ON check_results TO {app}"
+    )
+    op.execute("""
+        CREATE FUNCTION agent_resolved_results_are_final() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF OLD.resolved_at IS NOT NULL THEN
+                RAISE EXCEPTION 'A resolved result is not changed'
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+    """)
+    for table in ("findings", "check_results"):
+        op.execute(
+            f"CREATE TRIGGER {table}_resolved_final BEFORE UPDATE ON {table}"
+            " FOR EACH ROW EXECUTE FUNCTION agent_resolved_results_are_final()"
+        )
 
     # Suppressions are kept forever (AGT-04). The app may only add them and mark them revoked:
     # the reason, expiry and who made them cannot be changed.
@@ -144,3 +171,4 @@ def downgrade() -> None:
         "findings",
     ):
         op.execute(f"DROP TABLE {table}")
+    op.execute("DROP FUNCTION agent_resolved_results_are_final()")

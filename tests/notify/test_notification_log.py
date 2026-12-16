@@ -85,3 +85,8 @@ def test_app_cannot_change_or_delete_the_record(database, log, statement):
     log.record([Delivery("email", "NotificationError")], ITEMS, NOW)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
         c.execute(statement)
+
+
+def test_time_without_a_partition_raises_the_database_error(log):
+    with pytest.raises(psycopg.errors.CheckViolation, match="partition"):
+        log.record([Delivery("email")], ITEMS, NOW + timedelta(days=400))

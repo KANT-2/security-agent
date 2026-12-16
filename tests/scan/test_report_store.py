@@ -122,8 +122,30 @@ def test_changed_verdict_is_new_and_ends_the_old_one(database, store):
     ]
 
 
-def test_app_cannot_delete_results(database, store):
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "DELETE FROM findings",
+        "DELETE FROM check_results",
+        "UPDATE findings SET server = 'db1'",
+        "UPDATE findings SET first_seen = now()",
+        "UPDATE check_results SET \"check\" = 'other'",
+        "UPDATE check_results SET status = 'ok'",
+    ],
+)
+def test_app_cannot_delete_or_rewrite_results(database, store, statement):
     store.save(_report(OPENSSH, PORTS))
-    for table in ("findings", "check_results"):
-        with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
-            c.execute(f"DELETE FROM {table}")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
+        c.execute(statement)
+
+
+@pytest.mark.parametrize("table", ["findings", "check_results"])
+def test_resolved_results_are_final(database, store, table):
+    """A resolved result cannot be reopened or changed: if it returns it is a new row."""
+    store.save(_report(OPENSSH, PORTS))
+    store.save(_report())
+    with (
+        pytest.raises(psycopg.errors.IntegrityConstraintViolation),
+        database.transaction() as c,
+    ):
+        c.execute(f"UPDATE {table} SET resolved_at = NULL")
