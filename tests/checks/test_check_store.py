@@ -202,6 +202,8 @@ def test_unknown_versions_are_refused(store):
         "UPDATE check_examples SET expected = 'ok'",
         "DELETE FROM check_activation_events",
         "DELETE FROM check_activations",
+        "UPDATE check_activations SET version = 2",
+        "UPDATE check_activations SET name = 'other'",
     ],
 )
 def test_versions_and_history_cannot_be_rewritten(database, store, statement):

@@ -53,7 +53,9 @@ def upgrade() -> None:
             FOREIGN KEY (name, version) REFERENCES checks (name, version)
         )
     """)
-    op.execute(grant_state("check_activations", app, delete=False))
+    # Only the state changes: a row stays with its version.
+    op.execute(f"GRANT SELECT, INSERT ON check_activations TO {app}")
+    op.execute(f"GRANT UPDATE (state) ON check_activations TO {app}")
     # One row per server. "All servers" is the servers registered when it was chosen, never NULL,
     # so a server registered later is not included without the administrator (#38).
     op.execute("""
