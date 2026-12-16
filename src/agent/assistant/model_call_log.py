@@ -2,7 +2,7 @@ import psycopg
 
 from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
-from agent.models import ModelTask
+from agent.models import ModelTask, ReasoningEffort
 from agent.storage import Database
 
 _COLUMNS = (
@@ -22,22 +22,30 @@ class ModelCallLog:
         self.database = database
 
     def add(self, call: ModelCallRecord) -> None:
+        """Store a call. With a message, its conversation is the message's.
+
+        Raises ValueError for a wrong value or a message of another conversation, and
+        LookupError for an unknown conversation or message.
+        """
+        task, outcome = ModelTask(call.task), ModelCallOutcome(call.outcome)
+        effort = ReasoningEffort(call.effort) if call.effort is not None else None
         try:
             with self.database.transaction() as connection:
+                conversation = self._conversation(connection, call)
                 connection.execute(
                     f"INSERT INTO model_calls ({_COLUMNS})"
                     " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         call.at,
-                        call.task,
+                        task,
                         call.provider,
                         call.model,
                         call.input_tokens,
                         call.output_tokens,
                         call.duration_ms,
-                        call.outcome,
-                        call.effort,
-                        call.conversation_id,
+                        outcome,
+                        effort,
+                        conversation,
                         call.message_id,
                         call.message_at,
                         call.langsmith_run_id,
@@ -52,6 +60,21 @@ class ModelCallLog:
         except psycopg.errors.ForeignKeyViolation:
             raise LookupError("No such conversation or message") from None
 
+    @staticmethod
+    def _conversation(connection: psycopg.Connection, call: ModelCallRecord) -> int | None:
+        """The conversation of the call's message, so the two never disagree."""
+        if call.message_id is None or call.message_at is None:
+            return call.conversation_id
+        row = connection.execute(
+            "SELECT conversation_id FROM messages WHERE id = %s AND created_at = %s",
+            (call.message_id, call.message_at),
+        ).fetchone()
+        if row is None:
+            raise LookupError("No such message")
+        if call.conversation_id not in (None, row[0]):
+            raise ValueError("The message belongs to another conversation")
+        return row[0]
+
     def of_conversation(self, conversation_id: int) -> list[ModelCallRecord]:
         """The calls of a conversation in the order they were made."""
         with self.database.transaction() as connection:
@@ -63,7 +86,9 @@ class ModelCallLog:
 
 
 def _call(row: tuple) -> ModelCallRecord:
-    at, task, provider, model, input_tokens, output_tokens, duration_ms, outcome, *rest = row
+    at, task, provider, model, input_tokens, output_tokens, duration_ms, outcome, effort, *rest = (
+        row
+    )
     return ModelCallRecord(
         at,
         ModelTask(task),
@@ -73,5 +98,6 @@ def _call(row: tuple) -> ModelCallRecord:
         output_tokens,
         duration_ms,
         ModelCallOutcome(outcome),
+        ReasoningEffort(effort) if effort is not None else None,
         *rest,
     )
