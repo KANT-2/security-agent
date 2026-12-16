@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ModelSummary } from '../api/client'
@@ -14,6 +15,7 @@ interface Props {
 export function ModelPicker({ models, value, onChange }: Props) {
   const { t, i18n } = useTranslation()
   const menu = useMenu()
+  const client = useQueryClient()
   const chosen = models?.find((model) => model.id === value)
   // Descriptions and provider names that need words are the screen's; brand names come as they are.
   // Model IDs hold '.' and ':', which i18next reads as separators, so their words are read as stored.
@@ -30,7 +32,10 @@ export function ModelPicker({ models, value, onChange }: Props) {
         className="model-button"
         aria-haspopup="menu"
         aria-expanded={menu.open}
-        onClick={menu.toggle}
+        onClick={() => {
+          if (!menu.open) void client.refetchQueries({ queryKey: ['models'] }, { cancelRefetch: false })
+          menu.toggle()
+        }}
       >
         {chosen ? (
           <>

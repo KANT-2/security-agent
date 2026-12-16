@@ -24,7 +24,6 @@ export function ChatApp() {
   const models = useQuery({
     queryKey: ['models'],
     queryFn: () => getJson<ModelSummary[]>('/api/models'),
-    refetchInterval: 60_000,
   })
   const choice = usableChoice(stored, models.data)
   const chat = useConversations(choice)

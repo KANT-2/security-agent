@@ -417,3 +417,16 @@ it('disables missing models, ignores a saved unavailable choice and skips it wit
   await user.keyboard('{ArrowDown}')
   expect(screen.getByRole('menuitemradio', { name: /Gemini 4 Carbon/ })).toHaveFocus()
 })
+
+it('checks the server cache when reopening the picker and drops a revoked choice', async () => {
+  let available = true
+  serve((path) => path === '/api/models' ? json([{ ...MODELS[1], available }]) : undefined)
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await user.click(await screen.findByRole('menuitemradio', { name: /GPT-6.2 Sol/ }))
+  available = false
+  await user.click(screen.getByRole('button', { name: /GPT-6.2 Sol/ }))
+  expect(await screen.findByRole('menuitemradio', { name: /사용 불가/ })).toBeDisabled()
+  expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '먼저 아래에서 모델을 고르세요')
+})
