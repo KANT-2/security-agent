@@ -24,6 +24,7 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
   const first = names[0] ?? 'web1'
   const suggestions = [
     t('welcome.suggestion.explain', { server: first }),
+    t('welcome.suggestion.scan', { server: names[1] ?? first }),
     t('welcome.suggestion.telnet'),
     t('welcome.suggestion.facts'),
   ]

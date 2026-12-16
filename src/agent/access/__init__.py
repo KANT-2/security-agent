@@ -13,12 +13,14 @@ from agent.access.read_command import ReadCommand
 from agent.access.root_decision import RootDecision
 from agent.access.root_grant_store import RootGrantStore
 from agent.access.root_helper import render_root_helper
-from agent.access.root_reader import RootReader
+from agent.access.root_reader import NO_HELPER, NOT_ALLOWED, RootReader
 from agent.access.root_request import RootRequest
 from agent.access.ssh_session import SshSession
 from agent.access.target import Target
 
 __all__ = [
+    "NOT_ALLOWED",
+    "NO_HELPER",
     "CommandResult",
     "HostKey",
     "OperatingSystem",

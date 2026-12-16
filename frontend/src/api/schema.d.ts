@@ -199,6 +199,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/root/{fact}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Root
+         * @description Save the user's decision on reading the file of a fact as root (SRV-05).
+         *
+         *     This is the user's decision, so resuming a conversation does not stand for it (SEC-06).
+         *     Only a registered server and a fact of the catalog can be named, and the file is the one
+         *     the catalog reads: the browser never names a path (SEC-02).
+         */
+        post: operations["decide_root_api_servers__name__root__fact__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -379,6 +403,31 @@ export interface components {
             answers?: {
                 [key: string]: string[];
             };
+        };
+        /**
+         * RootChoice
+         * @description The user's answer to reading one file as root: once, always or deny (SRV-05).
+         */
+        RootChoice: {
+            decision: components["schemas"]["RootDecision"];
+        };
+        /**
+         * RootDecision
+         * @enum {string}
+         */
+        RootDecision: "once" | "always" | "deny";
+        /**
+         * RootGrantSummary
+         * @description A saved decision on reading a file as root, with the file it applies to (SRV-05).
+         */
+        RootGrantSummary: {
+            /** Server */
+            server: string;
+            /** Fact */
+            fact: string;
+            /** Path */
+            path: string;
+            decision: components["schemas"]["RootDecision"];
         };
         /**
          * ServerSummary
@@ -848,6 +897,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerSummary"][];
+                };
+            };
+        };
+    };
+    decide_root_api_servers__name__root__fact__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                fact: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RootChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootGrantSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

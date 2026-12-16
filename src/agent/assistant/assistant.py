@@ -4,7 +4,14 @@ from contextlib import aclosing
 from typing import Any
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage, HumanMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    AnyMessage,
+    HumanMessage,
+    ToolCall,
+    ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -266,16 +273,30 @@ class Assistant:
 def _in_call_order(
     requests: list[dict[str, Any]], messages: list[AnyMessage]
 ) -> tuple[dict[str, Any], ...]:
-    """Requests in the order the model asked for them. Activation requests are matched to their
-    tool calls; others go last.
+    """Requests in the order the model asked for them. Activation and root requests are matched to
+    their tool calls; others go last.
 
     Tool calls run at the same time, so the requests can come in any order.
     """
     asked = next(m for m in reversed(messages) if isinstance(m, AIMessage) and m.tool_calls)
-    calls = [(c["args"].get("name"), c["args"].get("version")) for c in asked.tool_calls]
+    calls = [_asked_for(call) for call in asked.tool_calls]
 
     def position(request: dict[str, Any]) -> int:
-        key = (request.get("check"), request.get("version"))
+        match request.get("type"):
+            case "root":
+                key: tuple[Any, ...] = ("scan_server", request.get("server"))
+            case "activation":
+                key = ("request_activation", request.get("check"), request.get("version"))
+            case _:
+                return len(calls)
         return calls.index(key) if key in calls else len(calls)
 
     return tuple(sorted(requests, key=position))
+
+
+def _asked_for(call: ToolCall) -> tuple[Any, ...]:
+    """What a tool call may ask the user about: a server to read as root, or a check to activate."""
+    args = call["args"]
+    if call["name"] == "scan_server":
+        return (call["name"], args.get("server"))
+    return (call["name"], args.get("name"), args.get("version"))

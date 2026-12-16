@@ -1,5 +1,5 @@
-import type { Transcript } from '../api/client'
-import type { ActivationRequest, PendingRequest, QuestionRequest } from '../api/events'
+import type { RootDecision, Transcript } from '../api/client'
+import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest } from '../api/events'
 
 /** A piece of one agent turn: text as it is written, or a tool it ran. */
 export type Part =
@@ -16,6 +16,8 @@ export type Item =
   | AgentTurn
   | { kind: 'activation'; id: string; request: ActivationRequest; decision: Decision | 'pending' | 'skipped' }
   | { kind: 'question'; id: string; request: QuestionRequest; answer: string[] | 'pending' | 'skipped' }
+  /** The user's decision on each file, by fact. Skipped files stay unread this time. */
+  | { kind: 'root'; id: string; request: RootRequest; decisions: Partial<Record<string, RootDecision>>; skipped: boolean }
   | { kind: 'unsupported'; id: string; type: string; settled: boolean }
 
 export interface Failure {
@@ -41,6 +43,8 @@ export function isPending(item: Item): boolean {
       return item.decision === 'pending'
     case 'question':
       return item.answer === 'pending'
+    case 'root':
+      return !item.skipped && item.request.files.some((file) => !item.decisions[file.fact])
     case 'unsupported':
       return !item.settled
     default:
@@ -54,6 +58,9 @@ export function toItem(request: PendingRequest): Item {
   }
   if (request.type === 'question') {
     return { kind: 'question', id: request.id, request: request as QuestionRequest, answer: 'pending' }
+  }
+  if (request.type === 'root') {
+    return { kind: 'root', id: request.id, request: request as RootRequest, decisions: {}, skipped: false }
   }
   return { kind: 'unsupported', id: request.id, type: request.type, settled: false }
 }
@@ -93,6 +100,7 @@ export function skipped(item: Item): Item {
   if (!isPending(item)) return item
   if (item.kind === 'activation') return { ...item, decision: 'skipped' }
   if (item.kind === 'question') return { ...item, answer: 'skipped' }
+  if (item.kind === 'root') return { ...item, skipped: true }
   if (item.kind === 'unsupported') return { ...item, settled: true }
   return item
 }

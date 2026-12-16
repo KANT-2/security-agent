@@ -7,6 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.access import RootRequest
 from agent.assistant import (
     Assistant,
     EventKind,
@@ -33,7 +34,7 @@ from agent.assistant.task_outcome import TaskOutcome
 from agent.checks import Activation, ActivationState, Author, Check, CheckStore
 from agent.models import ModelTask, create_task_model
 from agent.probes import FactCatalog
-from agent.results import CheckResult, Status
+from agent.results import CheckResult, ServerReport, Status
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
 
@@ -60,7 +61,9 @@ def checks():
 
 @pytest.fixture
 def scanner():
-    return create_autospec(Scanner, instance=True)
+    scanner = create_autospec(Scanner, instance=True)
+    scanner.root_requests.return_value = []
+    return scanner
 
 
 @pytest.fixture
@@ -135,6 +138,66 @@ def test_several_activation_requests_in_one_turn(start, checks, add_model):
         "ports version 1: draft",
         "banner version 1: draft",
     ]
+
+
+SCAN = AIMessage("", tool_calls=[{"name": "scan_server", "args": {"server": "web1"}, "id": "1"}])
+ROOT = RootRequest("web1", "sshd.password_authentication", "/etc/ssh/sshd_config")
+
+
+@pytest.fixture
+def scanned(scanner, monkeypatch):
+    """Scans of web1 give an empty report. Set root_requests to what each scan leaves unread."""
+    monkeypatch.setattr(tools_module, "format_report", lambda report: f"{report.server}: done")
+    scanner.scan.side_effect = lambda names, **kwargs: [ServerReport(name) for name in names]
+    return scanner
+
+
+def test_user_decides_on_root_before_the_report(start, scanned, add_model):
+    """SRV-05: the files come from the catalog, and the server is collected again after."""
+    scanned.root_requests.side_effect = [[ROOT], []]
+    assistant = start(add_model("a", SCAN, AIMessage("Read as root")))
+
+    reply = asyncio.run(assistant.ask("t", "Check web1"))
+    [request] = reply.activation_requests
+    assert request.pop("id")
+    assert request == {
+        "type": "root",
+        "server": "web1",
+        "files": [{"fact": "sshd.password_authentication", "path": "/etc/ssh/sshd_config"}],
+    }
+    assert scanned.scan.call_count == 1
+    assert add_model.sent[-1][-1].content == "Check web1", "the model has no report yet"
+
+    # Resuming is no decision: the decisions were saved through the server API (SEC-06).
+    assert asyncio.run(assistant.resume("t")).text == "Read as root"
+    assert scanned.scan.call_count == 2
+    assert add_model.sent[-1][-1].content == "web1: done"
+
+
+def test_root_request_left_undecided_is_not_asked_again_in_the_same_turn(start, scanned, add_model):
+    scanned.root_requests.return_value = [ROOT]
+    assistant = start(add_model("a", SCAN, AIMessage("Still unknown")))
+    asyncio.run(assistant.ask("t", "Check web1"))
+
+    reply = asyncio.run(assistant.resume("t"))
+    assert (reply.text, reply.activation_requests) == ("Still unknown", ())
+
+
+def test_root_and_activation_requests_keep_the_order_of_their_calls(
+    start, scanned, checks, add_model
+):
+    scanned.root_requests.return_value = [ROOT]
+    calls = [
+        {
+            "name": "request_activation",
+            "args": {"name": "ports", "version": 2, "server": "web1"},
+            "id": "1",
+        },
+        {"name": "scan_server", "args": {"server": "web1"}, "id": "2"},
+    ]
+    assistant = start(add_model("a", AIMessage("", tool_calls=calls), AIMessage("unused")))
+    reply = asyncio.run(assistant.ask("t", "Both"))
+    assert [request["type"] for request in reply.activation_requests] == ["activation", "root"]
 
 
 @pytest.mark.parametrize(

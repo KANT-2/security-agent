@@ -1,15 +1,22 @@
 import asyncio
-from datetime import UTC
+from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
 import pytest
 
-from agent.access import OperatingSystem, RootGrantStore
+from agent.access import (
+    NO_HELPER,
+    NOT_ALLOWED,
+    OperatingSystem,
+    RootDecision,
+    RootGrantStore,
+    RootRequest,
+)
 from agent.packages import COLLECTORS, Inventory, Package, PackageCollector
 from agent.probes import FactCatalog, FactSpec, FactType, Probe
 from agent.probes import registry as probe_registry
 from agent.results import Unknown, UnknownError, UnknownReason
-from agent.snapshots import Collector
+from agent.snapshots import Collector, Snapshot
 
 PASSWORDS = FactSpec(
     "sshd.password_authentication",
@@ -142,6 +149,39 @@ def test_package_collector_fault_is_unknown(collector, servers, system, collect,
     snapshot = asyncio.run(collector.collect(servers.get("web1")))
     [unknown] = snapshot.inventory.unknowns
     assert (unknown.reason, unknown.detail) == (UnknownReason.COLLECTION_FAILED, "KeyError")
+
+
+def _missing(**reasons):
+    """A snapshot of web1 whose facts are missing for the given reasons and details."""
+    missing = {name: Unknown(name, reason, detail) for name, (reason, detail) in reasons.items()}
+    return Snapshot("web1", datetime.now(UTC), missing=missing)
+
+
+def test_files_left_unread_for_want_of_leave_are_asked_about(collector):
+    """SRV-05: the request is built from the catalog. A DENY is not asked about again."""
+    collector.grants.decision.side_effect = lambda request: (
+        RootDecision.DENY if request.fact == SHADOW_MODE.name else None
+    )
+    root = (UnknownReason.ROOT_REQUIRED, NOT_ALLOWED)
+    snapshot = _missing(**{PASSWORDS.name: root, SHADOW_MODE.name: root})
+
+    assert collector.root_requests(snapshot) == [
+        RootRequest("web1", PASSWORDS.name, "/etc/ssh/sshd_config")
+    ]
+
+
+def test_server_without_the_helper_asks_for_nothing(collector):
+    """SRV-05: no decision would let the file be read, so the fact is just unknown."""
+    collector.grants.decision.return_value = None
+    snapshot = _missing(
+        **{
+            PASSWORDS.name: (UnknownReason.ROOT_REQUIRED, NO_HELPER),
+            SHADOW_MODE.name: (UnknownReason.PERMISSION_DENIED, ""),
+        }
+    )
+
+    assert collector.root_requests(snapshot) == []
+    collector.grants.decision.assert_not_called()
 
 
 @pytest.mark.skip(reason="CHK-06: to do")

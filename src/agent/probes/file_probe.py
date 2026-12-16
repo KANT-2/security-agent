@@ -16,6 +16,8 @@ class FileProbe(Probe):
         when `spec.secret` or when the path resolved on the server is secret, so a link to a secret
         file is not followed.
 
-        Use target.root only when the spec needs root or the scan account has no permission (SRV-05).
+        Use target.root only when the spec needs root or the scan account has no permission (SRV-05),
+        with RootRequest(target.server.name, spec.name, spec.subject): the user decides on exactly
+        that request.
         """
         raise NotImplementedError

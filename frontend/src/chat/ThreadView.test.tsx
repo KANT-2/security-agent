@@ -20,7 +20,7 @@ function conversation(turns: number): Thread {
 }
 
 function show(thread: Thread) {
-  const props = { canRetry: true, onRetry: () => {}, onDecide: async () => {}, onAnswer: () => {}, onSkip: () => {} }
+  const props = { canRetry: true, onRetry: () => {}, onDecide: async () => {}, onDecideRoot: async () => {}, onAnswer: () => {}, onSkip: () => {} }
   const view = render(
     <div className="scroll">
       <ThreadView thread={thread} {...props} />

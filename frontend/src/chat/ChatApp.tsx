@@ -97,6 +97,7 @@ export function ChatApp() {
               canRetry={!!choice.model && !thread.busy}
               onRetry={() => chat.retry(thread.id)}
               onDecide={(request, decision) => chat.decide(thread.id, request, decision)}
+              onDecideRoot={(request, fact, decision) => chat.decideRoot(thread.id, request, fact, decision)}
               onAnswer={(request, values) => chat.answer(thread.id, request, values)}
               onSkip={() => chat.skip(thread.id)}
             />

@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Iterable
 from dataclasses import replace
 
+from agent.access import RootRequest
 from agent.advisories import AdvisoryError, AdvisoryUpdater
 from agent.checks import Check, CheckLanguage
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
@@ -55,6 +56,14 @@ class Scanner:
         reports = {report.server: report for report in await self._evaluate(found)}
         never = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
         return [reports.get(name) or ServerReport(name, unknowns=(never,)) for name in latest]
+
+    def root_requests(self, server_name: str) -> list[RootRequest]:
+        """The files the latest snapshot of a server could read only with the user's leave.
+
+        See Collector.root_requests (SRV-05).
+        """
+        snapshot = self.snapshots.latest(self.servers.get(server_name).name)
+        return self.collector.root_requests(snapshot) if snapshot else []
 
     def run_check(self, check: Check, server_name: str) -> CheckResult:
         """Run one version of a check, active or not, on the latest snapshot of a server.

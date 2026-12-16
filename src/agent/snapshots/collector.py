@@ -1,7 +1,15 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from agent.access import OperatingSystem, RootGrantStore, RootReader, SshSession, Target
+from agent.access import (
+    NOT_ALLOWED,
+    OperatingSystem,
+    RootGrantStore,
+    RootReader,
+    RootRequest,
+    SshSession,
+    Target,
+)
 from agent.packages import Inventory, Package, collectors_for
 from agent.probes import FactCatalog, FactSpec, Value, get_probe
 from agent.results import Unknown, UnknownError, UnknownReason
@@ -50,6 +58,26 @@ class Collector:
                 missing={spec.name: error.unknown for spec in specs},
             )
         return Snapshot(server.name, collected_at, system, inventory, facts, missing)
+
+    def root_requests(self, snapshot: Snapshot) -> list[RootRequest]:
+        """The files of a snapshot that were not read for want of the user's leave (SRV-05).
+
+        Only files the user has no decision on are given: a spent ONCE asks again, a DENY does
+        not. Files of a server without the read helper are left out, as no decision would let
+        them be read. Each request is built from the catalog, never from what the model wrote.
+        Only files are read as root.
+        """
+        requests = []
+        for spec in self.catalog.all():
+            missing = snapshot.missing.get(spec.name)
+            if spec.probe != "file" or missing is None:
+                continue
+            if missing.reason is not UnknownReason.ROOT_REQUIRED:
+                continue
+            request = RootRequest(snapshot.server, spec.name, spec.subject)
+            if missing.detail == NOT_ALLOWED and self.grants.decision(request) is None:
+                requests.append(request)
+        return requests
 
     async def _packages(self, target: Target, system: OperatingSystem) -> Inventory:
         packages: list[Package] = []

@@ -100,3 +100,17 @@ def test_grants_cannot_be_rewritten_by_the_agent(database, grants, statement):
     grants.use(REQUEST, scheduled=False)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
         connection.execute(statement)
+
+
+def test_decision_says_whether_the_user_has_to_be_asked(grants):
+    """SRV-05: with no decision or a spent ONCE, ask. A DENY stays until the user decides again."""
+    assert grants.decision(REQUEST) is None
+    grants.decide(REQUEST, RootDecision.ONCE)
+    assert grants.decision(REQUEST) is RootDecision.ONCE
+    grants.use(REQUEST, scheduled=False)
+    assert grants.decision(REQUEST) is None
+    grants.decide(REQUEST, RootDecision.DENY)
+    assert grants.decision(REQUEST) is RootDecision.DENY
+    grants.decide(REQUEST, RootDecision.ALWAYS)
+    grants.use(REQUEST, scheduled=False)
+    assert grants.decision(REQUEST) is RootDecision.ALWAYS

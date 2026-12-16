@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.access import RootDecision, RootGrantStore, RootRequest
 from agent.application import Application
 from agent.assistant import Redactor, model_failure_middleware
 from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
 from agent.models import PROVIDERS
+from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.results import Status
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
@@ -239,6 +241,63 @@ def test_unregistered_server_cannot_be_named(application, checks):
     checks.activate.assert_not_called()
 
 
+PASSWORDS = FactSpec(
+    "sshd.password_authentication", "file", "/etc/ssh/sshd_config", FactType.BOOLEAN
+)
+PORT_23 = FactSpec("port.23.open", "tcp", "23", FactType.BOOLEAN)
+
+
+@pytest.fixture
+def grants(application, monkeypatch):
+    store = create_autospec(RootGrantStore, instance=True)
+    monkeypatch.setattr(application, "grants", store)
+    facts = create_autospec(FactCatalog, instance=True)
+    known = {spec.name: spec for spec in (PASSWORDS, PORT_23)}
+    facts.get.side_effect = lambda name: known.get(name) or _raise(FactError(f"Unknown {name}"))
+    monkeypatch.setattr(application, "facts", facts)
+    return store
+
+
+def test_root_decision_is_saved_for_the_file_the_catalog_reads(client, grants):
+    """SRV-05: the user's decision goes to the store, and the browser never names a path."""
+    path = "/api/servers/web1/root/sshd.password_authentication"
+    response = client.post(path, json={"decision": "always", "path": "/etc/shadow"})
+    assert response.json() == {
+        "server": "web1",
+        "fact": "sshd.password_authentication",
+        "path": "/etc/ssh/sshd_config",
+        "decision": "always",
+    }
+    request = RootRequest("web1", "sshd.password_authentication", "/etc/ssh/sshd_config")
+    grants.decide.assert_called_once_with(request, RootDecision.ALWAYS)
+
+
+@pytest.mark.parametrize(
+    ("path", "detail"),
+    [
+        ("/api/servers/10.0.0.9/root/sshd.password_authentication", "Unknown server '10.0.0.9'"),
+        ("/api/servers/web1/root/etc.shadow", "Unknown etc.shadow"),
+        ("/api/servers/web1/root/port.23.open", "port.23.open is not read from a file"),
+    ],
+)
+def test_root_decision_names_a_registered_server_and_a_file_of_the_catalog(
+    client, grants, path, detail
+):
+    response = client.post(path, json={"decision": "once"})
+    assert (response.status_code, response.json()) == (400, {"detail": detail})
+    grants.decide.assert_not_called()
+
+
+def test_root_decision_is_one_of_three_and_needs_the_header(client, grants):
+    path = "/api/servers/web1/root/sshd.password_authentication"
+    assert client.post(path, json={"decision": "root shell"}).status_code == 422
+    assert (
+        client.post(path, json={"decision": "once"}, headers={"X-Vuln-Agent": ""}).status_code
+        == 403
+    )
+    grants.decide.assert_not_called()
+
+
 def test_unfinished_parts_answer_501(client):
     assert client.get("/api/checks").status_code == 501
 
@@ -286,3 +345,7 @@ def test_openai_list_is_shared_and_unlisted_models_cannot_start_turns(applicatio
         assert events(reply)[0][0] == "error"
         assert "unavailable" in events(reply)[0][1]["detail"]
         assert calls == ["/v1/models"]
+
+
+def _raise(error):
+    raise error

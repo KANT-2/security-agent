@@ -35,6 +35,21 @@ class RootGrantStore:
                 (request.server, request.fact, request.path, decision.value, actor),
             )
 
+    def decision(self, request: RootRequest) -> RootDecision | None:
+        """The decision in force, or None if the user has to be asked.
+
+        A ONCE decision that was used is spent, so the user is asked again. A DENY stays until
+        the user decides again.
+        """
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                CURRENT, (request.server, request.fact, request.path)
+            ).fetchone()
+        if row is None:
+            return None
+        _, decision, spent = row
+        return None if decision == RootDecision.ONCE and spent else RootDecision(decision)
+
     def use(self, request: RootRequest, *, scheduled: bool) -> bool:
         """Return whether the file may be read now, and record the use.
 

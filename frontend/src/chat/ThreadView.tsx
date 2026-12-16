@@ -1,12 +1,14 @@
 import { ArrowDown, Check, Copy } from 'lucide-react'
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { RootDecision } from '../api/client'
 import { ActivationCard } from './ActivationCard'
 import { AgentTurnView } from './AgentTurnView'
 import { type AgentTurn, type Decision, isPending, type Item, type Thread, turnText } from './conversation'
 import { FailureNotice } from './FailureNotice'
 import { Logo } from './Logo'
 import { QuestionCard } from './QuestionCard'
+import { RootRequestCard } from './RootRequestCard'
 import { useStickToBottom } from './useStickToBottom'
 
 /** How many messages a long conversation shows at first, and adds each time the user scrolls up. */
@@ -17,6 +19,7 @@ interface Props {
   canRetry: boolean
   onRetry: () => void
   onDecide: (request: string, decision: Decision) => Promise<void>
+  onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
   onAnswer: (request: string, values: string[]) => void
   onSkip: () => void
 }
@@ -40,6 +43,10 @@ export function ThreadView(props: Props) {
     latest.current = props
   })
   const onDecide = useCallback((request: string, decision: Decision) => latest.current.onDecide(request, decision), [])
+  const onDecideRoot = useCallback(
+    (request: string, fact: string, decision: RootDecision) => latest.current.onDecideRoot(request, fact, decision),
+    [],
+  )
   const onAnswer = useCallback((request: string, values: string[]) => latest.current.onAnswer(request, values), [])
 
   // Where the shown messages start. Fixed once the conversation is read, so new messages add to
@@ -101,6 +108,7 @@ export function ThreadView(props: Props) {
           item={item}
           writing={thread.busy && item === last}
           onDecide={onDecide}
+          onDecideRoot={onDecideRoot}
           onAnswer={onAnswer}
         />
       ))}
@@ -131,11 +139,12 @@ interface MessageProps {
   item: Item
   writing: boolean
   onDecide: (request: string, decision: Decision) => Promise<void>
+  onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
   onAnswer: (request: string, values: string[]) => void
 }
 
 /** One message. Drawn again only when it changes: earlier messages stay as they are. */
-const Message = memo(function Message({ item, writing, onDecide, onAnswer }: MessageProps) {
+const Message = memo(function Message({ item, writing, onDecide, onDecideRoot, onAnswer }: MessageProps) {
   const { t } = useTranslation()
   return (
     <div className={`msg msg-${item.kind}`}>
@@ -151,6 +160,14 @@ const Message = memo(function Message({ item, writing, onDecide, onAnswer }: Mes
       )}
       {item.kind === 'question' && (
         <QuestionCard request={item.request} answer={item.answer} onAnswer={(values) => onAnswer(item.id, values)} />
+      )}
+      {item.kind === 'root' && (
+        <RootRequestCard
+          request={item.request}
+          decisions={item.decisions}
+          skipped={item.skipped}
+          onDecide={(fact, decision) => onDecideRoot(item.id, fact, decision)}
+        />
       )}
       {item.kind === 'unsupported' && <p className="turn-error">{t('chat.unsupported', { type: item.type })}</p>}
     </div>

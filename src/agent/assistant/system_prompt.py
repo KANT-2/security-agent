@@ -31,7 +31,9 @@ TOOL_RULES = {
     "list_servers": "Find the registered name of a server. Refer to servers only by these names.",
     "list_facts": "Look up the facts before writing a check. A check can use only these facts.",
     "scan_server": (
-        "Collect a server now when the user asks to check it. Report its verdicts as they are."
+        "Collect a server now when the user asks to check it. Report its verdicts as they are. "
+        "If files need root, the user decides on them before the report comes back; files they "
+        "did not allow stay unknown."
     ),
     "write_check": (
         "Write a check when a vulnerability depends on configuration that version matching cannot "
