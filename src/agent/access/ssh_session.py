@@ -1,8 +1,26 @@
+import asyncio
+import socket
 from typing import Self
+
+import asyncssh
 
 from agent.access.command_result import CommandResult
 from agent.access.read_command import ReadCommand
+from agent.results import UnknownError, UnknownReason
 from agent.servers import Server
+
+# The longest a connection may take, from opening it to logging in (SEC-03).
+CONNECT_TIMEOUT_SECONDS = 10.0
+
+# Host key algorithms, in the order OpenSSH prefers them. SHA-1 signatures (ssh-rsa) are left out.
+HOST_KEY_ALGORITHMS = (
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp521",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp256",
+    "rsa-sha2-512",
+    "rsa-sha2-256",
+)
 
 
 class SshSession:
@@ -10,6 +28,8 @@ class SshSession:
 
     def __init__(self, server: Server) -> None:
         self.server = server
+        self._connection: asyncssh.SSHClientConnection | None = None
+        self._connecting = asyncio.Lock()
 
     async def __aenter__(self) -> Self:
         return self
@@ -24,8 +44,126 @@ class SshSession:
         passwords or ssh-agent (SRV-02). Raises UnknownError if the connection fails, the host key
         differs or the time limit is reached.
         """
-        raise NotImplementedError
+        connection = await self._connect()
+        try:
+            async with asyncio.timeout(command.timeout_seconds):
+                result = await connection.run(str(command), check=False, errors="replace")
+        except TimeoutError:
+            # Dropping the connection stops the command on the server too.
+            await self._drop()
+            raise self._unknown(
+                UnknownReason.TIMED_OUT,
+                f"the command did not finish within {command.timeout_seconds:g} seconds",
+            ) from None
+        except (asyncssh.Error, OSError):
+            await self._drop()
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED, "the connection was lost"
+            ) from None
+        exit_code = result.returncode if result.returncode is not None else -1
+        return CommandResult(exit_code, _text(result.stdout), _text(result.stderr))
 
     async def close(self) -> None:
         """Close the connection. Does nothing if no command has run."""
-        raise NotImplementedError
+        connection, self._connection = self._connection, None
+        if connection is not None:
+            connection.close()
+            await connection.wait_closed()
+
+    async def _connect(self) -> asyncssh.SSHClientConnection:
+        async with self._connecting:
+            if self._connection is None:
+                self._connection = await self._open()
+            return self._connection
+
+    async def _open(self) -> asyncssh.SSHClientConnection:
+        server = self.server
+        try:
+            host_key = asyncssh.import_public_key(server.host_key)
+        except (asyncssh.KeyImportError, ValueError):
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED, "the stored host key cannot be read"
+            ) from None
+        # Loaded here rather than by connect, so a key that cannot be used is not mistaken for a
+        # server that cannot be reached. An encrypted key is refused: nobody is there to type its
+        # passphrase. What the file holds is never put in a message.
+        try:
+            client_keys = asyncssh.load_keypairs(str(server.key_path))
+        except (OSError, asyncssh.KeyImportError, ValueError):
+            client_keys = []
+        if not client_keys:
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED,
+                "the registered key file cannot be read, is encrypted or holds no private key",
+            )
+        # The stored key's algorithms come first, so a server that still has it presents it. The
+        # others follow, so a server whose key changed type presents another key, which is then
+        # refused as a host key mismatch rather than failing the handshake unexplained.
+        stored = [algorithm.decode() for algorithm in host_key.sig_algorithms]
+        algorithms = stored + [a for a in HOST_KEY_ALGORITHMS if a not in stored]
+        try:
+            async with asyncio.timeout(CONNECT_TIMEOUT_SECONDS):
+                return await asyncssh.connect(
+                    server.address,
+                    server.port,
+                    username=server.user,
+                    # Only the stored host key is trusted.
+                    known_hosts=([host_key], [], []),
+                    server_host_key_algs=algorithms,
+                    x509_trusted_certs=None,
+                    client_keys=client_keys,
+                    # Public key authentication only: no password, keyboard-interactive, GSSAPI
+                    # or host-based login, and no keys from ssh-agent (SRV-02).
+                    preferred_auth="publickey",
+                    agent_path=None,
+                    # The account's ~/.ssh/config could add keys, hosts or proxies.
+                    config=None,
+                )
+        except asyncssh.HostKeyNotVerifiable:
+            raise self._unknown(
+                UnknownReason.HOST_KEY_MISMATCH,
+                "the server presented a host key other than the registered one",
+            ) from None
+        except asyncssh.PermissionDenied:
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED, "the server did not accept the registered key"
+            ) from None
+        except TimeoutError:
+            raise self._unknown(
+                UnknownReason.TIMED_OUT,
+                f"no connection within {CONNECT_TIMEOUT_SECONDS:g} seconds",
+            ) from None
+        except (asyncssh.Error, OSError) as error:
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED, connection_problem(error)
+            ) from None
+
+    async def _drop(self) -> None:
+        connection, self._connection = self._connection, None
+        if connection is not None:
+            connection.abort()
+            await connection.wait_closed()
+
+    def _unknown(self, reason: UnknownReason, detail: str) -> UnknownError:
+        # The subject is the name: an Unknown must not hold the address (SEC-04).
+        return UnknownError(self.server.name, reason, detail)
+
+
+def connection_problem(error: Exception) -> str:
+    """Why a connection could not be made, without the address or the server's own words.
+
+    What a server sends when it disconnects is not shown: it is text from outside (SEC-06).
+    """
+    if isinstance(error, ConnectionRefusedError):
+        return "the server refused the connection"
+    if isinstance(error, socket.gaierror):
+        return "the address could not be resolved"
+    if isinstance(error, OSError):
+        return "the server could not be reached"
+    return "the SSH handshake failed"
+
+
+def _text(output: str | bytes | None) -> str:
+    if output is None:
+        return ""
+    return output.decode(errors="replace") if isinstance(output, bytes) else output

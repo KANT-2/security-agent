@@ -20,7 +20,8 @@
       "yesterday": "어제",
       "week": "지난 7일",
       "older": "이전"
-    }
+    },
+    "servers": "서버"
   },
   "chat": {
     "confirmDelete": "“{{title}}” 대화를 삭제할까요? 되돌릴 수 없습니다.",
@@ -38,7 +39,7 @@
   "welcome": {
     "title": "무엇을 점검할까요?",
     "servers": "등록된 서버 {{count}}대: {{names}}",
-    "noServers": "아직 등록된 서버가 없습니다. 터미널에서 vuln-agent server add로 등록하세요.",
+    "noServers": "아직 등록된 서버가 없습니다. <page>서버 화면</page>에서 등록하세요.",
     "serversFailed": "서버 목록을 읽지 못했습니다. {{reason}}",
     "startFailed": "대화를 시작하지 못했습니다. {{reason}}",
     "suggestions": "질문 예시",
@@ -183,6 +184,68 @@
     },
     "source": "파일과 사실은 에이전트가 쓴 것이 아니라 사실 목록에서 왔습니다.",
     "saveFailed": "결정을 저장하지 못했습니다. {{reason}}"
+  },
+  "servers": {
+    "title": "서버",
+    "lead": "등록한 서버에만 접속하고, 정해진 항목만 읽습니다. 개인키는 이 컴퓨터에 두고 위치만 적습니다. 키는 브라우저로 오가지 않습니다.",
+    "registered": "등록된 서버",
+    "loading": "서버 목록을 읽고 있습니다.",
+    "empty": "아직 등록된 서버가 없습니다. 아래에서 등록하세요.",
+    "failed": "서버 목록을 읽지 못했습니다. {{reason}}",
+    "test": "접속 시험",
+    "testing": "시험하는 중",
+    "delete": "{{name}} 등록 삭제",
+    "confirmDelete": "“{{name}}” 서버의 등록을 지울까요? 이 서버에만 적용한 점검 활성화도 함께 지워집니다.",
+    "deleteFailed": "등록을 지우지 못했습니다. {{reason}}",
+    "result": {
+      "connected": "접속했습니다. {{system}}, 커널 {{kernel}}",
+      "unknown": "접속하지 못했습니다. 확인 불가 ({{reason}})",
+      "failed": "접속 시험을 하지 못했습니다. {{reason}}"
+    },
+    "register": {
+      "title": "서버 등록",
+      "name": "이름",
+      "nameHint": "점검과 대화에서 이 이름으로 부릅니다. 모델에는 주소 대신 이 이름만 보입니다.",
+      "address": "주소",
+      "addressHint": "호스트 이름이나 IP 주소",
+      "port": "포트",
+      "user": "점검 계정",
+      "userHint": "서버에 만든 점검 전용 일반 계정",
+      "keyPath": "개인키 위치",
+      "keyPathHint": "이 컴퓨터에 있는 개인키의 절대 경로. 소유자만 읽을 수 있어야 합니다(chmod 600).",
+      "readHostKey": "호스트 키 받기",
+      "reading": "호스트 키를 받는 중",
+      "failed": "등록하지 못했습니다. {{reason}}",
+      "setup": "대상 서버 준비",
+      "setupSteps": {
+        "account": "서버에 sudo 권한이 없는 점검 전용 계정을 만듭니다.",
+        "key": "이 컴퓨터에서 암호 없는 키를 만듭니다. 에이전트는 키의 암호를 입력할 수 없습니다.",
+        "authorize": "공개키 앞에 restrict를 붙여 점검 계정의 ~/.ssh/authorized_keys에 넣습니다. 포워딩과 터미널 할당이 막힙니다."
+      }
+    },
+    "compare": {
+      "label": "{{name}} 호스트 키 확인",
+      "title": "이 지문이 서버의 호스트 키와 같은지 확인하세요",
+      "summary": "서버에서 아래 명령이 같은 지문을 출력해야 합니다. 다르면 등록하지 마세요. 중간에서 가로챈 서버일 수 있습니다.",
+      "fingerprint": "지문",
+      "command": "서버에서 확인",
+      "confirm": "같습니다. 등록",
+      "cancel": "다릅니다. 취소",
+      "saving": "등록하는 중"
+    }
+  },
+  "unknownReasons": {
+    "permission denied": "권한 부족",
+    "root required": "root 필요",
+    "connection failed": "접속 실패",
+    "timed out": "시간 초과",
+    "host key mismatch": "호스트 키 불일치",
+    "no advisory data": "취약점 자료 없음",
+    "advisories outdated": "취약점 자료가 오래됨",
+    "incomplete": "일부만 확인",
+    "not collected": "수집하지 않음",
+    "collection failed": "수집 실패",
+    "check failed": "점검 실패"
   },
   "verdict": {
     "vulnerable": "취약",

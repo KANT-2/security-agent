@@ -442,6 +442,30 @@ it('opens an earlier conversation with the request it is waiting on, and deletes
   expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
 })
 
+it('opens the servers from the sidebar and keeps them in the address', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: '서버' }))
+  expect(await screen.findByRole('listitem', { name: 'web1' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: '서버' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '서버' })).toHaveAttribute('aria-current', 'page')
+  expect(window.location.hash).toBe('#/servers')
+  expect(screen.queryByLabelText('메시지')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: '새 대화' }))
+  expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
+  expect(window.location.hash).toBe('')
+})
+
+it('points to the servers when none is registered', async () => {
+  serve((path) => (path === '/api/servers' ? json([]) : undefined))
+  window.history.replaceState(null, '', '/')
+  show()
+  const link = await screen.findByRole('link', { name: '서버 화면' })
+  expect(link).toHaveAttribute('href', '#/servers')
+})
+
 it('says so when a conversation is gone from the server', async () => {
   serve((path) => (path === '/api/chat/gone' ? json({ detail: 'No such conversation' }, 404) : undefined))
   window.history.replaceState(null, '', '/#/c/gone')

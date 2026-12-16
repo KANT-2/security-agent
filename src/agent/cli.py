@@ -27,7 +27,8 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
     host_key = await HostKey.fetch(args.address, args.port)
-    print(f"Host key fingerprint: {host_key.fingerprint}")
+    print(f"Host key fingerprint: {host_key.fingerprint} ({host_key.algorithm})")
+    print(f"On the server, ssh-keygen -lf {host_key.server_file} prints it.")
     if input("Does it match the server? [yes/no] ").strip().lower() != "yes":
         raise ServerError("The host key was not confirmed")
     key_path = args.key.expanduser().resolve()
@@ -35,8 +36,11 @@ async def add_server(app: Application, args: argparse.Namespace) -> None:
         Server(args.name, args.address, args.user, key_path, host_key.public_key, args.port)
     )
     print(f"Registered {args.name}")
-    system = await app.test_connection(args.name)
-    print(f"Connected: {system.label}")
+    await _test_connection(app, args.name)
+
+
+async def test_server(app: Application, args: argparse.Namespace) -> None:
+    await _test_connection(app, args.name)
 
 
 async def list_servers(app: Application, args: argparse.Namespace) -> None:
@@ -157,6 +161,20 @@ async def clear_memory(app: Application, args: argparse.Namespace) -> None:
     print(f"Cleared the saved answer settings of {user.login}.")
 
 
+async def _test_connection(app: Application, name: str) -> None:
+    """Log in and read the operating system, as a scan would (SRV-01)."""
+    try:
+        system = await app.test_connection(name)
+    except UnknownError as error:
+        unknown = error.unknown
+        raise ServerError(
+            f"Could not connect to {name}: {unknown.reason} ({unknown.detail})."
+            f" Fix it and run vuln-agent server test {name}"
+        ) from None
+    # The label comes from the server (SEC-06).
+    print(f"Connected: {_shown(system.label)}, kernel {_shown(system.running_kernel)}")
+
+
 def _print_check(app: Application, name: str, version: int) -> None:
     """Show a version as the administrator should see it before activating it (SRV-04)."""
     check = app.checks.get(name, version)
@@ -209,6 +227,9 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--port", type=int, default=22)
     add.set_defaults(handler=add_server)
     actions.add_parser("list", help="list servers").set_defaults(handler=list_servers)
+    test = actions.add_parser("test", help="log in to a registered server and read its system")
+    test.add_argument("name")
+    test.set_defaults(handler=test_server)
     remove = actions.add_parser("remove", help="unregister a server")
     remove.add_argument("name")
     remove.set_defaults(handler=remove_server)

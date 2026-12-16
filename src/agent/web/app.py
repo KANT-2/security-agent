@@ -13,6 +13,7 @@ from agent.application import Application
 from agent.checks import CheckError
 from agent.models import ModelAvailability
 from agent.probes import FactError
+from agent.results import UnknownError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
@@ -49,6 +50,7 @@ def create_app(
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
     app.add_exception_handler(DatabaseError, _unavailable)
+    app.add_exception_handler(UnknownError, _unreachable)
     if checkpointer is None:
         checkpointer = InMemorySaver()
     app.include_router(chat_router(application, checkpointer, availability))
@@ -66,6 +68,15 @@ async def _rejected(request: Request, error: Exception) -> JSONResponse:
 
 async def _not_implemented(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Not implemented yet"}, status_code=501)
+
+
+async def _unreachable(request: Request, error: Exception) -> JSONResponse:
+    # A server the agent could not reach or read, such as one whose host key is being fetched.
+    # The detail is written by the agent and never holds the address (SEC-04).
+    detail = error.unknown.detail if isinstance(error, UnknownError) else ""
+    return JSONResponse(
+        {"detail": f"{error} ({detail})" if detail else str(error)}, status_code=502
+    )
 
 
 async def _unavailable(request: Request, error: Exception) -> JSONResponse:

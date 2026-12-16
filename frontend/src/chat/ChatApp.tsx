@@ -3,6 +3,7 @@ import { PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary } from '../api/client'
+import { ServersPage } from '../servers/ServersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
@@ -14,13 +15,15 @@ import { Welcome } from './Welcome'
 
 const WIDE = '(min-width: 52rem)'
 
-/** The chat: conversations on the left, the open one in the middle (WEB-01). */
+/** The chat: conversations on the left, the open one or the servers in the middle (WEB-01). */
 export function ChatApp() {
   const { t } = useTranslation()
   // The user's last choice is kept in this browser; nothing is picked on the first visit (MDL-01).
   const [stored, setStored] = useState<ModelChoice>(loadChoice)
   const [sidebar, setSidebar] = useState(() => window.matchMedia?.(WIDE).matches ?? true)
-  const [current, open] = useRoute()
+  const [route, go] = useRoute()
+  const current = route.page === 'chat' ? route.conversation : null
+  const open = (id: string | null) => go({ page: 'chat', conversation: id })
   const models = useQuery({
     queryKey: ['models'],
     queryFn: () => getJson<ModelSummary[]>('/api/models'),
@@ -39,6 +42,11 @@ export function ChatApp() {
 
   function navigate(id: string | null) {
     open(id)
+    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
+  }
+
+  function showServers() {
+    go({ page: 'servers' })
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
@@ -66,8 +74,10 @@ export function ChatApp() {
           <Sidebar
             conversations={conversations}
             current={current}
+            serversOpen={route.page === 'servers'}
             failed={listed.isError ? listed.error.message : null}
             onNew={() => navigate(null)}
+            onServers={showServers}
             onOpen={navigate}
             onDelete={remove}
             onClose={() => setSidebar(false)}
@@ -90,7 +100,9 @@ export function ChatApp() {
           <h1 className="topbar-title">{thread ? thread.title : ''}</h1>
         </header>
         <div className="scroll">
-          {thread ? (
+          {route.page === 'servers' ? (
+            <ServersPage />
+          ) : thread ? (
             <ThreadView
               key={thread.id}
               thread={thread}

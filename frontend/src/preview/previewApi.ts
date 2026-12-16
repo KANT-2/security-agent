@@ -29,6 +29,13 @@ const DETAIL = {
 
 let decided = '결정하지 않았습니다'
 
+let servers = ['web1', 'db1', 'mail1'].map((name) => ({ name, user: 'scan', address: 'preview', port: 22 }))
+const HOST_KEY = {
+  algorithm: 'ssh-ed25519',
+  fingerprint: 'SHA256:cjn2gImHOtf+sf/0Uz2dbEmh/rADBS0A1J5guoqN0dQ',
+  server_file: '/etc/ssh/ssh_host_ed25519_key.pub',
+}
+
 const DAY = 24 * 60 * 60 * 1000
 // Reasoning effort levels as LangChain's model profiles give them.
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -128,8 +135,33 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     if (!found) return json({ detail: 'No such conversation' }, 404)
     return json({ thread_id: thread, title: found.title, entries: found.entries, requests: [] })
   }
-  if (path === '/api/servers') {
-    return json(['web1', 'db1', 'mail1'].map((name) => ({ name, user: 'scan', address: 'preview', port: 22 })))
+  if (path === '/api/servers' && method === 'POST') {
+    if (servers.some((server) => server.name === body.name)) {
+      return json({ detail: `The name '${String(body.name)}' is already registered` }, 400)
+    }
+    const added = { name: String(body.name), user: String(body.user), address: String(body.address), port: Number(body.port) }
+    servers.push(added)
+    return json(added, 201)
+  }
+  if (path === '/api/servers') return json(servers)
+  if (path === '/api/servers/host-key') {
+    if (!String(body.key_path).startsWith('/')) {
+      return json({ detail: "Give the absolute path of the private key on the agent's computer" }, 400)
+    }
+    return json(HOST_KEY)
+  }
+  const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
+  if (server && method === 'DELETE') {
+    servers = servers.filter((s) => s.name !== decodeURIComponent(server[1]))
+    return new Response(null, { status: 204 })
+  }
+  if (server?.[2]) {
+    const name = decodeURIComponent(server[1])
+    // mail1 stands for a server that does not answer.
+    if (name === 'mail1') {
+      return json({ server: name, connected: false, system: null, kernel: null, reason: 'timed out', detail: 'no connection within 10 seconds' })
+    }
+    return json({ server: name, connected: true, system: 'Debian GNU/Linux 12 (bookworm)', kernel: '6.1.0-21-amd64', reason: null, detail: null })
   }
   if (path === '/api/checks/telnet_open/2') return json(DETAIL)
   if (path === '/api/checks/telnet_open/2/activate') {

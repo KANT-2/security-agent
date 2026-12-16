@@ -8,10 +8,18 @@ from collections.abc import Iterable
 
 from agent.access.read_command import ReadCommand
 
+# The time limit of reading the operating system, which the connection test also runs (SEC-03).
+OS_RELEASE_TIMEOUT_SECONDS = 10.0
+
 
 def os_release() -> ReadCommand:
-    """Read the distribution, its release and the running kernel."""
-    raise NotImplementedError
+    """Read the distribution, its release and the running kernel.
+
+    The kernel is on the first line and os-release follows, from /usr/lib where /etc has none.
+    The script is fixed: no value is put into it.
+    """
+    script = "uname -r && { cat /etc/os-release 2>/dev/null || cat /usr/lib/os-release; }"
+    return ReadCommand(("sh", "-c", script), OS_RELEASE_TIMEOUT_SECONDS)
 
 
 def list_dpkg_packages() -> ReadCommand:

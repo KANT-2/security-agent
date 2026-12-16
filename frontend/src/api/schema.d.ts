@@ -192,8 +192,80 @@ export interface paths {
         /** List Servers */
         get: operations["list_servers_api_servers_get"];
         put?: never;
-        post?: never;
+        /**
+         * Register
+         * @description Step two: save the server if it presents the host key the administrator compared.
+         *
+         *     The key is read from the server again rather than taken from the browser, so the key
+         *     saved is the one the server presents and the administrator confirmed (SRV-02).
+         */
+        post: operations["register_api_servers_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/host-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Host Key
+         * @description Step one of registering: the host key for the administrator to compare (SRV-02).
+         *
+         *     Nothing is saved, and no login is tried. The key file is checked first, so a key that
+         *     would be refused is known before the comparison (SRV-01).
+         */
+        post: operations["read_host_key_api_servers_host_key_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Connection
+         * @description Log in to a registered server and read its system, as a scan would (SRV-01).
+         *
+         *     A failure is an answer, not an error: it says why, as an unknown result does (CHK-04).
+         */
+        post: operations["test_connection_api_servers__name__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unregister
+         * @description Remove a server, and the activations that applied only to it (SEC-02, SRV-04).
+         */
+        delete: operations["unregister_api_servers__name__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -302,6 +374,26 @@ export interface components {
             activation: string;
         };
         /**
+         * ConnectionTest
+         * @description Whether the agent logged in to a registered server and read its system (SRV-01).
+         *
+         *     `system` and `kernel` come from the server: show them as plain text (SEC-06). A failure has
+         *     the reason and detail of an unknown result (CHK-04), and never the address (SEC-04).
+         */
+        ConnectionTest: {
+            /** Server */
+            server: string;
+            /** Connected */
+            connected: boolean;
+            /** System */
+            system?: string | null;
+            /** Kernel */
+            kernel?: string | null;
+            reason?: components["schemas"]["UnknownReason"] | null;
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
          * ConversationSummary
          * @description A conversation in the list: its first message as title, and when it last changed.
          */
@@ -334,6 +426,21 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HostKeySummary
+         * @description A server's host key for the administrator to compare before registering it (SRV-02).
+         *
+         *     `server_file` is where OpenSSH keeps the key on the server: `ssh-keygen -lf` prints its
+         *     fingerprint there.
+         */
+        HostKeySummary: {
+            /** Algorithm */
+            algorithm: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Server File */
+            server_file: string;
         };
         /**
          * ModelChoice
@@ -430,6 +537,49 @@ export interface components {
             decision: components["schemas"]["RootDecision"];
         };
         /**
+         * ServerForm
+         * @description What the administrator types to register a server (SRV-01).
+         *
+         *     The private key stays on the agent's computer: only its path is given, and the key itself
+         *     never passes through the browser (WEB-01).
+         */
+        ServerForm: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /**
+             * Port
+             * @default 22
+             */
+            port: number;
+            /** User */
+            user: string;
+            /** Key Path */
+            key_path: string;
+        };
+        /**
+         * ServerRegistration
+         * @description A server to save, with the host key fingerprint the administrator compared (SRV-02).
+         */
+        ServerRegistration: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /**
+             * Port
+             * @default 22
+             */
+            port: number;
+            /** User */
+            user: string;
+            /** Key Path */
+            key_path: string;
+            /** Fingerprint */
+            fingerprint: string;
+        };
+        /**
          * ServerSummary
          * @description A registered server, without its key or host key (WEB-01).
          */
@@ -498,6 +648,11 @@ export interface components {
              */
             tool: string;
         };
+        /**
+         * UnknownReason
+         * @enum {string}
+         */
+        UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed";
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -897,6 +1052,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerSummary"][];
+                };
+            };
+        };
+    };
+    register_api_servers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_host_key_api_servers_host_key_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostKeySummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_connection_api_servers__name__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unregister_api_servers__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
