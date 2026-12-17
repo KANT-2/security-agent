@@ -70,7 +70,8 @@ class TaskAgent:
     `spec` is the model for automatic jobs, as '<provider>:<model ID>'. Without one every run is
     NO_MODEL and nothing is called; no other model is tried (MDL-01, MDL-04). A model that cannot
     be created, such as one whose provider has no API key, makes every run ERROR with the type of
-    the error, so automatic work that needs no model goes on (AGT-05). `timeout` (seconds) goes to
+    the error, so automatic work that needs no model goes on (AGT-05). So does `setup_error`, why
+    the settings for the model cannot be used, which is then the detail. `timeout` (seconds) goes to
     the provider, which keeps its own retries. `tools` may hold only TASK_TOOLS, as AGT-04 allows
     no more, and a spec can use only these.
 
@@ -89,6 +90,7 @@ class TaskAgent:
         *,
         timeout: float | None = None,
         budget: TaskBudget | None = None,
+        setup_error: str | None = None,
     ) -> None:
         if other := sorted(tool.name for tool in tools if tool.name not in TASK_TOOLS):
             raise ValueError(f"A task cannot have the tools: {', '.join(other)}")
@@ -101,7 +103,9 @@ class TaskAgent:
         self._model: BaseChatModel | None = None
         # Why the model could not be created, given as the result of every run.
         self._setup_error: TaskResult | None = None
-        if spec is not None:
+        if setup_error is not None:
+            self._setup_error = TaskResult(TaskResultKind.ERROR, detail=setup_error)
+        elif spec is not None:
             try:
                 self._model = create_model(spec, **({"timeout": timeout} if timeout else {}))
             except Exception as error:  # noqa: BLE001 - told by each run, not raised here.

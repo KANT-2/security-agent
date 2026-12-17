@@ -133,13 +133,19 @@ class Application:
     def task_agent(self, budget: TaskBudget | None = None) -> TaskAgent:
         """The agent for simple automatic tasks (#78), with the model the administrator set.
 
-        Give a budget made for the job to stop its runs once the tokens are used (AGT-05).
+        Give a budget made for the job to stop its runs once the tokens are used (AGT-05). A
+        setting that cannot be used is told by each run, not raised, so the job goes on.
         """
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
+        try:
+            timeout, setup_error = task_timeout(), None
+        except ValueError as error:
+            timeout, setup_error = None, str(error)
         return TaskAgent(
             task_model(),
             [tool for tool in tools if tool.name in TASK_TOOLS],
             Redactor(self.servers),
-            timeout=task_timeout(),
+            timeout=timeout,
             budget=budget,
+            setup_error=setup_error,
         )
