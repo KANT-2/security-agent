@@ -134,6 +134,38 @@ def test_failed_step_is_kept_without_its_error_text(
     assert "10.0.0.1" not in kept and "as scan" not in kept
 
 
+def test_conversation_list_reads_only_the_first_checkpoints(
+    database, empty_database, start, add_model, monkeypatch
+):
+    """#46: reading every checkpoint of every conversation would get slow as they grow."""
+
+    async def scenario():
+        async with database.checkpointer() as checkpointer:
+            await start(add_model("a", AIMessage("Up")), checkpointer).ask("t1", "Is web1 up?")
+            answers = add_model("b", AIMessage("One"), AIMessage("Two"), AIMessage("Three"))
+            for text in ("First", "Second", "Third"):
+                await start(answers, checkpointer).ask("t2", text)
+            read = []
+            get = checkpointer.aget_tuple
+
+            async def counted(config):
+                read.append(config["configurable"]["thread_id"])
+                return await get(config)
+
+            async def listed(*args, **kwargs):
+                raise AssertionError("every checkpoint was read")
+                yield
+
+            monkeypatch.setattr(checkpointer, "aget_tuple", counted)
+            monkeypatch.setattr(checkpointer, "alist", listed)
+            return await ConversationHistory(checkpointer).summaries(), read
+
+    summaries, read = run(scenario())
+    assert [(s.thread_id, s.title) for s in summaries] == [("t2", "First"), ("t1", "Is web1 up?")]
+    assert summaries[0].updated > summaries[1].updated
+    assert read.count("t2") <= 2
+
+
 def test_deleted_conversation_does_not_come_back(database, empty_database, start, add_model):
     """#46: after the user deletes a conversation, the same id starts an empty one."""
 

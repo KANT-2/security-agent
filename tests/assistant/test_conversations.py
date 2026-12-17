@@ -81,6 +81,21 @@ def test_second_turn_of_a_running_conversation_is_rejected(conversations):
     conversations.start("a:x", "1").close()
 
 
+def test_running_conversation_cannot_be_held_and_a_held_one_cannot_start(conversations):
+    """#46: deleting a conversation while its turn runs would let the turn save it again."""
+    turn = conversations.start("a:x", "1")
+    with pytest.raises(ConversationBusyError), conversations.held("1"):
+        pass
+    collect(turn.ask("Hi"))
+
+    with conversations.held("1"), pytest.raises(ConversationBusyError):
+        conversations.start("a:x", "1")
+    # Free again afterwards, even when the held work fails.
+    with pytest.raises(RuntimeError), conversations.held("1"):
+        raise RuntimeError
+    conversations.start("a:x", "1").close()
+
+
 def test_conversation_is_free_when_the_listener_stops(conversations, closed):
     async def first_event_only():
         stream = conversations.start("a:x", "1").resume()

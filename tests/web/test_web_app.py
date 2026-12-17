@@ -177,6 +177,21 @@ def test_database_error_answers_503(application, caplog, method, path):
     assert "OperationalError" in caplog.text
 
 
+def test_conversation_with_a_running_turn_is_not_deleted(application, add_model, monkeypatch):
+    """#46: the turn's next checkpoint would bring the deleted conversation back."""
+    model = add_model("a", AIMessage("Hello"))
+    conversations = Application.conversations(application, InMemorySaver())
+    monkeypatch.setattr(application, "conversations", lambda checkpointer: conversations)
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
+    running = conversations.start(model, "t1")
+    response = client.delete("/api/chat/t1")
+    assert response.status_code == 409
+    assert "still answering" in response.json()["detail"]
+    running.close()
+    assert client.delete("/api/chat/t1").status_code == 204
+
+
 def test_changes_need_the_header(application):
     """CSRF: another site can send a form, but not a custom header."""
     client = TestClient(create_app(application, hosts=["testserver"]))

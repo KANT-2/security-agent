@@ -35,6 +35,7 @@ async with application.database.checkpointer() as checkpointer:
 - 라이브러리 판을 올려 마이그레이션이 늘면 `tests/storage/test_checkpointer.py`가 실패한다. 그때 새 마이그레이션을 더한다. 이 테스트는 라이브러리가 따로 만든 테이블과 열, 인덱스를 견준다.
 - 대화는 상태 테이블이다. 앱 역할에 읽기, 추가, 고치기, 지우기를 준다.
   - 사용자가 대화를 지우면(`ConversationHistory.delete`) 그 행이 지워진다.
+  - 그 대화의 턴이 돌고 있으면 지우지 않는다(웹은 409). 턴의 다음 체크포인트가 대화를 다시 만들기 때문이다. 지우는 동안에는 그 대화의 턴도 시작하지 않는다 (`Conversations.held`).
   - "기록은 지우지 않고 쌓는다"는 이력과 로그 테이블의 규칙이다. 감사용 기록은 #69의 `messages`, `tool_calls`에 남긴다.
 
 ## 저장하기 전에 가린다
@@ -44,7 +45,7 @@ async with application.database.checkpointer() as checkpointer:
 | 사용자 메시지 | `Assistant.ask()`, `stream_ask()`가 대화에 넣기 전에 |
 | 질문과 요청에 대한 사용자의 답 | `Assistant.resume()`이 이어 가기 값(`Command(resume=...)`)을 만들기 전에 (`Redactor.redact_value`) |
 | 도구 결과 | `RedactionMiddleware.awrap_tool_call`이 대화에 넣기 전에 |
-| 도구가 돌려준 `Command`가 상태에 쓰는 것 | 같은 곳에서. 지금은 `Command`를 돌려주는 도구가 없다 |
+| 도구가 돌려준 `Command`가 상태에 쓰거나 노드에 보내는 것 | 같은 곳에서. `update`는 dict와 `(키, 값)` 목록을, `goto`는 `Send`의 입력을 가린다. 그 밖의 모양(상태 객체, 값 하나)의 `update`는 가리지 못하므로 거절한다. 지금은 `Command`를 돌려주는 도구가 없다 |
 | 실패한 단계의 오류 | 오류 종류 이름만 남긴다 (`PostgresCheckpointer.aput_writes`). LangGraph는 실패한 단계의 오류를 저장하는데, 그 글에는 SSH 오류의 주소처럼 모델이 보지 않은 것이 들어갈 수 있다 |
 | 모델의 답 | 가리지 않는다. 모델은 주소를 받은 적이 없다 |
 
@@ -52,6 +53,16 @@ async with application.database.checkpointer() as checkpointer:
 - 지난 대화 화면에도 사용자가 쓴 주소 대신 등록 이름이 보인다.
 - 모델에 보낼 때 가리는 일(`awrap_model_call`)은 그대로 둔다. 시스템 프롬프트와 요약도 가려야 하기 때문이다.
 - 테스트는 진짜 `Redactor`에 가짜 서버 목록을 넣어 쓴다. 저장된 세 테이블 어디에도 주소가 없는지 본다.
+
+## 대화 목록
+
+`ConversationHistory.summaries()`가 모든 대화의 모든 체크포인트를 읽으면 대화가 길어지고 쌓일수록 느려진다. Postgres에서는 이렇게 읽는다.
+
+1. `PostgresCheckpointer.alist_checkpoint_ids()`가 체크포인트의 대화 번호, 번호, 시각만 SQL로 읽는다. 메시지(`checkpoint_blobs`)는 읽지 않는다.
+2. 대화마다 가장 늦은 시각을 바뀐 때로 쓴다.
+3. 제목은 그 대화의 가장 이른 체크포인트부터 읽어, 제목이 있는 첫 체크포인트에서 얻는다. 첫 턴의 체크포인트라 보통 한두 개만 읽는다. 압축(#51)이 앞 메시지를 지워도 앞 체크포인트는 남아 있어서 제목이 바뀌지 않는다.
+
+웹 테스트가 쓰는 `InMemorySaver`처럼 다른 체크포인터에서는 예전처럼 모두 읽는다.
 
 ## 모델을 바꾸거나 서버를 다시 켜도 이어진다
 
@@ -69,5 +80,5 @@ psycopg는 Windows의 기본 이벤트 루프(`ProactorEventLoop`)에서 비동�
 ## 아직 하지 않은 것
 
 - **보관 기간:** 정하지 않았다. 정하기 전에는 저절로 지우는 코드를 만들지 않는다 (#38, #69).
-- **누가 어떤 대화를 보나:** `ConversationHistory.summaries()`는 지금 모든 대화를 돌려준다. 사용자별 대화 목록은 #69의 `conversations` 테이블과 `thread_id`로 잇는다.
+- **누가 어떤 대화를 보나:** `ConversationHistory.summaries()`는 지금 모든 대화를 돌려준다. 사용자별 대화 목록은 #69의 `conversations` 테이블과 `thread_id`로 잇는다. 이 테이블은 사용자가 있어야 해서, 로그인(WEB-01)이 정해지면 목록을 그쪽으로 옮긴다.
 - **암호화:** 하지 않는다. 가림이 이미 주소를 빼고, 암호화하면 키를 따로 관리해야 한다.

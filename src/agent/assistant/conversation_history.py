@@ -11,6 +11,7 @@ from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
+from agent.storage import PostgresCheckpointer
 
 # LangGraph keeps the requests a run is waiting on as pending writes to this channel.
 INTERRUPT = "__interrupt__"
@@ -29,7 +30,51 @@ class ConversationHistory:
         self._checkpointer = checkpointer
 
     async def summaries(self) -> list[ConversationSummary]:
-        """Every conversation with a message, most recently changed first."""
+        """Every conversation with a message, most recently changed first.
+
+        From Postgres only the ids and times of the checkpoints are listed, and a title is read
+        from the first checkpoints of its conversation. Reading every checkpoint of every
+        conversation gets slow as they grow (#46).
+        """
+        if isinstance(self._checkpointer, PostgresCheckpointer):
+            summaries = await self._listed(self._checkpointer)
+        else:
+            summaries = await self._read_all()
+        return sorted(summaries, key=lambda summary: summary.updated, reverse=True)
+
+    async def _listed(self, checkpointer: PostgresCheckpointer) -> list[ConversationSummary]:
+        ids: dict[str, list[tuple[str, str]]] = {}
+        for thread, checkpoint_id, ts in await checkpointer.alist_checkpoint_ids():
+            ids.setdefault(thread, []).append((checkpoint_id, ts))
+        summaries = []
+        for thread, saved in ids.items():
+            if title := await self._first_title(
+                thread, [checkpoint_id for checkpoint_id, _ in saved]
+            ):
+                updated = datetime.fromisoformat(max(ts for _, ts in saved))
+                summaries.append(ConversationSummary(thread, title, updated))
+        return summaries
+
+    async def _first_title(self, thread_id: str, oldest_first: list[str]) -> str:
+        """The title in the earliest checkpoint that has one: compaction deletes the first messages.
+
+        The first turn's checkpoints come first, so one or two are read.
+        """
+        for checkpoint_id in oldest_first:
+            config: RunnableConfig = {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "checkpoint_ns": "",
+                    "checkpoint_id": checkpoint_id,
+                }
+            }
+            saved = await self._checkpointer.aget_tuple(config)
+            if saved is not None and (title := _title(_stored(saved))):
+                return title
+        return ""
+
+    async def _read_all(self) -> list[ConversationSummary]:
+        """For checkpointers other than Postgres, such as the web tests' InMemorySaver."""
         latest: dict[str, CheckpointTuple] = {}
         titles: dict[str, tuple[str, str]] = {}
         async for saved in self._checkpointer.alist(None):
@@ -40,12 +85,11 @@ class ConversationHistory:
             if thread not in latest or saved.checkpoint["ts"] > latest[thread].checkpoint["ts"]:
                 latest[thread] = saved
             _keep_first_title(titles, thread, saved)
-        summaries = [
+        return [
             ConversationSummary(thread, title, datetime.fromisoformat(saved.checkpoint["ts"]))
             for thread, saved in latest.items()
             if (title := titles.get(thread, ("", ""))[1])
         ]
-        return sorted(summaries, key=lambda summary: summary.updated, reverse=True)
 
     async def transcript(self, thread_id: str) -> Transcript | None:
         """The whole conversation, or None if there is no such conversation.

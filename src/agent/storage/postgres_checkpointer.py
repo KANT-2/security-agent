@@ -80,6 +80,24 @@ class PostgresCheckpointer(AsyncPostgresSaver):
         except psycopg.Error as error:
             raise _failed(error) from None
 
+    async def alist_checkpoint_ids(self) -> list[tuple[str, str, str]]:
+        """(thread, checkpoint id, time) of every top-level checkpoint, oldest first in a thread.
+
+        Reads no channel values, so listing the conversations stays light as they grow (#46).
+        Checkpoint ids are made in time order, as the library's own listing relies on.
+        """
+        try:
+            # The library's cursor: from a pool, with the row factory the library set.
+            async with self._cursor() as cursor:
+                await cursor.execute(
+                    "SELECT thread_id, checkpoint_id, checkpoint ->> 'ts' AS ts FROM checkpoints"
+                    " WHERE checkpoint_ns = '' ORDER BY thread_id, checkpoint_id"
+                )
+                rows = await cursor.fetchall()
+        except psycopg.Error as error:
+            raise _failed(error) from None
+        return [(row["thread_id"], row["checkpoint_id"], row["ts"]) for row in rows]
+
 
 def _failed(error: psycopg.Error) -> DatabaseError:
     if isinstance(error, PoolTimeout):

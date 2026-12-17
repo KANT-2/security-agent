@@ -50,6 +50,7 @@
 
 - `Conversations.start(model, thread_id, effort)`가 그 대화를 한 턴 동안 잡고 `Turn`을 돌려준다. `Turn`의 `ask`, `retry`, `resume(answers)` 중 하나로 사건을 받는다. `answers`는 질문의 답을 요청 `id`별로 담는다.
 - 그 대화의 턴이 아직 돌고 있으면 `ConversationBusyError`를 바로 던진다. 웹 경로는 SSE를 열기 전에 "진행 중"으로 거절할 수 있다.
+- 대화를 지울 때는 `Conversations.held(thread_id)`로 같은 방식으로 잡는다. 턴이 돌고 있으면 `ConversationBusyError`라서 웹은 409로 거절하고, 지우는 동안에는 그 대화의 턴이 시작하지 않는다 (#46).
 - 확인과 잡기 사이에 `await`가 없어서 두 요청이 함께 통과하지 못한다. 서버 프로세스 하나 안에서만 막는다.
 - 사건이 끝나거나, 받던 쪽이 닫거나, 오류가 나면 대화를 놓는다. 사건을 하나도 받지 않을 때는 `Turn.close()`를 부른다.
 
