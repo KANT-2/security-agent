@@ -5,7 +5,7 @@ from agent.access import HostKey, RootRequest
 from agent.application import Application
 from agent.probes import FactError
 from agent.results import UnknownError
-from agent.servers import Server, ServerError, check_key_file
+from agent.servers import Server, ServerError
 from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
 from agent.web.root_choice import RootChoice
@@ -25,18 +25,26 @@ def server_router(application: Application) -> APIRouter:
     """
     router = APIRouter(prefix="/api/servers", tags=["servers"])
 
+    def summary(server: Server) -> ServerSummary:
+        return ServerSummary(
+            name=server.name,
+            user=server.user,
+            address=server.address,
+            port=server.port,
+            authorized_key=application.keys.authorized_key(server.key_path),
+        )
+
     @router.get("")
     def list_servers() -> list[ServerSummary]:
-        return [_summary(s) for s in application.servers.all()]
+        return [summary(s) for s in application.servers.all()]
 
     @router.post("/host-key")
     async def read_host_key(form: ServerForm) -> HostKeySummary:
         """Step one of registering: the host key for the administrator to compare (SRV-02).
 
-        Nothing is saved, and no login is tried. The key file is checked first, so a key that
-        would be refused is known before the comparison (SRV-01).
+        Nothing is saved, no key is made and no login is tried.
         """
-        await run_in_threadpool(check_key_file, form.checked_key_path())
+        form.check()
         host_key = await HostKey.fetch(form.address, form.port)
         return HostKeySummary(
             algorithm=host_key.algorithm,
@@ -48,26 +56,27 @@ def server_router(application: Application) -> APIRouter:
     async def register(registration: ServerRegistration) -> ServerSummary:
         """Step two: save the server if it presents the host key the administrator compared.
 
-        The key is read from the server again rather than taken from the browser, so the key
-        saved is the one the server presents and the administrator confirmed (SRV-02).
+        The host key is read from the server again rather than taken from the browser, so the key
+        saved is the one the server presents and the administrator confirmed (SRV-02). Only then
+        does the agent make the server's own login key (#115). The answer carries its public line
+        for the administrator to authorize; the private key stays where the agent runs.
         """
-        key_path = registration.checked_key_path()
+        registration.check()
         host_key = await HostKey.fetch(registration.address, registration.port)
         if host_key.fingerprint != registration.fingerprint:
             raise ServerError(
                 "The server now presents a host key other than the one you compared."
                 " Read it again and compare before registering"
             )
-        server = Server(
+        server = await run_in_threadpool(
+            application.register_with_new_key,
             registration.name,
             registration.address,
             registration.user,
-            key_path,
             host_key.public_key,
             registration.port,
         )
-        await run_in_threadpool(application.register, server)
-        return _summary(server)
+        return summary(server)
 
     @router.post("/{name}/test")
     async def test_connection(name: str) -> ConnectionTest:
@@ -89,7 +98,7 @@ def server_router(application: Application) -> APIRouter:
 
     @router.delete("/{name}", status_code=204)
     def unregister(name: str) -> None:
-        """Remove a server, and the activations that applied only to it (SEC-02, SRV-04)."""
+        """Remove a server, its own activations (SRV-04) and the key the agent made for it."""
         application.unregister(name)
 
     @router.post("/{name}/root/{fact}")
@@ -111,9 +120,3 @@ def server_router(application: Application) -> APIRouter:
         )
 
     return router
-
-
-def _summary(server: Server) -> ServerSummary:
-    return ServerSummary(
-        name=server.name, user=server.user, address=server.address, port=server.port
-    )

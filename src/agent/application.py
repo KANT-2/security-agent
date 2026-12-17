@@ -3,14 +3,14 @@ from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from agent.access import OperatingSystem, RootGrantStore, SshSession
+from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
 from agent.assistant import Assistant, Conversations, Redactor, build_tools
 from agent.checks import CheckLanguage, CheckStore
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
 from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan, SuppressionStore
-from agent.servers import Server, ServerStore, check_key_file
+from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import PreferenceStore, UserStore
@@ -29,6 +29,7 @@ class Application:
         self.users = UserStore(database)
         self.preferences = PreferenceStore(database)
         self.servers = ServerStore(database)
+        self.keys = KeyFolder(data / "keys")
         self.grants = RootGrantStore(database)
         self.facts = FactCatalog(database)
         self.checks = CheckStore(database)
@@ -58,14 +59,49 @@ class Application:
         check_key_file(server.key_path)
         self.servers.add(server, actor=actor)
 
+    def register_with_new_key(
+        self,
+        name: str,
+        address: str,
+        user: str,
+        host_key: str,
+        port: int = 22,
+        *,
+        actor: int | None = None,
+    ) -> Server:
+        """Register a server with a key the agent makes for it, as the web page does (#115).
+
+        The key is made only now, once the host key is confirmed, and deleted again if the server
+        cannot be saved, so a refused registration leaves no key behind.
+        """
+        try:
+            key_path = self.keys.create(name)
+        except OSError as error:
+            raise ServerError(f"Could not make a key for {name}: {error.strerror}") from None
+        server = Server(name, address, user, key_path, host_key, port)
+        try:
+            self.register(server, actor=actor)
+        except BaseException:
+            self.keys.remove(key_path)
+            raise
+        return server
+
     def unregister(self, name: str, *, actor: int | None = None) -> None:
         """Unregister a server, and drop the activations that applied only to it (SEC-02, SRV-04).
 
         Activations go first: if removing the server then fails, it has only lost activations, and
-        a server registered later under the same name never inherits them.
+        a server registered later under the same name never inherits them. A key the agent made
+        for the server goes last; a key given by path stays.
         """
+        key_path = self.servers.get(name).key_path
         self.checks.forget_server(name, actor=actor)
         self.servers.remove(name, actor=actor)
+        try:
+            self.keys.remove(key_path)
+        except OSError as error:
+            raise ServerError(
+                f"Removed {name}, but could not delete the key made for it: {error.strerror}"
+            ) from None
 
     async def test_connection(self, name: str) -> OperatingSystem:
         """Raises UnknownError if the server cannot be reached."""

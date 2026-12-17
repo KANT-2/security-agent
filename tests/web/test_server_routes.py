@@ -1,3 +1,4 @@
+import stat
 import sys
 from dataclasses import replace
 
@@ -29,9 +30,20 @@ def _form(server, **changes):
         "address": server.address,
         "port": server.port,
         "user": server.user,
-        "key_path": str(server.key_path),
     }
     return {**form, **changes}
+
+
+def _keys(tmp_path):
+    """The files in the folder of keys the agent made."""
+    folder = tmp_path / "keys"
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def _authorize(lab, line):
+    """Put the public line in the scan account's authorized_keys, as the administrator does."""
+    assert line.startswith("restrict ")
+    lab.authorized.append(asyncssh.import_public_key(line.removeprefix("restrict ")))
 
 
 def _events(postgres):
@@ -42,9 +54,9 @@ def _events(postgres):
 
 
 def test_server_is_listed_and_tested_after_its_host_key_is_compared(
-    client, application, lab, postgres
+    client, application, lab, postgres, tmp_path
 ):
-    """SRV-01, SRV-02: nothing is saved until the administrator compared the fingerprint."""
+    """SRV-01, SRV-02: nothing is saved, and no key made, until the fingerprint is compared."""
     with lab.serving() as server:
         shown = client.post("/api/servers/host-key", json=_form(server))
         assert shown.json() == {
@@ -54,15 +66,28 @@ def test_server_is_listed_and_tested_after_its_host_key_is_compared(
         }
         assert client.get("/api/servers").json() == []
         assert lab.attempts == []
+        assert _keys(tmp_path) == []
 
         body = {**_form(server), "fingerprint": shown.json()["fingerprint"]}
         saved = client.post("/api/servers", json=body)
         assert saved.status_code == 201
-        listed = {"name": "web1", "user": "scan", "address": "127.0.0.1", "port": server.port}
+        line = saved.json()["authorized_key"]
+        listed = {
+            "name": "web1",
+            "user": "scan",
+            "address": "127.0.0.1",
+            "port": server.port,
+            "authorized_key": line,
+        }
         assert saved.json() == listed
         assert client.get("/api/servers").json() == [listed]
+        # Saving tries no login: the key is not authorized on the server yet (#115).
+        assert lab.attempts == []
 
+        refused = client.post("/api/servers/web1/test")
+        _authorize(lab, line)
         tested = client.post("/api/servers/web1/test")
+    assert (refused.json()["connected"], refused.json()["reason"]) == (False, "connection failed")
     assert tested.json() == {
         "server": "web1",
         "connected": True,
@@ -72,7 +97,8 @@ def test_server_is_listed_and_tested_after_its_host_key_is_compared(
         "detail": None,
     }
     stored = application.servers.get("web1")
-    assert (stored.host_key, stored.key_path) == (lab.public_key, lab.key_path.resolve())
+    assert stored.host_key == lab.public_key
+    assert application.keys.owns(stored.key_path)
     # Until sign-in is decided, who registered cannot be told (WEB-01).
     assert _events(postgres) == [("web1", "register", None)]
 
@@ -92,19 +118,38 @@ def test_server_is_not_registered_unless_it_presents_the_compared_key(client, ap
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="No POSIX permissions on Windows")
-@pytest.mark.parametrize("mode", [0o640, 0o644])
-def test_key_others_can_read_is_refused_before_connecting(client, application, lab, mode):
-    """SRV-01: the key is checked before the host key is read."""
-    lab.key_path.chmod(mode)
+def test_private_key_stays_on_this_computer(client, application, lab, tmp_path):
+    """#115, SRV-01, WEB-01: the agent makes the key, and the browser gets only its public line."""
     with lab.serving() as server:
-        response = client.post("/api/servers/host-key", json=_form(server))
-        saved = client.post(
-            "/api/servers",
-            json={**_form(server), "fingerprint": lab.host_key.get_fingerprint("sha256")},
+        fingerprint = lab.host_key.get_fingerprint("sha256")
+        saved = client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
+        listed = client.get("/api/servers")
+    key_path = application.servers.get("web1").key_path
+    assert key_path.parent == (tmp_path / "keys").resolve()
+    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
+    key = asyncssh.read_private_key(key_path)
+    assert key.algorithm == b"ssh-ed25519"
+    public = key.export_public_key("openssh").decode().strip()
+    assert saved.json()["authorized_key"] == f"restrict {public}"
+    browser = saved.text + listed.text
+    for text in [*key_path.read_text().splitlines(), key_path.name, str(tmp_path)]:
+        assert text not in browser
+
+
+def test_refused_registration_leaves_no_key(client, application, lab, tmp_path):
+    """#115: a key is made only for a server that is saved."""
+    with lab.serving() as server:
+        application.register(server)
+        fingerprint = lab.host_key.get_fingerprint("sha256")
+        taken = client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
+        other = client.post(
+            "/api/servers", json={**_form(server, name="web2"), "fingerprint": OTHER_FINGERPRINT}
         )
-    assert response.status_code == 400 and "chmod 600" in response.json()["detail"]
-    assert saved.status_code == 400 and "chmod 600" in saved.json()["detail"]
-    assert application.servers.all() == []
+    assert taken.status_code == 400 and "already registered" in taken.json()["detail"]
+    assert other.status_code == 400
+    assert _keys(tmp_path) == []
+    assert [s.name for s in application.servers.all()] == ["web1"]
 
 
 @pytest.mark.parametrize(
@@ -117,7 +162,6 @@ def test_key_others_can_read_is_refused_before_connecting(client, application, l
         ({"port": 0}, "A port is 1 to 65535"),
         ({"port": 70000}, "A port is 1 to 65535"),
         ({"user": "scan; id"}, "Give the name of the scan account"),
-        ({"key_path": "scan"}, "Give the absolute path"),
     ],
 )
 def test_form_is_checked_before_connecting(client, lab, changes, detail):
@@ -128,7 +172,7 @@ def test_form_is_checked_before_connecting(client, lab, changes, detail):
     assert lab.connections == 0
 
 
-def test_name_of_a_registered_address_is_refused(client, application, lab):
+def test_name_of_a_registered_address_is_refused(client, application, lab, tmp_path):
     """SRV-01: a name is never the address of a server, so the model never sees one."""
     with lab.serving() as server:
         application.register(replace(server, name="db1", address="web1"))
@@ -136,6 +180,7 @@ def test_name_of_a_registered_address_is_refused(client, application, lab):
         response = client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
     assert response.status_code == 400
     assert [s.name for s in application.servers.all()] == ["db1"]
+    assert _keys(tmp_path) == []
 
 
 def test_unreachable_server_is_reported(client, lab, monkeypatch):
@@ -188,6 +233,34 @@ def test_removed_server_is_gone_with_its_own_activations(client, application, la
     assert client.delete("/api/servers/web1").status_code == 400
 
 
+def test_key_that_cannot_be_made_says_why_and_saves_nothing(client, application, lab, tmp_path):
+    """The reason is given, and no path: where keys are kept is not the browser's (WEB-01)."""
+    (tmp_path / "keys").write_text("a file where the folder should be")
+    with lab.serving() as server:
+        fingerprint = lab.host_key.get_fingerprint("sha256")
+        response = client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Could not make a key for web1: File exists"}
+    assert application.servers.all() == []
+
+
+def test_removing_a_server_deletes_only_the_key_the_agent_made(client, application, lab, tmp_path):
+    """#115: a key given by path on the command line stays."""
+    with lab.serving() as server:
+        application.register(server)
+        fingerprint = lab.host_key.get_fingerprint("sha256")
+        made = client.post(
+            "/api/servers",
+            json={**_form(server, name="web2"), "fingerprint": fingerprint},
+        )
+    assert made.status_code == 201 and len(_keys(tmp_path)) == 2
+    assert client.get("/api/servers").json()[0]["authorized_key"] is None
+    assert client.delete("/api/servers/web2").status_code == 204
+    assert _keys(tmp_path) == []
+    assert client.delete("/api/servers/web1").status_code == 204
+    assert lab.key_path.exists()
+
+
 def test_changes_to_servers_need_the_header(application, lab):
     """CSRF: another site cannot register or remove a server."""
     client = TestClient(create_app(application, hosts=["testserver"]))
@@ -196,3 +269,21 @@ def test_changes_to_servers_need_the_header(application, lab):
         assert client.post("/api/servers/web1/test").status_code == 403
         assert client.delete("/api/servers/web1").status_code == 403
     assert lab.connections == 0
+
+
+def test_key_that_cannot_be_deleted_is_reported_after_removing(client, application, lab):
+    """The server is gone either way, and the message says the key was left (#115)."""
+    with lab.serving() as server:
+        fingerprint = lab.host_key.get_fingerprint("sha256")
+        client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
+
+    def refuse(key_path):
+        raise PermissionError(13, "Permission denied")
+
+    application.keys.remove = refuse
+    response = client.delete("/api/servers/web1")
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Removed web1, but could not delete the key made for it: Permission denied"
+    }
+    assert application.servers.all() == []

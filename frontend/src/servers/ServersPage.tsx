@@ -7,14 +7,15 @@ import { ServerRow, type TestState } from './ServerRow'
 
 /**
  * The registered servers: the only ones the agent connects to (SRV-01, SEC-02). The administrator
- * registers a server after comparing its host key, tests the connection and removes it here.
- * None of it goes through the model.
+ * registers a server after comparing its host key, authorizes the key the agent made for it, tests
+ * the connection and removes it here. None of it goes through the model.
  */
 export function ServersPage() {
   const { t } = useTranslation()
   const client = useQueryClient()
   const servers = useQuery({ queryKey: ['servers'], queryFn: () => getJson<ServerSummary[]>('/api/servers') })
   const [tests, setTests] = useState<Record<string, TestState>>({})
+  const [fresh, setFresh] = useState<string | null>(null)
 
   async function test(name: string) {
     setTests((current) => ({ ...current, [name]: { state: 'running' } }))
@@ -46,9 +47,9 @@ export function ServersPage() {
   }
 
   async function registered(name: string) {
+    // No test yet: the agent's key cannot log in until the administrator authorizes it (#115).
+    setFresh(name)
     await client.invalidateQueries({ queryKey: ['servers'] })
-    // The first test runs at once, so the administrator sees whether a scan could log in.
-    await test(name)
   }
 
   return (
@@ -71,6 +72,7 @@ export function ServersPage() {
                 key={server.name}
                 server={server}
                 test={tests[server.name]}
+                fresh={server.name === fresh}
                 onTest={() => void test(server.name)}
                 onDelete={() => void remove(server.name)}
               />

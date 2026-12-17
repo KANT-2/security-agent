@@ -36,7 +36,10 @@ export interface paths {
         get: operations["transcript_api_chat__thread_id__get"];
         put?: never;
         post?: never;
-        /** Delete */
+        /**
+         * Delete
+         * @description 409 while a turn of it runs: that turn would save the conversation again (#46).
+         */
         delete: operations["delete_api_chat__thread_id__delete"];
         options?: never;
         head?: never;
@@ -196,8 +199,10 @@ export interface paths {
          * Register
          * @description Step two: save the server if it presents the host key the administrator compared.
          *
-         *     The key is read from the server again rather than taken from the browser, so the key
-         *     saved is the one the server presents and the administrator confirmed (SRV-02).
+         *     The host key is read from the server again rather than taken from the browser, so the key
+         *     saved is the one the server presents and the administrator confirmed (SRV-02). Only then
+         *     does the agent make the server's own login key (#115). The answer carries its public line
+         *     for the administrator to authorize; the private key stays where the agent runs.
          */
         post: operations["register_api_servers_post"];
         delete?: never;
@@ -219,8 +224,7 @@ export interface paths {
          * Read Host Key
          * @description Step one of registering: the host key for the administrator to compare (SRV-02).
          *
-         *     Nothing is saved, and no login is tried. The key file is checked first, so a key that
-         *     would be refused is known before the comparison (SRV-01).
+         *     Nothing is saved, no key is made and no login is tried.
          */
         post: operations["read_host_key_api_servers_host_key_post"];
         delete?: never;
@@ -263,7 +267,7 @@ export interface paths {
         post?: never;
         /**
          * Unregister
-         * @description Remove a server, and the activations that applied only to it (SEC-02, SRV-04).
+         * @description Remove a server, its own activations (SRV-04) and the key the agent made for it.
          */
         delete: operations["unregister_api_servers__name__delete"];
         options?: never;
@@ -540,8 +544,8 @@ export interface components {
          * ServerForm
          * @description What the administrator types to register a server (SRV-01).
          *
-         *     The private key stays on the agent's computer: only its path is given, and the key itself
-         *     never passes through the browser (WEB-01).
+         *     No key comes from the browser, not even a path: the agent makes the server's key when it is
+         *     saved, and the page shows only its public line (#115, WEB-01).
          */
         ServerForm: {
             /** Name */
@@ -555,8 +559,6 @@ export interface components {
             port: number;
             /** User */
             user: string;
-            /** Key Path */
-            key_path: string;
         };
         /**
          * ServerRegistration
@@ -574,14 +576,12 @@ export interface components {
             port: number;
             /** User */
             user: string;
-            /** Key Path */
-            key_path: string;
             /** Fingerprint */
             fingerprint: string;
         };
         /**
          * ServerSummary
-         * @description A registered server, without its key or host key (WEB-01).
+         * @description A registered server, without its private key or host key (WEB-01).
          */
         ServerSummary: {
             /** Name */
@@ -592,6 +592,8 @@ export interface components {
             address: string;
             /** Port */
             port: number;
+            /** Authorized Key */
+            authorized_key?: string | null;
         };
         /**
          * ToolOutcome

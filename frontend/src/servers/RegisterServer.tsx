@@ -12,12 +12,11 @@ type Step = { step: 'editing' } | { step: 'reading' } | { step: 'comparing' | 's
 
 type Fields = Record<keyof ServerForm, string>
 
-const EMPTY: Fields = { name: '', address: '', port: '22', user: '', key_path: '' }
+const EMPTY: Fields = { name: '', address: '', port: '22', user: '' }
 
-// Commands, not words: the same in every language.
+// Commands, not words: the same in every language. The key is the agent's to make (#115).
 const SETUP = {
   account: 'useradd --create-home scan',
-  key: "ssh-keygen -t ed25519 -N '' -f ~/.ssh/vuln-agent",
   authorize: 'restrict ssh-ed25519 AAAA… vuln-agent',
 } as const
 
@@ -26,6 +25,9 @@ const SETUP = {
  * saves the server only after the administrator compared its fingerprint with the server's. The
  * fields stay locked meanwhile, so what is saved is what was compared. The server reads the key
  * again when saving and refuses a different one.
+ *
+ * No key is asked for: the agent makes one when it saves the server, and the list shows its
+ * public line to authorize (#115).
  */
 export function RegisterServer({ onRegistered }: Props) {
   const { t } = useTranslation()
@@ -40,7 +42,6 @@ export function RegisterServer({ onRegistered }: Props) {
       address: fields.address.trim(),
       port: Number(fields.port),
       user: fields.user.trim(),
-      key_path: fields.key_path.trim(),
     }
   }
 
@@ -118,9 +119,6 @@ export function RegisterServer({ onRegistered }: Props) {
           </div>
           <Field id="server-user" label={t('servers.register.user')} hint={t('servers.register.userHint')}>
             <input {...field('user')} placeholder="scan" />
-          </Field>
-          <Field id="server-key_path" label={t('servers.register.keyPath')} hint={t('servers.register.keyPathHint')}>
-            <input {...field('key_path')} placeholder="/home/agent/.ssh/vuln-agent" />
           </Field>
         </fieldset>
         {!(step.step === 'comparing' || step.step === 'saving') && (
