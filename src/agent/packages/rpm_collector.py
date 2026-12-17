@@ -131,15 +131,17 @@ def _kernel_release(rpm: _Rpm, suse: bool) -> str | None:
 
     Red Hat's kernel-core 5.14.0-427.13.1.el9_4 runs as 5.14.0-427.13.1.el9_4.x86_64, with
     +debug for a debug kernel. SUSE's kernel-default 5.14.21-150500.55.39.1 runs as
-    5.14.21-150500.55.39-default.
+    5.14.21-150500.55.39-default, and so does kernel-default-base
+    5.14.21-150500.55.39.1.150500.6.17.2, which minimal installs have in its place.
     """
     if not _is_kernel(rpm.source):
         return None
     if suse:
-        flavor = rpm.name.removeprefix("kernel-")
+        # kernel-default-base holds the image of kernel-default on minimal installs.
+        flavor = rpm.name.removeprefix("kernel-").removesuffix("-base")
         if rpm.name == flavor or flavor in _SUSE_NOT_IMAGES or "-" in flavor:
             return None
-        return f"{rpm.version}-{rpm.release.rsplit('.', 1)[0]}-{flavor}"
+        return f"{rpm.version}-{_suse_build(rpm.release)}-{flavor}"
     if rpm.name not in _RED_HAT_IMAGES:
         return None
     debug = "+debug" if "-debug" in rpm.name else ""
@@ -148,11 +150,25 @@ def _kernel_release(rpm: _Rpm, suse: bool) -> str | None:
 
 def _runs(rpm: _Rpm, running: str) -> bool:
     """Red Hat runs 5.14.0-427.13.1.el9_4.x86_64 from release 427.13.1.el9_4. SUSE runs
-    5.14.21-150500.55.39-default from release 150500.55.39.1."""
+    5.14.21-150500.55.39-default from release 150500.55.39.1, or 150500.55.39.1.150500.6.17.2
+    for kernel-default-base."""
     if running.startswith(f"{rpm.version}-{rpm.release}."):
         return True
-    build = rpm.release.rsplit(".", 1)[0]
-    return running.startswith(f"{rpm.version}-{build}-")
+    return running.startswith(f"{rpm.version}-{_suse_build(rpm.release)}-")
+
+
+def _suse_build(release: str) -> str:
+    """The build of a SUSE kernel as uname -r gives it: 150500.55.39 from release 150500.55.39.1.
+
+    kernel-default-base is built on its own and adds its release to the kernel's, both starting
+    with the code of the service pack: 150500.55.39.1.150500.6.17.2 is kernel 150500.55.39.1. A
+    code has five digits or more, so the 1 of Tumbleweed's 1.1 is not taken for one.
+    """
+    parts = release.split(".")
+    code = parts[0]
+    if len(code) >= 5 and code.isdigit() and code in parts[1:]:
+        parts = parts[: parts.index(code, 1)]
+    return ".".join(parts[:-1])
 
 
 def _label(vendor: str) -> str:

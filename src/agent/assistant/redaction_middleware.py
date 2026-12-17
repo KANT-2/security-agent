@@ -17,8 +17,9 @@ class RedactionMiddleware(AgentMiddleware):
     holds no more than the model saw (#46). So is what a Command a tool returns writes to the
     state or sends to a node. A Command holding a value that cannot be redacted is refused: the
     tool call gets an error ToolMessage in its place, so the turn goes on and nothing unredacted
-    is kept. The user's message and answers are redacted by the assistant before it starts the
-    turn.
+    is kept. So is one where two keys of a dict would name the same server, as keeping one would
+    drop the other's value unseen. The user's message and answers are redacted by the assistant
+    before it starts the turn.
     """
 
     def __init__(self, redactor: Redactor) -> None:
@@ -46,9 +47,10 @@ class RedactionMiddleware(AgentMiddleware):
             return redacted
         try:
             return replace(result, update=self._update(result.update), goto=self._goto(result.goto))
-        except TypeError as error:
+        except (TypeError, ValueError) as error:
             # Raising would end the turn with no ToolMessage for the call, and every retry of the
-            # conversation would fail the same way. The model is told instead.
+            # conversation would fail the same way. The model is told instead. The errors name
+            # types, never values, so the message holds no address.
             return ToolMessage(
                 f"The tool's result was refused: {error}",
                 tool_call_id=request.tool_call["id"],
@@ -57,7 +59,10 @@ class RedactionMiddleware(AgentMiddleware):
             )
 
     def _update(self, update: Any) -> Any:
-        """A Command's update: a dict, or a list of (key, value) pairs as LangGraph also takes."""
+        """A Command's update: a dict, or a list of (key, value) pairs as LangGraph also takes.
+
+        Its keys name state channels, which the graph defines, so they are kept as they are.
+        """
         if update is None:
             return None
         if isinstance(update, dict):
@@ -83,8 +88,9 @@ class RedactionMiddleware(AgentMiddleware):
     def _redacted(self, value: Any) -> Any:
         """A value given to the state: messages, lists, tuples and dicts of them, or plain values.
 
-        An Overwrite is redacted inside. Any other object, such as a state object, is refused: it
-        could hold an address in a field not checked here (SEC-04).
+        An Overwrite is redacted inside, and a dict's keys as well as its values. Any other object,
+        such as a state object, is refused: it could hold an address in a field not checked here
+        (SEC-04).
         """
         if isinstance(value, BaseMessage):
             [redacted] = self.redactor.redact([value])
@@ -97,12 +103,28 @@ class RedactionMiddleware(AgentMiddleware):
             # Also a message given as a (role, content) pair.
             return tuple(self._redacted(item) for item in value)
         if isinstance(value, dict):
-            return {key: self._redacted(item) for key, item in value.items()}
+            return self._redacted_dict(value)
         if isinstance(value, str):
             return self.redactor.redact_value(value)
         if value is None or isinstance(value, bool | int | float):
             return value
         raise TypeError(f"A value of type {type(value).__name__} cannot be redacted")
+
+    def _redacted_dict(self, value: dict[Any, Any]) -> dict[str, Any]:
+        """A dict with its keys redacted too, as an address may be a key, such as notes by server.
+
+        A key that is not text is refused, as are two keys that name the same server once
+        redacted, such as its address and its name: keeping one would drop the other's value.
+        """
+        redacted: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"A key of type {type(key).__name__} cannot be redacted")
+            name = self.redactor.redact_value(key)
+            if name in redacted:
+                raise ValueError("Two keys of a dict name the same server once redacted")
+            redacted[name] = self._redacted(item)
+        return redacted
 
 
 def _is_pair(item: Any) -> bool:
