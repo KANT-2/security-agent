@@ -19,7 +19,17 @@ it('shows the newest conversations of a long list, and older ones as the user sc
   }))
   const none = () => {}
   render(
-    <Sidebar conversations={conversations} current={null} failed={null} onNew={none} onOpen={none} onDelete={none} onClose={none} />,
+    <Sidebar
+      conversations={conversations}
+      current={null}
+      serversOpen={false}
+      failed={null}
+      onNew={none}
+      onServers={none}
+      onOpen={none}
+      onDelete={none}
+      onClose={none}
+    />,
   )
   const links = () => within(screen.getByRole('navigation', { name: '대화 목록' })).getAllByRole('link')
   expect(links()).toHaveLength(LIST_PAGE)

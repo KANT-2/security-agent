@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결과 알림 전송은 동작하지만 **서버 점검은 아직 동작하지 않습니다.** 점검 기능은 구조와 연결 코드만 있고 내용을 채우는 중입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험은 동작하지만 **서버 점검은 아직 동작하지 않습니다.** 점검 기능은 구조와 연결 코드만 있고 내용을 채우는 중입니다.
 
 ## 하는 일
 
@@ -100,11 +100,14 @@ vuln-agent db upgrade
 
 ### 서버 점검
 
-`vuln-agent` 명령의 사용 방법입니다. 점검 기능을 채우는 중이라 지금은 `NotImplementedError`가 납니다.
+`vuln-agent` 명령의 사용 방법입니다. 서버 등록, 목록, 접속 시험, 삭제는 동작하고, 점검 기능은 채우는 중이라 `NotImplementedError`가 납니다.
 
 ```bash
-# 서버 등록. 호스트 키 지문을 확인한 뒤 저장합니다.
+# 서버 등록. 호스트 키 지문을 확인한 뒤 저장하고, 바로 접속 시험을 합니다.
 vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
+
+# 접속 시험. 등록한 키로 로그인해 운영체제를 읽습니다.
+vuln-agent server test web1
 
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
 vuln-agent scan web1
@@ -126,6 +129,19 @@ vuln-agent scheduled-scan --notify email --notify slack
 # 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
+
+### 대상 서버 준비
+
+서버마다 점검 전용 계정과 키 하나만 둡니다. 서버에는 아무것도 설치하지 않습니다 (SRV-03).
+
+1. 서버에 sudo 권한이 없는 일반 계정을 만듭니다. 예: `useradd --create-home scan`
+2. 에이전트 컴퓨터에서 암호 없는 키를 만듭니다. 에이전트는 키의 암호를 입력할 수 없습니다. 개인키는 소유자만 읽을 수 있어야 하고(`chmod 600`), 다른 사용자가 읽을 수 있으면 등록을 거부합니다.
+   `ssh-keygen -t ed25519 -N '' -f ~/.ssh/vuln-agent`
+3. 공개키 앞에 `restrict`를 붙여 점검 계정의 `~/.ssh/authorized_keys`에 넣습니다. 포워딩과 터미널 할당이 막힙니다.
+   `restrict ssh-ed25519 AAAA... vuln-agent`
+4. `vuln-agent server add`나 웹 화면의 **서버**에서 등록합니다. 보이는 지문을 서버에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`가 출력하는 값과 비교한 뒤 저장합니다.
+
+접속할 때는 저장한 호스트 키와 등록한 키만 씁니다. 비밀번호, ssh-agent, `~/.ssh/config`는 쓰지 않습니다. 접속은 10초, 운영체제 읽기는 10초 안에 끝나지 않으면 `확인 불가 (시간 초과)`로 보고합니다.
 
 ### 사용자
 

@@ -1245,6 +1245,256 @@ textarea {
   }
 }
 
+/* Servers: the registered ones, each with its connection test, and the form to add one. */
+.new-chat[aria-current='page'] {
+  background: var(--hover);
+}
+
+.page {
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 4rem;
+}
+
+.page h1 {
+  font-size: var(--step-2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.page h2 {
+  margin: 2rem 0 0.75rem;
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.page-lead {
+  margin-top: 0.4rem;
+  color: var(--ink-soft);
+}
+
+.page-note {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.page-error {
+  margin-top: 0.6rem;
+  font-size: var(--step--1);
+  color: var(--alarm);
+}
+
+.server-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.server-row {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.server-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.server-id {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.75rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.server-name {
+  font-weight: 600;
+}
+
+.server-target {
+  color: var(--ink-soft);
+}
+
+.server-actions {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.server-result {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  margin-top: 0.55rem;
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+
+.server-result svg {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.server-result-ok {
+  color: var(--sound);
+}
+
+/* A connection that failed is an unknown result, in the colour of the verdict. */
+.server-result-unknown {
+  color: var(--unsure);
+}
+
+.server-result-error {
+  color: var(--alarm);
+}
+
+.server-detail {
+  display: block;
+  font-family: var(--mono);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.setup {
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.setup summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  font-weight: 500;
+  color: var(--ink-soft);
+  list-style: none;
+  cursor: pointer;
+}
+
+.setup summary::-webkit-details-marker {
+  display: none;
+}
+
+.setup summary:hover {
+  color: var(--ink);
+}
+
+.setup[open] .ask-chevron {
+  transform: rotate(90deg);
+}
+
+.setup ol {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding-left: 1.4rem;
+}
+
+.setup code {
+  display: block;
+  width: fit-content;
+  margin-top: 0.2rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  background: var(--paper);
+}
+
+.server-form fieldset {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: 0.75rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+}
+
+.field label {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.field input {
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.55rem;
+  background: var(--surface);
+}
+
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--form);
+  box-shadow: 0 0 0 3px var(--form-tint);
+}
+
+.field input:disabled {
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.field-hint {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.form-actions {
+  margin-top: 1.1rem;
+}
+
+.register .ask {
+  margin-top: 1.1rem;
+}
+
+.host-key {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0.2rem 1.1rem 0 var(--indent);
+  font-size: var(--step--1);
+}
+
+.host-key dt {
+  color: var(--ink-soft);
+}
+
+.host-key dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  align-items: baseline;
+  margin: 0;
+}
+
+.host-key-fingerprint {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.host-key-type {
+  color: var(--ink-soft);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .step-running .step-mark,
   .logo-spin {
@@ -1296,5 +1546,13 @@ textarea {
 @media (max-width: 40rem) {
   .ask {
     --indent: 1.1rem;
+  }
+
+  .field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .host-key {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

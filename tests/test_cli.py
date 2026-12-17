@@ -43,7 +43,14 @@ def run(monkeypatch):
 def test_server_is_registered_only_after_confirming_its_host_key(
     app, run, monkeypatch, capsys, answer, code, saved
 ):
-    host_key = create_autospec(HostKey, instance=True, fingerprint="SHA256:abc", public_key="key")
+    host_key = create_autospec(
+        HostKey,
+        instance=True,
+        fingerprint="SHA256:abc",
+        public_key="key",
+        algorithm="ssh-ed25519",
+        server_file="/etc/ssh/ssh_host_ed25519_key.pub",
+    )
     monkeypatch.setattr(cli.HostKey, "fetch", AsyncMock(return_value=host_key))
     monkeypatch.setattr("builtins.input", lambda prompt: answer)
     register = create_autospec(app.register)
@@ -54,6 +61,32 @@ def test_server_is_registered_only_after_confirming_its_host_key(
     assert run("server", "add", "web1", "web1.internal", "--user", "scan", "--key", "/key") == code
     assert "SHA256:abc" in capsys.readouterr().out
     assert register.call_count == saved
+
+
+def test_added_server_is_tested_at_once(app, run, monkeypatch, capsys, lab):
+    """SRV-01, SRV-02: the administrator sees where to compare the key, then the test result."""
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")
+    with lab.serving() as server:
+        arguments = ["web1", server.address, "--port", str(server.port), "--user", "scan"]
+        assert run("server", "add", *arguments, "--key", str(lab.key_path)) == 0
+    out = capsys.readouterr().out
+    assert f"Host key fingerprint: {lab.host_key.get_fingerprint('sha256')} (ssh-ed25519)" in out
+    assert "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" in out
+    assert out.endswith(
+        "Registered web1\nConnected: Debian GNU/Linux 12 (bookworm), kernel 6.1.0-21-amd64\n"
+    )
+    assert app.servers.get("web1").host_key == lab.public_key
+
+
+def test_connection_test_says_why_it_failed(app, run, capsys, lab):
+    lab.password_only = True
+    with lab.serving() as server:
+        app.register(server)
+        assert run("server", "test", "web1") == 1
+    assert capsys.readouterr().err == (
+        "vuln-agent: Could not connect to web1: connection failed (the server did not accept the"
+        " registered key). Fix it and run vuln-agent server test web1\n"
+    )
 
 
 def test_errors_are_printed_without_a_traceback(app, run, capsys):

@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { PanelLeftClose, SquarePen, Trash2 } from 'lucide-react'
+import { PanelLeftClose, Server, SquarePen, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -17,8 +17,11 @@ export interface ListedConversation {
 interface Props {
   conversations: ListedConversation[]
   current: string | null
+  /** Whether the servers page is open. */
+  serversOpen: boolean
   failed: string | null
   onNew: () => void
+  onServers: () => void
   onOpen: (id: string) => void
   onDelete: (id: string, title: string) => void
   onClose: () => void
@@ -30,7 +33,7 @@ interface Props {
  * list is drawn again each frame; only the rows that changed are.
  */
 export function Sidebar(props: Props) {
-  const { conversations, current, failed, onNew, onClose } = props
+  const { conversations, current, serversOpen, failed, onNew, onServers, onClose } = props
   const { t } = useTranslation()
   // The same handlers on every render, calling the latest ones, so unchanged rows are skipped.
   const latest = useRef(props)
@@ -69,6 +72,10 @@ export function Sidebar(props: Props) {
       <button type="button" className="new-chat" onClick={onNew}>
         <SquarePen size={17} aria-hidden="true" />
         {t('sidebar.newChat')}
+      </button>
+      <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
+        <Server size={17} aria-hidden="true" />
+        {t('sidebar.servers')}
       </button>
       <nav className="conversations" aria-label={t('sidebar.conversations')}>
         {groups(conversations.slice(0, limit), t).map(({ label, items }) => (

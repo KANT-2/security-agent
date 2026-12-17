@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { getJson, type ModelSummary, type ServerSummary } from '../api/client'
 import { Composer } from './Composer'
 import { Logo } from './Logo'
@@ -47,7 +47,7 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
         {servers.isSuccess &&
           (names.length
             ? t('welcome.servers', { count: names.length, names: names.join(', ') })
-            : t('welcome.noServers'))}
+            : <Trans i18nKey="welcome.noServers" components={{ page: <a href="#/servers" /> }} />)}
         {servers.isError && t('welcome.serversFailed', { reason: servers.error.message })}
       </p>
       <Composer

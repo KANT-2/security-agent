@@ -9,6 +9,11 @@ export type CheckSummary = components['schemas']['CheckSummary']
 export type CheckDetail = components['schemas']['CheckDetail']
 export type RootDecision = components['schemas']['RootDecision']
 export type RootGrantSummary = components['schemas']['RootGrantSummary']
+export type ServerForm = components['schemas']['ServerForm']
+export type ServerRegistration = components['schemas']['ServerRegistration']
+export type HostKeySummary = components['schemas']['HostKeySummary']
+export type ConnectionTest = components['schemas']['ConnectionTest']
+export type UnknownReason = components['schemas']['UnknownReason']
 
 // The server refuses changes without this header, which other sites cannot send (CSRF).
 const GUARD = { 'X-Vuln-Agent': '1' }

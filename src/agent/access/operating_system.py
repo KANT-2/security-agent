@@ -1,12 +1,21 @@
+import shlex
 from dataclasses import dataclass
 from typing import Self
 
+from agent.access.commands import os_release
 from agent.access.ssh_session import SshSession
+from agent.results import UnknownError, UnknownReason
+
+SUBJECT = "the operating system"
 
 
 @dataclass(frozen=True)
 class OperatingSystem:
-    """`distro_id` and `release` are ID and VERSION_ID from /etc/os-release."""
+    """`distro_id` and `release` are ID and VERSION_ID from /etc/os-release.
+
+    `release` is empty on rolling releases, which have no VERSION_ID. `label` is PRETTY_NAME, text
+    from the server: show it as plain text (SEC-06).
+    """
 
     distro_id: str
     release: str
@@ -16,4 +25,33 @@ class OperatingSystem:
     @classmethod
     async def detect(cls, session: SshSession) -> Self:
         """Raises UnknownError if the system cannot be identified."""
-        raise NotImplementedError
+        result = await session.run(os_release())
+        if result.exit_code != 0:
+            raise UnknownError(
+                SUBJECT, UnknownReason.COLLECTION_FAILED, "os-release could not be read"
+            )
+        kernel, _, text = result.stdout.partition("\n")
+        fields = _fields(text)
+        distro_id = fields.get("ID", "").lower()
+        if not distro_id or not kernel.strip():
+            raise UnknownError(
+                SUBJECT, UnknownReason.COLLECTION_FAILED, "os-release names no distribution"
+            )
+        release = fields.get("VERSION_ID", "")
+        name = fields.get("NAME", distro_id)
+        label = fields.get("PRETTY_NAME") or f"{name} {release}".strip()
+        return cls(distro_id, release, label, kernel.strip())
+
+
+def _fields(text: str) -> dict[str, str]:
+    """The variables of an os-release file. Values are quoted as in a shell."""
+    fields = {}
+    for line in text.splitlines():
+        name, equals, value = line.strip().partition("=")
+        if not equals or not name or name.startswith("#"):
+            continue
+        try:
+            fields[name] = " ".join(shlex.split(value))
+        except ValueError:
+            fields[name] = value
+    return fields

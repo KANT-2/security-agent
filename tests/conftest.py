@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import re
@@ -5,10 +6,15 @@ import secrets
 import shutil
 import socket
 import subprocess
-from dataclasses import dataclass
+import threading
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeVar
 from unittest.mock import create_autospec
 
+import asyncssh
 import psycopg
 import pytest
 from dotenv import dotenv_values
@@ -19,6 +25,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from agent.access import OperatingSystem, SshSession
+from agent.access.commands import os_release
 from agent.models import PROVIDERS, ModelProvider
 from agent.servers import Server, ServerError, ServerStore
 from agent.storage import Database, upgrade
@@ -251,3 +258,137 @@ def empty_database(postgres):
         ).fetchall()
         names = sql.SQL(", ").join(sql.Identifier(name) for (name,) in tables)
         owner.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(names))
+
+
+DEBIAN = """PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+ID=debian
+"""
+
+T = TypeVar("T")
+
+# What the test SSH server answers to a command: its exit code and output, or None to never answer.
+Answer = tuple[int, str] | None
+
+
+@dataclass
+class SshLab:
+    """An SSH server on this computer, started for one test: never a real server.
+
+    It authorizes `authorized` (the registered key by default), answers the commands in
+    `answers`, and records every connection, login attempt and command it sees. It runs in a
+    thread of its own, so the code under test may use any event loop, such as a TestClient's.
+    """
+
+    root: Path
+    host_key: asyncssh.SSHKey
+    key_path: Path
+    authorized: list[asyncssh.SSHKey]
+    answers: dict[str, Answer] = field(default_factory=dict)
+    password_only: bool = False
+    connections: int = 0
+    attempts: list[tuple[str, str]] = field(default_factory=list)
+    commands: list[str] = field(default_factory=list)
+
+    @property
+    def public_key(self) -> str:
+        return self.host_key.export_public_key("openssh").decode().strip()
+
+    @contextmanager
+    def serving(self) -> Iterator[Server]:
+        """Run the server, and give a registration of it."""
+        loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=loop.run_forever, daemon=True)
+        thread.start()
+
+        async def start() -> asyncssh.SSHAcceptor:
+            return await asyncssh.create_server(
+                lambda: _Handler(self),
+                "127.0.0.1",
+                0,
+                server_host_keys=[self.host_key],
+                process_factory=self._answer,
+            )
+
+        listener = asyncio.run_coroutine_threadsafe(start(), loop).result(timeout=10)
+        port = listener.sockets[0].getsockname()[1]
+        try:
+            yield Server("web1", "127.0.0.1", "scan", self.key_path, self.public_key, port)
+        finally:
+
+            async def stop() -> None:
+                listener.close()
+                await listener.wait_closed()
+                tasks = asyncio.all_tasks() - {asyncio.current_task()}
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+            asyncio.run_coroutine_threadsafe(stop(), loop).result(timeout=10)
+            loop.call_soon_threadsafe(loop.stop)
+            thread.join(timeout=10)
+            loop.close()
+
+    def run(self, body: Callable[[Server], Awaitable[T]]) -> T:
+        """Run `body` with a registration of the server while it runs."""
+        with self.serving() as server:
+            return asyncio.run(body(server))
+
+    def new_key(self, name: str) -> tuple[asyncssh.SSHKey, Path]:
+        """A key pair, written as `name` with mode 600."""
+        key = asyncssh.generate_private_key("ssh-ed25519")
+        path = self.root / name
+        key.write_private_key(path)
+        path.chmod(0o600)
+        return key, path
+
+    async def _answer(self, process: asyncssh.SSHServerProcess) -> None:
+        self.commands.append(process.command or "")
+        answer = self.answers.get(process.command or "", (127, ""))
+        if answer is None:
+            await asyncio.Event().wait()
+        code, output = answer
+        process.stdout.write(output)
+        process.exit(code)
+
+
+class _Handler(asyncssh.SSHServer):
+    def __init__(self, lab: SshLab) -> None:
+        self.lab = lab
+
+    def connection_made(self, connection: asyncssh.SSHServerConnection) -> None:
+        self.lab.connections += 1
+
+    def begin_auth(self, username: str) -> bool:
+        self.lab.attempts.append(("begin", username))
+        return True
+
+    def public_key_auth_supported(self) -> bool:
+        return not self.lab.password_only
+
+    def validate_public_key(self, username: str, key: asyncssh.SSHKey) -> bool:
+        self.lab.attempts.append(("publickey", key.get_fingerprint("sha256")))
+        fingerprints = {k.get_fingerprint("sha256") for k in self.lab.authorized}
+        return key.get_fingerprint("sha256") in fingerprints
+
+    def password_auth_supported(self) -> bool:
+        return self.lab.password_only
+
+    def validate_password(self, username: str, password: str) -> bool:
+        self.lab.attempts.append(("password", username))
+        return False
+
+    def kbdint_auth_supported(self) -> bool:
+        return self.lab.password_only
+
+
+@pytest.fixture
+def lab(tmp_path):
+    """An SSH server for the test, answering the os-release command as Debian 12."""
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    lab = SshLab(tmp_path, host_key, tmp_path / "unused", [])
+    key, lab.key_path = lab.new_key("scan")
+    lab.authorized.append(key)
+    lab.answers[str(os_release())] = (0, "6.1.0-21-amd64\n" + DEBIAN)
+    return lab
