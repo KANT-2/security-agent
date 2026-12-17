@@ -89,8 +89,9 @@ def add_model(monkeypatch):
     """Register a model that gives the listed replies. An exception is raised instead.
 
     The model's profile lists reasoning effort low and high. `add.sent` records the messages of
-    each call, `add.efforts` its reasoning effort and `add.tools` the names of the tools offered. With `supports_effort` the provider also
-    gives the effort of a task (ModelTask).
+    each call, `add.efforts` its reasoning effort, `add.tools` the names of the tools offered and
+    `add.created` the settings the model was created with, such as `timeout`. With
+    `supports_effort` the provider also gives the effort of a task (ModelTask).
     """
     PROFILE = {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}
 
@@ -137,6 +138,7 @@ def add_model(monkeypatch):
             return None
 
         def create(self, model, **kwargs):
+            created.append(kwargs)
             return Model(messages=self.replies, profile=PROFILE)
 
         def effort_settings(self, model, effort):
@@ -145,20 +147,31 @@ def add_model(monkeypatch):
     sent = []
     efforts = []
     offered = []
+    created = []
+
+    class Replies:
+        """The replies in turn. An exception is raised for its call, and the next call goes on."""
+
+        def __init__(self, replies):
+            self.replies = iter(replies)
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            reply = next(self.replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
 
     def add(name, *replies, supports_effort=False):
-        def stream():
-            for reply in replies:
-                if isinstance(reply, Exception):
-                    raise reply
-                yield reply
-
-        monkeypatch.setitem(PROVIDERS, name, Provider(name, stream(), supports_effort))
+        monkeypatch.setitem(PROVIDERS, name, Provider(name, Replies(replies), supports_effort))
         return f"{name}:model"
 
     add.sent = sent
     add.efforts = efforts
     add.tools = offered
+    add.created = created
     return add
 
 
