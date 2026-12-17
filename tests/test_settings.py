@@ -1,8 +1,14 @@
+import sys
+
 import pytest
 
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 
+# Windows keeps no POSIX permission bits: the server runs on Linux.
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="No POSIX permissions on Windows")
 
+
+@posix_only
 def test_missing_data_directory_is_created_for_this_account_only(tmp_path, monkeypatch):
     path = tmp_path / "parent" / "data"
     monkeypatch.setenv("VULN_AGENT_DATA_DIR", str(path))
@@ -10,6 +16,7 @@ def test_missing_data_directory_is_created_for_this_account_only(tmp_path, monke
     assert path.stat().st_mode & 0o777 == 0o700
 
 
+@posix_only
 def test_existing_data_directory_is_left_unchanged(tmp_path, monkeypatch):
     tmp_path.chmod(0o750)
     (tmp_path / "agent.db").write_text("data")

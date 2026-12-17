@@ -7,6 +7,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator
@@ -31,7 +32,7 @@ from psycopg.conninfo import make_conninfo
 from agent.access import OperatingSystem, SshSession
 from agent.access.commands import os_release
 from agent.models import PROVIDERS, ModelProvider
-from agent.servers import Server, ServerError, ServerStore
+from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.storage import Database, upgrade
 
 # Keep test runs from being sent to LangSmith.
@@ -46,6 +47,31 @@ def no_settings(monkeypatch):
     for name in SETTINGS:
         if not name.startswith("LANGSMITH_"):
             monkeypatch.delenv(name, raising=False)
+
+
+class _OwnerBitsOnly(type(Path())):
+    """A path whose group and other permission bits read as unset."""
+
+    def stat(self, *, follow_symlinks=True):
+        status = super().stat(follow_symlinks=follow_symlinks)
+        return os.stat_result((status.st_mode & ~0o077, *status[1:]))
+
+
+@pytest.fixture(autouse=True)
+def keys_owned_on_windows(monkeypatch):
+    """Windows keeps no POSIX permission bits, so every key file reads as open to others there.
+
+    The key check would refuse every key, so on Windows it sees only the owner's bits. The server
+    runs on Linux, where tests/servers/test_key_file.py checks the bits themselves.
+    """
+    if sys.platform != "win32":
+        return
+
+    def check(path: Path) -> None:
+        check_key_file(_OwnerBitsOnly(path))
+
+    monkeypatch.setattr("agent.application.check_key_file", check)
+    monkeypatch.setattr("agent.web.server_routes.check_key_file", check)
 
 
 @pytest.fixture
