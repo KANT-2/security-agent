@@ -220,7 +220,12 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
 
 
 def _describe(spec: FactSpec) -> dict[str, Any]:
-    described: dict[str, Any] = {"name": spec.name, "type": spec.type, "many": spec.many}
+    """A fact as the model sees it. The shape is `value_type`, as propose_fact names it.
+
+    Not `type`: LangChain takes a list of dicts whose `type` is "text" for content blocks, so a
+    catalog of TEXT facts alone would reach the model as text blocks with no text.
+    """
+    described: dict[str, Any] = {"name": spec.name, "value_type": spec.type, "many": spec.many}
     if spec.choices:
         described["choices"] = list(spec.choices)
     return described

@@ -92,6 +92,33 @@ def test_overwrite_is_redacted_inside():
     assert kept.value[1] == ("tool", "web1")
 
 
+def test_keys_are_redacted_too():
+    """An address can be a key, such as notes kept by server, in what is written or sent."""
+    result = called(
+        Command(
+            update={"notes": {"10.0.0.1": "ports open", "web2": "ok"}},
+            goto=Send("model", {"10.0.0.1": 1, "messages": []}),
+        )
+    )
+    assert result.update == {"notes": {"web1": "ports open", "web2": "ok"}}
+    assert result.goto.arg == {"web1": 1, "messages": []}
+
+
+def test_channel_names_are_kept():
+    """The keys of an update name the graph's channels, which hold no address."""
+    result = called(Command(update={"messages": [], "note": "10.0.0.1"}))
+    assert list(result.update) == ["messages", "note"]
+
+
+def test_keys_that_name_the_same_server_are_refused():
+    """Keeping either would drop the other's value unseen."""
+    result = called(Command(update={"notes": {"10.0.0.1": "ports open", "web1": "ok"}}))
+    assert isinstance(result, ToolMessage)
+    assert result.status == "error"
+    assert "Two keys of a dict name the same server once redacted" in result.content
+    assert "10.0.0.1" not in result.content
+
+
 def test_plain_values_are_kept():
     result = called(Command(update={"count": 3, "ratio": 0.5, "done": True, "none": None}))
     assert result.update == {"count": 3, "ratio": 0.5, "done": True, "none": None}
@@ -105,6 +132,8 @@ def test_plain_values_are_kept():
         ({"note": State("10.0.0.1")}, "value of type State"),
         ({"messages": Overwrite([State("10.0.0.1")])}, "value of type State"),
         ([("note", (1, State("10.0.0.1")))], "value of type State"),
+        ({"notes": {("web1", "10.0.0.1"): "ok"}}, "key of type tuple"),
+        ({"notes": {1: "10.0.0.1"}}, "key of type int"),
     ],
 )
 def test_update_that_cannot_be_redacted_is_refused(update, kind):

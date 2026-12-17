@@ -235,6 +235,28 @@ def test_red_hat_debug_and_real_time_kernels_are_named_as_they_run():
     )
 
 
+def test_suse_base_kernel_is_listed_and_matched_as_it_runs():
+    """Minimal installs have kernel-default-base in place of kernel-default. It adds a release of
+    its own to the kernel's, and runs as the default flavor."""
+    vendor = "SUSE LLC <https://www.suse.com/>"
+    stdout = "".join(
+        f"kernel-default-base\t0\t5.14.21\t{release}\tx86_64\t"
+        f"kernel-default-base-5.14.21-{release}.nosrc.rpm\t{vendor}\n"
+        for release in ("150500.55.39.1.150500.6.17.2", "150500.55.44.1.150500.6.19.1")
+    )
+    inventory, _ = collect("rpm", SLES, stdout)
+    assert inventory.kernels == ("5.14.21-150500.55.39-default", "5.14.21-150500.55.44-default")
+    # The running one is matched, not reported as missing (VUL-02).
+    assert inventory.packages == (
+        Package(
+            "SUSE:Linux Enterprise Server 15 SP5",
+            "kernel-default-base",
+            "5.14.21-150500.55.39.1.150500.6.17.2",
+        ),
+    )
+    assert inventory.unknowns == ()
+
+
 def test_server_without_kernel_packages_lists_no_kernels():
     stdout = "install ok installed\tlibc6\t2.36-9+deb12u7\tglibc\t2.36-9+deb12u7\n"
     inventory, _ = collect("dpkg", DEBIAN, stdout)

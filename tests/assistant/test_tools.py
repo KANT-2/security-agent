@@ -1,4 +1,5 @@
 import asyncio
+import json
 from unittest.mock import create_autospec
 
 import pytest
@@ -108,7 +109,21 @@ def test_facts_are_listed_without_values(parts, call):
         FactSpec("ssh.mode", "file", "/etc/ssh", FactType.CHOICE, key="mode", choices=("a", "b"))
     ]
     assert call("list_facts") == [
-        {"name": "ssh.mode", "type": FactType.CHOICE, "many": False, "choices": ["a", "b"]}
+        {"name": "ssh.mode", "value_type": FactType.CHOICE, "many": False, "choices": ["a", "b"]}
+    ]
+
+
+def test_text_facts_alone_reach_the_model_as_text(parts):
+    """LangChain sends a list of dicts typed "text" as content blocks, which hold no text."""
+    _, facts, _, _ = parts
+    facts.all.return_value = [
+        FactSpec("motd.banner", "file", "/etc/motd", FactType.TEXT, reason="Banner wording")
+    ]
+    [listing] = [tool for tool in build_tools(*parts) if tool.name == "list_facts"]
+    call = {"type": "tool_call", "name": "list_facts", "args": {}, "id": "1"}
+    message = asyncio.run(listing.ainvoke(call))
+    assert json.loads(message.content) == [
+        {"name": "motd.banner", "value_type": "text", "many": False}
     ]
 
 

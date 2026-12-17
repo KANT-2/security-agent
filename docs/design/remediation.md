@@ -65,7 +65,7 @@
 |---|---|---|
 | dpkg | `linux-image-<릴리스>` (`linux-image-amd64` 같은 메타패키지 제외) | `6.1.0-21-amd64` |
 | rpm (Red Hat 계열) | `kernel`, `kernel-core`, `kernel-rt(-core)`, `kernel-debug(-core)` | `5.14.0-427.13.1.el9_4.x86_64`, 디버그 커널은 `+debug` |
-| rpm (SUSE) | `kernel-<종류>` | `5.14.21-150500.55.39-default` |
+| rpm (SUSE) | `kernel-<종류>`. 최소 설치에서 `kernel-default` 대신 있는 `kernel-default-base`는 `default`로 본다 | `5.14.21-150500.55.39-default` |
 | apk | `linux-<종류>` | `6.6.32-0-lts` |
 
 비교는 rpmvercmp처럼 한다. 구분자는 무시하고 숫자는 숫자로, 글자는 글자로 비교하며, 숫자가 글자보다 새것이다. 그래서 `4.18.0-305.3.1.el8_4`가 `4.18.0-305.el8`보다 새것이다. 실행 중인 커널과 종류가 같은 커널끼리만 비교한다. 종류는 릴리스에서 숫자를 뺀 글자들이다(`amd64`와 `rt-amd64`는 다르다). 재부팅해도 다른 종류의 커널로 바뀌지는 않기 때문이다.
