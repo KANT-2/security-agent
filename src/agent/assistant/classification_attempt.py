@@ -1,16 +1,11 @@
-import re
 from dataclasses import dataclass
 
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_answer import ClassificationAnswer
+from agent.assistant.storable_text import storable_text
 
 # How much of an invalid reply is kept for the administrator to read (#66).
 RETURNED_TEXT_LIMIT = 2000
-
-# PostgreSQL text cannot hold NUL, and UTF-8 cannot hold half of a surrogate pair. The model can
-# write either, for example as \u0000 in a tool call's JSON. Kept as they are, they would make
-# saving the attempt fail, so each becomes U+FFFD, one character for one.
-_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
@@ -37,7 +32,7 @@ class ClassificationAttempt:
 
     def __post_init__(self) -> None:
         if self.answer is not None and self.answer.reason is not None:
-            reason = _storable(self.answer.reason)
+            reason = storable_text(self.answer.reason)
             if reason != self.answer.reason:
                 object.__setattr__(
                     self, "answer", self.answer.model_copy(update={"reason": reason})
@@ -45,7 +40,7 @@ class ClassificationAttempt:
         for name in ("returned_text", "refusal_reason"):
             text = getattr(self, name)
             if text is not None:
-                object.__setattr__(self, name, _storable(text))
+                object.__setattr__(self, name, storable_text(text))
 
     @property
     def is_failure(self) -> bool:
@@ -82,7 +77,3 @@ class ClassificationAttempt:
             error_type=error,
             caused_by_request=caused_by_request,
         )
-
-
-def _storable(text: str) -> str:
-    return _UNSTORABLE.sub("\ufffd", text)

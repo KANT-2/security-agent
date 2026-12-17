@@ -9,6 +9,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from agent.advisories import Advisory
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_instructions import CLASSIFICATION_INSTRUCTIONS
+from agent.assistant.storable_text import storable_text
 
 
 @dataclass(frozen=True)
@@ -39,14 +40,19 @@ class ClassificationRequest:
         ask it again. Aliases are sorted, as their order in OSV means nothing. The ecosystem is
         given without its release (Debian, not Debian:12), so a record asks the same question
         whichever releases the servers run.
+
+        Each NUL and lone surrogate in the record becomes U+FFFD, in the id too, as the history
+        keeps it. OSV JSON can hold them: a lone surrogate cannot be sent, and NUL in the id
+        cannot be saved, so one such record would stop the whole event from being classified.
         """
+        advisory_id = storable_text(advisory.id)
         data = json.dumps(
             {
-                "id": advisory.id,
-                "aliases": sorted(advisory.aliases),
-                "ecosystem": advisory.ecosystem.partition(":")[0],
-                "package": advisory.package,
-                "summary": advisory.summary,
+                "id": advisory_id,
+                "aliases": sorted(storable_text(alias) for alias in advisory.aliases),
+                "ecosystem": storable_text(advisory.ecosystem.partition(":")[0]),
+                "package": storable_text(advisory.package),
+                "summary": storable_text(advisory.summary),
             },
             ensure_ascii=False,
         )
@@ -61,4 +67,4 @@ class ClassificationRequest:
             sort_keys=True,
         )
         messages = (SystemMessage(CLASSIFICATION_INSTRUCTIONS), HumanMessage(data))
-        return cls(advisory.id, sha256(shown.encode()).hexdigest(), messages, group)
+        return cls(advisory_id, sha256(shown.encode()).hexdigest(), messages, group)

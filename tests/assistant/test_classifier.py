@@ -262,6 +262,30 @@ def test_an_answer_is_kept_in_the_database_and_not_asked_again(add_model, databa
     assert third.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
 
 
+def test_a_record_that_could_not_be_sent_does_not_stop_the_event(
+    add_model, database, empty_database, tmp_path
+):
+    """The vulnerability data gives back a lone surrogate or NUL from OSV (Crasnec, #111)."""
+    record = Advisory("GHSA-\x00x", "PyPI", "pkg", aliases=("CVE-\udc00",), summary="bad \ud800")
+    [kept] = stored(tmp_path, record).find("PyPI", "pkg")
+    assert (kept.id, kept.aliases, kept.summary) == (record.id, record.aliases, record.summary)
+    store = ClassificationStore(database)
+    spec = add_model("a", answer(), answer())
+    result = classify(spec, store, event(kept, NEW))
+    assert result.answered(Triage.CHECK_NEEDED) == ("GHSA-\ufffdx", NEW.id)
+    classify(spec, store, event(kept, NEW))
+    assert len(add_model.sent) == 2, "both answers were saved and found again"
+
+
+def test_records_that_share_an_id_once_cleaned_are_asked_once(add_model):
+    """A round asks a vulnerability once, so the event must not give it twice."""
+    with_nul = Advisory("GHSA-\x00x", "PyPI", "pkg", summary="one")
+    replaced = Advisory("GHSA-\ufffdx", "PyPI", "pkg", summary="two")
+    result = classify(add_model("a", answer(), answer()), History(), event(with_nul, replaced, NEW))
+    assert result.answered(Triage.CHECK_NEEDED) == ("GHSA-\ufffdx", NEW.id)
+    assert len(add_model.sent) == 2
+
+
 def _finding(advisory):
     return Finding(
         "web1", advisory.id, advisory.ecosystem, advisory.package, "1.0", FixStatus.AVAILABLE

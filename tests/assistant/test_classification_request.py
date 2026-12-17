@@ -62,6 +62,34 @@ def test_text_outside_ascii_is_sent_as_it_is():
     assert summary in sent
 
 
+def test_text_that_can_be_neither_sent_nor_saved_is_replaced():
+    """OSV JSON can hold NUL and lone surrogates (Crasnec, #111). Each becomes U+FFFD."""
+    record = with_changes(
+        id="GHSA-\x00x",
+        aliases=("PYSEC-2026-1", "CVE-\udc00"),
+        package="dj\x00ango",
+        summary="bad \ud800 text",
+    )
+    request = ClassificationRequest.about(record)
+    user = request.messages[1].content
+    user.encode("utf-8")
+    assert json.loads(user) == {
+        "id": "GHSA-\ufffdx",
+        "aliases": ["CVE-\ufffd", "PYSEC-2026-1"],
+        "ecosystem": "PyPI",
+        "package": "dj\ufffdango",
+        "summary": "bad \ufffd text",
+    }
+    assert request.advisory_id == "GHSA-\ufffdx", "the history keeps the id"
+
+
+def test_the_record_of_the_review_can_be_asked():
+    request = ClassificationRequest.about(
+        Advisory("GHSA-1", "PyPI", "x", summary="bad \ud800 text")
+    )
+    assert json.loads(request.messages[1].content)["summary"] == "bad \ufffd text"
+
+
 def test_the_fingerprint_is_a_sha256():
     assert re.fullmatch(r"[0-9a-f]{64}", ClassificationRequest.about(RECORD).fingerprint)
 

@@ -31,8 +31,13 @@ class Classifier:
         to_ask: list[ClassificationRequest] = []
         groups = [(advisory, NEW) for advisory in event.new]
         groups += [(advisory, ONLY_IN_KEV) for advisory in event.kev]
+        asked: set[str] = set()
         for advisory, group in groups:
             request = ClassificationRequest.about(advisory, group)
+            # Two records can share an id once it is cleaned for storing. Only the first is asked.
+            if request.advisory_id in asked:
+                continue
+            asked.add(request.advisory_id)
             attempts = self.round.history.attempts(request.advisory_id, request.fingerprint)
             if (answer := _latest_answer(attempts)) is not None:
                 earlier.append(answer)
