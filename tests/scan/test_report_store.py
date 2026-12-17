@@ -211,10 +211,13 @@ def test_open_findings_of_registered_servers(database, store):
     store.save(
         replace(_report(OPENSSH), server="web2", findings=(replace(OPENSSH, server="web2"),))
     )
-    assert store.open_findings() == [OPENSSH, DJANGO]
+    assert [f.finding for f in store.open_findings()] == [OPENSSH, DJANGO]
     assert store.open_findings("web2") == []
     store.save(_report(OPENSSH))
-    assert store.open_findings("web1") == [OPENSSH]
+    assert [(f.finding, f.collected_at) for f in store.open_findings("web1")] == [(OPENSSH, AT)]
     servers.remove("web1")
     servers.add(Server("web1", "10.0.0.9", "scan", Path("/keys/scan"), "ssh-ed25519 BBBB"))
     assert store.open_findings() == []
+    # Found again on the new server: the open row is updated, not added, and it counts.
+    store.save(_report(OPENSSH))
+    assert [f.finding for f in store.open_findings()] == [OPENSSH]

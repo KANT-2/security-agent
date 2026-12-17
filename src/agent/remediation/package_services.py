@@ -6,17 +6,32 @@ processes that loaded a library would need new facts read from /proc, which is n
 
 from fnmatch import fnmatchcase
 
-# Binary and source names, since findings may carry either.
+# Binary and source names, since findings may carry either. The same kernels the package
+# collectors keep only the running one of (VUL-02).
 KERNELS = (
+    # Debian and Ubuntu sources. Signed kernels are named after these too.
     "linux",
     "linux-image-*",
     "linux-signed*",
+    "linux-aws*",
+    "linux-azure*",
+    "linux-gcp*",
+    "linux-hwe*",
+    "linux-oem*",
+    "linux-lowlatency*",
+    "linux-raspi*",
+    # Red Hat binaries, such as kernel-core and kernel-modules, and SUSE sources, such as
+    # kernel-default and kernel-rt. Firmware and live patches are not kernels.
+    "kernel",
+    "kernel-*",
+    # Alpine flavors.
     "linux-lts",
     "linux-virt",
-    "kernel",
-    "kernel-core",
-    "kernel-uek*",
+    "linux-edge",
+    "linux-stable",
+    "linux-rpi*",
 )
+NOT_KERNELS = ("kernel-firmware*", "kernel-livepatch*")
 
 SERVICES: dict[str, tuple[str, ...]] = {
     "openssh": ("ssh", "sshd"),
@@ -73,6 +88,8 @@ LIBRARIES = (
 
 
 def is_kernel(package: str) -> bool:
+    if any(fnmatchcase(package, p) for p in NOT_KERNELS):
+        return False
     return any(fnmatchcase(package, p) for p in KERNELS)
 
 

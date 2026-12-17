@@ -12,7 +12,11 @@ class ServerImpact:
 
     The server is named by its registered name, never its address (SEC-04).
 
-    - `collected_at`: when the snapshot these facts come from was collected, or None without one.
+    - `advisory_id`: the OSV record the package was found by.
+    - `found_at`: when the snapshot its version comes from was collected. When the latest snapshot
+      did not read the package, it is older than `collected_at` and an unknown says so.
+    - `collected_at`: when the latest snapshot, which the services and kernels come from, was
+      collected, or None without one.
     - `services`: the related services that could be read. `unknowns` says what could not be, and
       why: a server with unknowns is not one that has no service affected (CHK-04).
     - `reboot_pending`: for a kernel, whether a newer kernel is installed and waits for a reboot.
@@ -29,6 +33,8 @@ class ServerImpact:
     fixed_version: str | None
     location: str | None
     restart: Restart
+    advisory_id: str = ""
+    found_at: datetime | None = None
     collected_at: datetime | None = None
     services: tuple[ServiceState, ...] = ()
     unknowns: tuple[Unknown, ...] = ()

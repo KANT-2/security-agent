@@ -70,6 +70,21 @@ def test_packages_and_catalog_facts_are_collected(collector, servers, system, co
     assert [call.args[1] for call in probe.read.call_args_list] == [PASSWORDS, SHADOW_MODE]
 
 
+def test_installed_kernels_reach_the_snapshot(collector, servers, system, collect, probe):
+    """They tell whether a newer kernel waits for a reboot (#59)."""
+    collect.return_value = Inventory(kernels=("6.1.0-21-amd64", "6.1.0-18-amd64"))
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.inventory.kernels == ("6.1.0-18-amd64", "6.1.0-21-amd64")
+
+
+def test_kernels_no_collector_read_are_not_known(collector, servers, system, collect, probe):
+    """None, not an empty list: a server with no kernel installed is another thing (CHK-04)."""
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.inventory.kernels is None
+
+
 def test_facts_that_cannot_be_read_are_missing_with_their_reason(
     collector, servers, system, collect, probe
 ):

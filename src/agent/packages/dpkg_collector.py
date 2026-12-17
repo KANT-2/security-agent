@@ -34,7 +34,8 @@ class DpkgCollector(PackageCollector):
 
         Packages are named and versioned by their source package, as OSV lists them. Packages that
         came from another repository than the distribution's, or from no repository, are left out
-        and reported as not covered, one entry for each origin (CHK-07).
+        and reported as not covered, one entry for each origin (CHK-07). The releases of every
+        installed kernel image go in `kernels`, to tell whether a newer one waits for a reboot.
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
@@ -71,7 +72,7 @@ class DpkgCollector(PackageCollector):
             Unknown(f"packages from {origin}", UnknownReason.NOT_COVERED, ", ".join(sorted(names)))
             for origin, names in sorted(by_origin.items())
         )
-        return Inventory(tuple(sorted(packages, key=_order)), unknowns)
+        return Inventory(tuple(sorted(packages, key=_order)), unknowns, _kernels(installed))
 
 
 def _uncovered(policy: str, covered: frozenset[str]) -> dict[str, str] | None:
@@ -164,6 +165,23 @@ def _running_kernel_only(
     if images and running_image is None:
         return kept, (Unknown(RUNNING_KERNEL, UnknownReason.INCOMPLETE, NO_RUNNING_KERNEL),)
     return kept, ()
+
+
+def _kernels(installed: list[tuple[str, str, str]]) -> tuple[str, ...]:
+    """The releases of the installed kernel images, as uname -r gives them.
+
+    linux-image-6.1.0-21-amd64 is 6.1.0-21-amd64. Metapackages that follow the newest kernel, such
+    as linux-image-amd64, name no release and are left out.
+    """
+    releases = set()
+    for binary, _, _ in installed:
+        if not binary.startswith("linux-image-"):
+            continue
+        release = binary.removeprefix("linux-image-").removeprefix("unsigned-")
+        release = release.removesuffix("-unsigned")
+        if release[:1].isdigit():
+            releases.add(release)
+    return tuple(sorted(releases))
 
 
 def _order(package: Package) -> tuple[str, str]:
