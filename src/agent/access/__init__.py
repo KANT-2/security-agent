@@ -6,6 +6,7 @@ Target it gives them (CHK-06). Nothing is installed on servers (SRV-03), and the
 optional (SRV-05).
 """
 
+from agent.access import commands
 from agent.access.command_result import CommandResult
 from agent.access.host_key import HostKey
 from agent.access.operating_system import OperatingSystem
@@ -31,5 +32,6 @@ __all__ = [
     "RootRequest",
     "SshSession",
     "Target",
+    "commands",
     "render_root_helper",
 ]

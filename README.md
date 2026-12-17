@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험은 동작하지만 **서버 점검은 아직 동작하지 않습니다.** 점검 기능은 구조와 연결 코드만 있고 내용을 채우는 중입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지의 취약점 대조(`vuln-agent scan`)는 동작합니다. **언어별 라이브러리, 설정 점검, 정기 점검은 아직 동작하지 않습니다.** 내용을 채우는 중입니다.
 
 ## 하는 일
 
@@ -100,7 +100,7 @@ vuln-agent db upgrade
 
 ### 서버 점검
 
-`vuln-agent` 명령의 사용 방법입니다. 서버 등록, 목록, 접속 시험, 삭제는 동작하고, 점검 기능은 채우는 중이라 `NotImplementedError`가 납니다.
+`vuln-agent` 명령의 사용 방법입니다. 서버 등록, 목록, 접속 시험, 삭제와 배포판 패키지 점검은 동작합니다. 점검 활성화, 수집 항목, 정기 점검은 채우는 중이라 `NotImplementedError`가 날 수 있습니다.
 
 ```bash
 # 서버 등록. 호스트 키 지문을 확인한 뒤 저장하고, 바로 접속 시험을 합니다.
@@ -110,6 +110,8 @@ vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 vuln-agent server test web1
 
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
+# 설치된 배포판 패키지를 OSV 자료와 대조합니다. 지원: Debian, Ubuntu, RHEL, Rocky Linux,
+# AlmaLinux, SLES, openSUSE, Alpine. 언어별 라이브러리는 아직 "확인 불가"로 나옵니다.
 vuln-agent scan web1
 
 # LLM이 작성한 점검을 활성화합니다. 모든 서버에 적용하거나, 한 서버에만 적용하거나, 넘깁니다.
@@ -129,6 +131,8 @@ vuln-agent scheduled-scan --notify email --notify slack
 # 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
+
+점검할 때마다 서버에 나온 배포판 판의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 
 ### 대상 서버 준비
 
@@ -213,6 +217,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
 - [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
+- [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내

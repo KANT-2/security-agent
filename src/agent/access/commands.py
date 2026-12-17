@@ -11,6 +11,10 @@ from agent.access.read_command import ReadCommand
 # The time limit of reading the operating system, which the connection test also runs (SEC-03).
 OS_RELEASE_TIMEOUT_SECONDS = 10.0
 
+# The time limit of listing the installed packages. rpm can be slow when another rpm process holds
+# its database (SEC-03).
+PACKAGES_TIMEOUT_SECONDS = 60.0
+
 
 def os_release() -> ReadCommand:
     """Read the distribution, its release and the running kernel.
@@ -23,18 +27,35 @@ def os_release() -> ReadCommand:
 
 
 def list_dpkg_packages() -> ReadCommand:
-    """List installed deb packages with their version and source package."""
-    raise NotImplementedError
+    """List installed deb packages with their version and source package.
+
+    One line a package: status, name, version, source and source version, separated by tabs.
+    """
+    fields = "${Status}\t${Package}\t${Version}\t${source:Package}\t${source:Version}"
+    return ReadCommand(
+        ("dpkg-query", "--show", f"--showformat={fields}\\n"), PACKAGES_TIMEOUT_SECONDS
+    )
 
 
 def list_rpm_packages() -> ReadCommand:
-    """List installed rpm packages with their epoch, version, release and source package."""
-    raise NotImplementedError
+    """List installed rpm packages with their epoch, version, release and source package.
+
+    One line a package: name, epoch, version, release, architecture and source rpm, separated by
+    tabs.
+    """
+    fields = "%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}"
+    return ReadCommand(
+        ("rpm", "--query", "--all", f"--queryformat={fields}\\n"), PACKAGES_TIMEOUT_SECONDS
+    )
 
 
 def list_apk_packages() -> ReadCommand:
-    """List installed apk packages with their version and origin."""
-    raise NotImplementedError
+    """List installed apk packages with their version and origin.
+
+    Reads the lines of the apk database that name a package (P:), its version (V:) and its origin
+    (o:), without starting apk.
+    """
+    return ReadCommand(("grep", "-E", "^[PVo]:", "/lib/apk/db/installed"), PACKAGES_TIMEOUT_SECONDS)
 
 
 def find_python_packages(roots: Iterable[str]) -> ReadCommand:

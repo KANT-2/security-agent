@@ -1,13 +1,102 @@
-import pytest
+from datetime import UTC, datetime
+
+from agent.results import (
+    CheckResult,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    Unknown,
+    UnknownReason,
+    format_report,
+)
+
+COLLECTED_AT = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
+OPENSSH = "1:9.2p1-2+deb12u2"
+FIXED = "1:9.2p1-2+deb12u3"
 
 
-@pytest.mark.skip(reason="VUL-05: to do")
+def finding(advisory, package="openssh", **fields):
+    defaults = {
+        "server": "web1",
+        "advisory_id": advisory,
+        "ecosystem": "Debian:12",
+        "package": package,
+        "version": OPENSSH,
+        "fix": FixStatus.AVAILABLE,
+        "fixed_version": FIXED,
+    }
+    return Finding(**(defaults | fields))
+
+
 def test_malicious_packages_come_first():
     """Before all vulnerabilities."""
-    raise NotImplementedError
+    report = ServerReport(
+        "web1",
+        findings=(
+            finding("DEBIAN-CVE-2024-6387"),
+            finding(
+                "MAL-2024-1",
+                "event-stream",
+                ecosystem="npm",
+                version="3.3.6",
+                location="/srv/app",
+                malicious=True,
+                fix=FixStatus.NONE,
+                fixed_version=None,
+            ),
+        ),
+        collected_at=COLLECTED_AT,
+    )
+    text = format_report(report)
+    assert text.index("npm event-stream 3.3.6 in /srv/app: MAL-2024-1") < text.index("openssh")
+    assert text.splitlines()[0] == "web1: vulnerable (snapshot taken 2026-12-16 10:00 UTC)"
 
 
-@pytest.mark.skip(reason="CHK-04: to do")
+def test_fixes_are_told_apart():
+    """Ubuntu Pro only fixes and unfixed vulnerabilities are marked (VUL-02)."""
+    report = ServerReport(
+        "web1",
+        findings=(
+            finding("DSA-5724-1"),
+            finding("DEBIAN-CVE-2024-6387"),
+            finding("UBUNTU-CVE-2023-1", fix=FixStatus.UBUNTU_PRO_ONLY, fixed_version="2+esm1"),
+            finding("DEBIAN-CVE-2023-51767", fix=FixStatus.NONE, fixed_version=None),
+        ),
+    )
+    assert format_report(report).splitlines()[2:] == [
+        "Vulnerable packages:",
+        f"  Debian:12 openssh {OPENSSH}",
+        f"    fixed in {FIXED}: DEBIAN-CVE-2024-6387, DSA-5724-1",
+        "    fixed only in Ubuntu Pro, in 2+esm1: UBUNTU-CVE-2023-1",
+        "    no fix yet: DEBIAN-CVE-2023-51767",
+    ]
+
+
 def test_unknowns_are_listed_with_their_reasons():
     """Including the unknowns of check results."""
-    raise NotImplementedError
+    failed = Unknown("/etc/shadow", UnknownReason.ROOT_REQUIRED, "not allowed")
+    report = ServerReport(
+        "web1",
+        check_results=(
+            CheckResult("ports", "ports", Status.VULNERABLE, "telnet is open", version=3),
+            CheckResult("web1", "shadow", Status.UNKNOWN, unknown=failed, version=2),
+        ),
+        unknowns=(Unknown("advisories", UnknownReason.ADVISORIES_OUTDATED, "download failed"),),
+        collected_at=COLLECTED_AT,
+    )
+    assert format_report(report).splitlines()[2:] == [
+        "Checks:",
+        "  ports (version 3): vulnerable. telnet is open",
+        "",
+        "Could not check:",
+        "  advisories: advisories outdated (download failed)",
+        "  check shadow (version 2): root required (not allowed)",
+    ]
+
+
+def test_server_never_collected_says_so():
+    report = ServerReport("web1", unknowns=(Unknown("snapshot", UnknownReason.NOT_COLLECTED),))
+    assert format_report(report) == (
+        "web1: unknown (no snapshot)\n\nCould not check:\n  snapshot: not collected"
+    )

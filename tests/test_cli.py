@@ -10,7 +10,8 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
 from agent import cli
-from agent.access import HostKey, OperatingSystem
+from agent.access import HostKey, OperatingSystem, commands
+from agent.advisories import OsvClient
 from agent.application import Application
 from agent.checks import Activation, Author, Check, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactSpec, FactType
@@ -87,6 +88,43 @@ def test_connection_test_says_why_it_failed(app, run, capsys, lab):
         "vuln-agent: Could not connect to web1: connection failed (the server did not accept the"
         " registered key). Fix it and run vuln-agent server test web1\n"
     )
+
+
+def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab, osv):
+    """VUL-01, VUL-02: packages are read over SSH and matched against OSV data kept here."""
+    lab.answers[str(commands.list_dpkg_packages())] = (
+        0,
+        (
+            "install ok installed\topenssh-server\t1:9.2p1-2+deb12u2\topenssh\t1:9.2p1-2+deb12u2\n"
+            "install ok installed\tlibc6\t2.36-9+deb12u7\tglibc\t2.36-9+deb12u7\n"
+        ),
+    )
+    fixed = "1:9.2p1-2+deb12u3"
+    osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
+    osv.add("Debian", osv.record("DEBIAN-CVE-2025-1", "Debian:12", "glibc", "2.36-9+deb12u4"))
+    app.scanner.updater.client = OsvClient(osv.transport)
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scan", "web1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("web1: vulnerable (snapshot taken ")
+    assert lines[1:] == [
+        "",
+        "Vulnerable packages:",
+        "  Debian:12 openssh 1:9.2p1-2+deb12u2",
+        f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+        "",
+        "Could not check:",
+        # Libraries are not searched yet (VUL-03), so they are unknown, never OK.
+        "  PythonCollector: collection failed (NotImplementedError)",
+        "  NpmCollector: collection failed (NotImplementedError)",
+    ]
+    # Only commands from the list ran on the server (SEC-01).
+    assert lab.commands == [str(commands.os_release()), str(commands.list_dpkg_packages())]
+    # Nothing about the server went to OSV (VUL-01).
+    assert osv.paths() == ["/Debian/all.zip"]
+    snapshot = app.snapshots.latest("web1")
+    assert {p.name for p in snapshot.inventory.packages} == {"glibc", "openssh"}
 
 
 def test_errors_are_printed_without_a_traceback(app, run, capsys):

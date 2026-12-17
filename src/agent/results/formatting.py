@@ -1,4 +1,12 @@
+from collections import defaultdict
+from datetime import UTC
+
+from agent.results.check_result import CheckResult
+from agent.results.finding import Finding
+from agent.results.fix_status import FixStatus
 from agent.results.server_report import ServerReport
+from agent.results.status import Status
+from agent.results.unknown import Unknown
 
 
 def format_report(report: ServerReport) -> str:
@@ -7,4 +15,84 @@ def format_report(report: ServerReport) -> str:
     Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04). Show
     when the snapshot was collected, and the version of each check.
     """
-    raise NotImplementedError
+    if report.collected_at is None:
+        taken = "no snapshot"
+    else:
+        taken = f"snapshot taken {report.collected_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    lines = [f"{report.server}: {report.status} ({taken})"]
+    malicious = [finding for finding in report.findings if finding.malicious]
+    vulnerable = [finding for finding in report.findings if not finding.malicious]
+    if malicious:
+        lines += ["", "Malicious packages:"]
+        lines += [f"  {_package(group[0])}: {_ids(group)}" for group in _by_package(malicious)]
+    if vulnerable:
+        lines += ["", "Vulnerable packages:"]
+        for group in _by_package(vulnerable):
+            lines.append(f"  {_package(group[0])}")
+            lines += [f"    {fix}: {_ids(findings)}" for fix, findings in _by_fix(group)]
+    known = [result for result in report.check_results if result.status is not Status.UNKNOWN]
+    if known:
+        lines += ["", "Checks:"]
+        lines += [f"  {_check(result)}: {_verdict(result)}" for result in _sorted(known)]
+    unknowns = [_unknown(unknown) for unknown in report.unknowns]
+    unknowns += [
+        f"check {_check(result)}: {_unknown_reason(result.unknown)}"
+        for result in _sorted(report.check_results)
+        if result.status is Status.UNKNOWN
+    ]
+    if unknowns:
+        lines += ["", "Could not check:"]
+        lines += [f"  {line}" for line in unknowns]
+    return "\n".join(lines)
+
+
+def _by_package(findings: list[Finding]) -> list[list[Finding]]:
+    groups: dict[tuple[str, str, str, str], list[Finding]] = defaultdict(list)
+    for finding in findings:
+        key = (finding.ecosystem, finding.package, finding.version, finding.location or "")
+        groups[key].append(finding)
+    return [groups[key] for key in sorted(groups)]
+
+
+def _by_fix(findings: list[Finding]) -> list[tuple[str, list[Finding]]]:
+    """Fixed versions first, then fixes only Ubuntu Pro has, then what has no fix."""
+    groups: dict[tuple[int, str], list[Finding]] = defaultdict(list)
+    for finding in findings:
+        if finding.fix is FixStatus.AVAILABLE:
+            groups[(0, f"fixed in {finding.fixed_version}")].append(finding)
+        elif finding.fix is FixStatus.UBUNTU_PRO_ONLY:
+            groups[(1, f"fixed only in Ubuntu Pro, in {finding.fixed_version}")].append(finding)
+        else:
+            groups[(2, "no fix yet")].append(finding)
+    return [(key[1], groups[key]) for key in sorted(groups)]
+
+
+def _package(finding: Finding) -> str:
+    where = f" in {finding.location}" if finding.location else ""
+    return f"{finding.ecosystem} {finding.package} {finding.version}{where}"
+
+
+def _ids(findings: list[Finding]) -> str:
+    return ", ".join(sorted({finding.advisory_id for finding in findings}))
+
+
+def _sorted(results: tuple[CheckResult, ...] | list[CheckResult]) -> list[CheckResult]:
+    return sorted(results, key=lambda result: (result.check, result.version))
+
+
+def _check(result: CheckResult) -> str:
+    return f"{result.check} (version {result.version})"
+
+
+def _verdict(result: CheckResult) -> str:
+    return f"{result.status}. {result.detail}" if result.detail else str(result.status)
+
+
+def _unknown(unknown: Unknown) -> str:
+    return f"{unknown.subject}: {_unknown_reason(unknown)}"
+
+
+def _unknown_reason(unknown: Unknown | None) -> str:
+    if unknown is None:
+        return "unknown"
+    return f"{unknown.reason} ({unknown.detail})" if unknown.detail else str(unknown.reason)
