@@ -8,10 +8,14 @@ from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, Os
 from agent.assistant import (
     TASK_TOOLS,
     Assistant,
+    ConversationRecorder,
     Conversations,
+    ConversationStore,
+    ModelCallLog,
     Redactor,
     TaskAgent,
     TaskBudget,
+    ToolCallLog,
     build_tools,
 )
 from agent.checks import CheckLanguage, CheckStore
@@ -44,6 +48,12 @@ class Application:
         self.checks = CheckStore(database)
         self.snapshots = SnapshotStore(database)
         self.suppressions = SuppressionStore(database)
+        redactor = Redactor(self.servers)
+        # What users said and what the agent did, kept for the screen and audits (#69).
+        self.conversation_records = ConversationStore(database, redactor)
+        self.records = ConversationRecorder(
+            self.conversation_records, ToolCallLog(database, redactor), ModelCallLog(database)
+        )
         advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,
@@ -86,7 +96,8 @@ class Application:
         try:
             key_path = self.keys.create(name)
         except OSError as error:
-            raise ServerError(f"Could not make a key for {name}: {error.strerror}") from None
+            reason = error.strerror or type(error).__name__
+            raise ServerError(f"Could not make a key for {name}: {reason}") from None
         server = Server(name, address, user, key_path, host_key, port)
         try:
             self.register(server, actor=actor)
@@ -108,8 +119,9 @@ class Application:
         try:
             self.keys.remove(key_path)
         except OSError as error:
+            reason = error.strerror or type(error).__name__
             raise ServerError(
-                f"Removed {name}, but could not delete the key made for it: {error.strerror}"
+                f"Removed {name}, but could not delete the key made for it: {reason}"
             ) from None
 
     async def test_connection(self, name: str) -> OperatingSystem:
@@ -123,8 +135,20 @@ class Application:
         """effort is the reasoning effort the user picked; None keeps the model's default."""
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
         return Assistant(
-            model, tools, Redactor(self.servers), checkpointer, effort, preferences=self.preferences
+            model,
+            tools,
+            Redactor(self.servers),
+            checkpointer,
+            effort,
+            preferences=self.preferences,
+            records=self.records,
         )
+
+    def archive_conversation(self, thread_id: str) -> None:
+        """Hide a deleted conversation's record from its user. Its messages are kept (#69)."""
+        record = self.conversation_records.get(thread_id)
+        if record is not None:
+            self.conversation_records.archive(record.id)
 
     def conversations(self, checkpointer: BaseCheckpointSaver[Any]) -> Conversations:
         """The conversations of the web server process, kept in one checkpointer (#48)."""

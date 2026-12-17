@@ -13,6 +13,7 @@ from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.classifier import Classifier
 from agent.assistant.conversation_busy_error import ConversationBusyError
 from agent.assistant.conversation_history import ConversationHistory
+from agent.assistant.conversation_recorder import ConversationRecorder
 from agent.assistant.conversation_store import ConversationStore
 from agent.assistant.conversation_summary import ConversationSummary
 from agent.assistant.conversations import Conversations
@@ -60,6 +61,7 @@ __all__ = [
     "Classifier",
     "ConversationBusyError",
     "ConversationHistory",
+    "ConversationRecorder",
     "ConversationStore",
     "ConversationSummary",
     "Conversations",

@@ -2,7 +2,7 @@ import psycopg
 
 from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
-from agent.models import ModelTask, ReasoningEffort
+from agent.models import ModelTask
 from agent.storage import Database
 
 _COLUMNS = (
@@ -28,7 +28,7 @@ class ModelCallLog:
         LookupError for an unknown conversation or message.
         """
         task, outcome = ModelTask(call.task), ModelCallOutcome(call.outcome)
-        effort = ReasoningEffort(call.effort) if call.effort is not None else None
+        effort = str(call.effort) if call.effort is not None else None
         try:
             with self.database.transaction() as connection:
                 conversation = self._conversation(connection, call)
@@ -98,6 +98,6 @@ def _call(row: tuple) -> ModelCallRecord:
         output_tokens,
         duration_ms,
         ModelCallOutcome(outcome),
-        ReasoningEffort(effort) if effort is not None else None,
+        effort,
         *rest,
     )

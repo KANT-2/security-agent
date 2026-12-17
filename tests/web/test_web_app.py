@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from unittest.mock import create_autospec
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from agent.results import Status
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
 from agent.storage import DatabaseError
+from agent.users import UserStore
 from agent.web import create_app
 
 GUARD = {"X-Vuln-Agent": "1"}
@@ -267,6 +269,19 @@ def test_conversations_are_listed_read_and_deleted(client, add_model):
     assert client.delete("/api/chat/t1").status_code == 204
     assert client.get("/api/chat/t1").status_code == 404
     assert client.get("/api/chat").json() == []
+
+
+def test_deleting_a_conversation_archives_its_record(client, application, add_model):
+    """#69: the record is hidden from its user and kept, as the app cannot delete it."""
+    user = UserStore(application.database).sign_up(f"user-{uuid4().hex}").id
+    thread = uuid4().hex
+    record = application.conversation_records.start(user, thread, "Is web1 safe?")
+    model = add_model("a", AIMessage("Hello there"))
+    client.post(f"/api/chat/{thread}/messages", json={"model": model, "text": "Is web1 safe?"})
+
+    assert client.delete(f"/api/chat/{thread}").status_code == 204
+    archived = application.conversation_records.get(thread)
+    assert (archived.id, archived.archived_at is not None) == (record.id, True)
 
 
 @pytest.fixture
