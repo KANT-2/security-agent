@@ -18,6 +18,7 @@ from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 from agent.storage import Database, DatabaseError, upgrade
+from agent.tracing import configure_tracing
 from agent.users import UserError
 from agent.web import LOCAL_HOSTS, create_app
 
@@ -329,6 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     load_dotenv(find_dotenv(usecwd=True))
+    configure_tracing()
     try:
         data = data_dir()
         # Connects on first use: commands that do not touch the database work without it.
