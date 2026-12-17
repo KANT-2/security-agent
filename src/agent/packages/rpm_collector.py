@@ -26,11 +26,22 @@ _VENDORS = {
 }
 
 
+_SUSE = frozenset({"SUSE", "openSUSE"})
+# The packages that hold a kernel image. Red Hat 8 and later split kernel into kernel-core and
+# kernel-modules; Red Hat 7 has kernel alone.
+_RED_HAT_IMAGES = frozenset(
+    {"kernel", "kernel-core", "kernel-rt", "kernel-rt-core", "kernel-debug", "kernel-debug-core"}
+)
+# SUSE names a kernel kernel-<flavor>, such as kernel-default or kernel-rt. These are not kernels.
+_SUSE_NOT_IMAGES = frozenset({"devel", "source", "syms", "docs", "macros", "firmware"})
+
+
 @dataclass(frozen=True)
 class _Rpm:
     name: str
     version: str
     release: str
+    arch: str
     evr: str
     source: str
     vendor: str
@@ -48,7 +59,8 @@ class RpmCollector(PackageCollector):
 
         Packages of other vendors than the distribution's are left out and reported as not
         covered, one entry for each vendor (CHK-07). That includes a running kernel of another
-        vendor.
+        vendor. The releases of every installed kernel go in `kernels`, to tell whether a newer
+        one waits for a reboot.
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
@@ -74,20 +86,22 @@ class RpmCollector(PackageCollector):
             Unknown(f"packages from {vendor}", UnknownReason.NOT_COVERED, ", ".join(sorted(names)))
             for vendor, names in sorted(by_vendor.items())
         )
-        return Inventory(tuple(sorted(packages, key=_order)), unknowns)
+        suse = ecosystem.name in _SUSE
+        kernels = tuple(sorted({k for rpm in installed if (k := _kernel_release(rpm, suse))}))
+        return Inventory(tuple(sorted(packages, key=_order)), unknowns, kernels)
 
 
 def _parse(line: str) -> _Rpm | None:
     fields = line.split("\t")
     if len(fields) != 7:
         return None
-    name, epoch, version, release, _, source_rpm, vendor = fields
+    name, epoch, version, release, arch, source_rpm, vendor = fields
     # gpg-pubkey entries are keys, not packages, and have no source.
     if not source_rpm.endswith(".rpm") or not version or not release:
         return None
     source = source_rpm.removesuffix(".rpm").rsplit(".", 1)[0].rsplit("-", 2)[0]
     evr = f"{version}-{release}" if epoch in ("", "0", "(none)") else f"{epoch}:{version}-{release}"
-    return _Rpm(name, version, release, evr, source, vendor)
+    return _Rpm(name, version, release, arch, evr, source, vendor)
 
 
 def _running_kernel_only(
@@ -110,6 +124,26 @@ def _is_kernel(source: str) -> bool:
     if source.startswith(("kernel-firmware", "kernel-livepatch")):
         return False
     return source == "kernel" or source.startswith("kernel-")
+
+
+def _kernel_release(rpm: _Rpm, suse: bool) -> str | None:
+    """The release a kernel image runs as, as uname -r gives it, or None for any other package.
+
+    Red Hat's kernel-core 5.14.0-427.13.1.el9_4 runs as 5.14.0-427.13.1.el9_4.x86_64, with
+    +debug for a debug kernel. SUSE's kernel-default 5.14.21-150500.55.39.1 runs as
+    5.14.21-150500.55.39-default.
+    """
+    if not _is_kernel(rpm.source):
+        return None
+    if suse:
+        flavor = rpm.name.removeprefix("kernel-")
+        if rpm.name == flavor or flavor in _SUSE_NOT_IMAGES or "-" in flavor:
+            return None
+        return f"{rpm.version}-{rpm.release.rsplit('.', 1)[0]}-{flavor}"
+    if rpm.name not in _RED_HAT_IMAGES:
+        return None
+    debug = "+debug" if "-debug" in rpm.name else ""
+    return f"{rpm.version}-{rpm.release}.{rpm.arch}{debug}"
 
 
 def _runs(rpm: _Rpm, running: str) -> bool:

@@ -82,6 +82,8 @@ class Collector:
     async def _packages(self, target: Target, system: OperatingSystem) -> Inventory:
         packages: list[Package] = []
         unknowns: list[Unknown] = []
+        # None until a collector reads the installed kernels (#59).
+        kernels: set[str] | None = None
         for collector in collectors_for(system):
             try:
                 found = await collector.collect(target, system)
@@ -93,7 +95,10 @@ class Collector:
             else:
                 packages.extend(found.packages)
                 unknowns.extend(found.unknowns)
-        return Inventory(tuple(packages), tuple(unknowns))
+                if found.kernels is not None:
+                    kernels = (kernels or set()) | set(found.kernels)
+        installed = tuple(sorted(kernels)) if kernels is not None else None
+        return Inventory(tuple(packages), tuple(unknowns), installed)
 
     async def _facts(
         self, target: Target, specs: list[FactSpec]

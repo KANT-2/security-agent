@@ -25,8 +25,8 @@ class SnapshotStore:
         with self.database.transaction() as connection:
             (snapshot_id,) = connection.execute(
                 "INSERT INTO snapshots"
-                " (collected_at, server, distro_id, release, label, running_kernel)"
-                " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                " (collected_at, server, distro_id, release, label, running_kernel,"
+                " installed_kernels) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                 (
                     at,
                     snapshot.server,
@@ -35,6 +35,7 @@ class SnapshotStore:
                         if system
                         else (None, None, None, None)
                     ),
+                    None if (kernels := snapshot.inventory.kernels) is None else list(kernels),
                 ),
             ).fetchone()
             with connection.cursor() as cursor:
@@ -75,7 +76,8 @@ class SnapshotStore:
         """
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT s.id, s.collected_at, s.distro_id, s.release, s.label, s.running_kernel"
+                "SELECT s.id, s.collected_at, s.installed_kernels,"
+                " s.distro_id, s.release, s.label, s.running_kernel"
                 " FROM snapshots s JOIN servers v ON v.name = s.server"
                 " WHERE s.server = %s AND s.collected_at >= v.registered_at"
                 " ORDER BY s.collected_at DESC, s.id DESC LIMIT 1",
@@ -83,7 +85,7 @@ class SnapshotStore:
             ).fetchone()
             if row is None:
                 return None
-            snapshot_id, at, *system = row
+            snapshot_id, at, kernels, *system = row
             key = (snapshot_id, at)
             packages = connection.execute(
                 "SELECT ecosystem, name, version, location FROM snapshot_packages"
@@ -112,7 +114,11 @@ class SnapshotStore:
             server,
             at,
             OperatingSystem(*system) if system[0] is not None else None,
-            Inventory(tuple(Package(*p) for p in packages), tuple(inventory_unknowns)),
+            Inventory(
+                tuple(Package(*p) for p in packages),
+                tuple(inventory_unknowns),
+                tuple(kernels) if kernels is not None else None,
+            ),
             {fact: _value(value) for fact, value in facts},
             missing,
         )

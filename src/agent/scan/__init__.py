@@ -8,6 +8,7 @@ from agent.scan.advisory_event import AdvisoryEvent
 from agent.scan.advisory_event_kind import AdvisoryEventKind
 from agent.scan.alert import build_alert
 from agent.scan.evaluator import Evaluator
+from agent.scan.open_finding import OpenFinding
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
@@ -19,6 +20,7 @@ __all__ = [
     "AdvisoryEvent",
     "AdvisoryEventKind",
     "Evaluator",
+    "OpenFinding",
     "ReportStore",
     "Scanner",
     "ScheduledScan",

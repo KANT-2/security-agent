@@ -200,6 +200,47 @@ def test_only_the_running_kernel_is_listed(collector):
     assert not [p for p in inventory.packages if p.name == "linux-virt"]
 
 
+@pytest.mark.parametrize(
+    "collector, system, stdout, kernels",
+    [
+        ("dpkg", DEBIAN, DPKG, ("6.1.0-18-amd64", "6.1.0-21-amd64", "6.1.0-22-amd64")),
+        ("rpm", RHEL, RPM, ("5.14.0-427.13.1.el9_4.x86_64", "5.14.0-427.20.1.el9_4.x86_64")),
+        ("rpm", SLES, SUSE_RPM, ("5.14.21-150500.55.39-default", "5.14.21-150500.55.44-default")),
+        ("apk", ALPINE, APK, ("6.6.32-0-lts", "6.6.32-0-virt")),
+    ],
+)
+def test_every_installed_kernel_is_listed_as_uname_names_it(collector, system, stdout, kernels):
+    """Their releases only tell whether a newer kernel waits for a reboot (#59). Metapackages,
+    headers, firmware and linux-pam are not kernels."""
+    inventory, _ = collect(collector, system, stdout)
+    assert inventory.kernels == kernels
+    if collector != "apk":
+        # apk keeps one version of a kernel, so the running one may be gone.
+        assert system.running_kernel in kernels
+
+
+def test_red_hat_debug_and_real_time_kernels_are_named_as_they_run():
+    stdout = (
+        "kernel-rt-core\t0\t5.14.0\t427.13.1.el9_4\tx86_64\t"
+        "kernel-rt-5.14.0-427.13.1.el9_4.src.rpm\tRed Hat, Inc.\n"
+        "kernel-debug-core\t0\t5.14.0\t427.13.1.el9_4\tx86_64\t"
+        "kernel-5.14.0-427.13.1.el9_4.src.rpm\tRed Hat, Inc.\n"
+        "kernel-modules\t0\t5.14.0\t427.20.1.el9_4\tx86_64\t"
+        "kernel-5.14.0-427.20.1.el9_4.src.rpm\tRed Hat, Inc.\n"
+    )
+    inventory, _ = collect("rpm", RHEL, stdout)
+    assert inventory.kernels == (
+        "5.14.0-427.13.1.el9_4.x86_64",
+        "5.14.0-427.13.1.el9_4.x86_64+debug",
+    )
+
+
+def test_server_without_kernel_packages_lists_no_kernels():
+    stdout = "install ok installed\tlibc6\t2.36-9+deb12u7\tglibc\t2.36-9+deb12u7\n"
+    inventory, _ = collect("dpkg", DEBIAN, stdout)
+    assert inventory.kernels == ()
+
+
 @pytest.mark.parametrize("collector, system", [("dpkg", DEBIAN), ("rpm", RHEL)])
 def test_running_kernel_without_its_package_is_unknown(collector, system):
     """Kernels are installed, but not the one that runs: it cannot be checked (CHK-04)."""

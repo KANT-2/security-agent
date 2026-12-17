@@ -25,6 +25,7 @@ def _snapshot(at: datetime, server: str = "web1") -> Snapshot:
                 Package("Debian:12", "bash", "5.2.15-2+b2"),
             ),
             (Unknown("/home", UnknownReason.PERMISSION_DENIED, "2 folders"),),
+            ("6.1.0-18-amd64", "6.1.0-21-amd64"),
         ),
         {
             "sshd.password_authentication": False,
