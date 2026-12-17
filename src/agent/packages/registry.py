@@ -7,6 +7,7 @@ from agent.packages.npm_collector import NpmCollector
 from agent.packages.package_collector import PackageCollector
 from agent.packages.python_collector import PythonCollector
 from agent.packages.rpm_collector import RpmCollector
+from agent.packages.unmanaged_collector import UnmanagedCollector
 
 COLLECTORS: dict[str, PackageCollector] = {
     collector.name: collector
@@ -16,6 +17,7 @@ COLLECTORS: dict[str, PackageCollector] = {
         ApkCollector(),
         PythonCollector(),
         NpmCollector(),
+        UnmanagedCollector(),
     )
 }
 

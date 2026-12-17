@@ -90,18 +90,68 @@ def test_connection_test_says_why_it_failed(app, run, capsys, lab):
     )
 
 
+APT_POLICY = """\
+Package files:
+ 500 http://deb.debian.org/debian bookworm/main amd64 Packages
+     release v=12.5,o=Debian,a=stable,n=bookworm,l=Debian,c=main,b=amd64
+ 500 https://download.docker.com/linux/debian bookworm/stable amd64 Packages
+     release o=Docker,a=bookworm,l=Docker CE,c=stable,b=amd64
+Pinned packages:
+#installed
+openssh-server:
+  Installed: 1:9.2p1-2+deb12u2
+  Version table:
+ *** 1:9.2p1-2+deb12u2 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+libc6:
+  Installed: 2.36-9+deb12u7
+  Version table:
+ *** 2.36-9+deb12u7 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+docker-ce:
+  Installed: 5:24.0.7-1
+  Version table:
+ *** 5:24.0.7-1 500
+        500 https://download.docker.com/linux/debian bookworm/stable amd64 Packages
+"""
+
+
 def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab, osv):
-    """VUL-01, VUL-02: packages are read over SSH and matched against OSV data kept here."""
+    """VUL-01 to VUL-04: packages and libraries are read over SSH and matched against OSV data.
+
+    CHK-07: what nothing here can check is listed apart and leaves the status as it is.
+    """
     lab.answers[str(commands.list_dpkg_packages())] = (
         0,
         (
             "install ok installed\topenssh-server\t1:9.2p1-2+deb12u2\topenssh\t1:9.2p1-2+deb12u2\n"
             "install ok installed\tlibc6\t2.36-9+deb12u7\tglibc\t2.36-9+deb12u7\n"
+            "install ok installed\tdocker-ce\t5:24.0.7-1\tdocker-ce\t5:24.0.7-1\n"
         ),
+    )
+    lab.answers[str(commands.list_apt_origins())] = (0, APT_POLICY)
+    lab.answers[str(commands.list_unmanaged_software())] = (
+        0,
+        "unmanaged\t/opt/app\ncontainers\t/var/lib/docker\n",
+    )
+    site = "/opt/app/venv/lib/python3.11/site-packages"
+    # The search roots every server starts with.
+    roots = Server("x", "x", "x", Path("/x"), "x").library_roots
+    searched = "".join(f"#searched\t{root}\n" for root in roots)
+    lab.answers[str(commands.find_python_packages(roots))] = (
+        0,
+        f"{site}/requests-2.30.0.dist-info\n{searched}",
+    )
+    lodash = '{"name": "lodash", "version": "4.17.20"}'
+    lab.answers[str(commands.find_npm_packages(roots))] = (
+        0,
+        f"\x1e/srv/web/node_modules/lodash/package.json\n{lodash}\n\x1e\n{searched}",
     )
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
     osv.add("Debian", osv.record("DEBIAN-CVE-2025-1", "Debian:12", "glibc", "2.36-9+deb12u4"))
+    osv.add("PyPI", osv.record("GHSA-j8r2-6x86-q33q", "PyPI", "requests", "2.31.0", "2.3.0"))
+    osv.add("npm", osv.record("GHSA-35jh-r3h4-6jhm", "npm", "lodash", "4.17.21"))
     app.scanner.updater.client = OsvClient(osv.transport)
     with lab.serving() as server:
         app.register(server)
@@ -113,18 +163,41 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "Vulnerable packages:",
         "  Debian:12 openssh 1:9.2p1-2+deb12u2",
         f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+        f"  PyPI requests 2.30.0 in {site}",
+        "    fixed in 2.31.0: GHSA-j8r2-6x86-q33q",
+        "  npm lodash 4.17.20 in /srv/web/node_modules",
+        "    fixed in 4.17.21: GHSA-35jh-r3h4-6jhm",
         "",
-        "Could not check:",
-        # Libraries are not searched yet (VUL-03), so they are unknown, never OK.
-        "  PythonCollector: collection failed (NotImplementedError)",
-        "  NpmCollector: collection failed (NotImplementedError)",
+        "Not checked:",
+        "  containers and images: Docker",
+        "  packages from Docker: docker-ce",
+        "  software outside package managers: /opt/app",
     ]
     # Only commands from the list ran on the server (SEC-01).
-    assert lab.commands == [str(commands.os_release()), str(commands.list_dpkg_packages())]
+    assert lab.commands == [
+        str(commands.os_release()),
+        str(commands.list_dpkg_packages()),
+        str(commands.list_apt_origins()),
+        str(commands.find_python_packages(roots)),
+        str(commands.find_npm_packages(roots)),
+        str(commands.list_unmanaged_software()),
+    ]
     # Nothing about the server went to OSV (VUL-01).
-    assert osv.paths() == ["/Debian/all.zip"]
+    assert sorted(osv.paths()) == ["/Debian/all.zip", "/PyPI/all.zip", "/npm/all.zip"]
     snapshot = app.snapshots.latest("web1")
-    assert {p.name for p in snapshot.inventory.packages} == {"glibc", "openssh"}
+    assert {p.name for p in snapshot.inventory.packages} == {
+        "glibc",
+        "lodash",
+        "openssh",
+        "requests",
+    }
+    # The snapshot keeps what was not covered, so judging it again gives the same report.
+    again = app.scanner.evaluator.evaluate(snapshot)
+    assert [item.subject for item in again.not_covered] == [
+        "containers and images",
+        "packages from Docker",
+        "software outside package managers",
+    ]
 
 
 def test_errors_are_printed_without_a_traceback(app, run, capsys):

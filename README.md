@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지의 취약점 대조(`vuln-agent scan`)는 동작합니다. **언어별 라이브러리, 설정 점검, 정기 점검은 아직 동작하지 않습니다.** 내용을 채우는 중입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python/npm 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. **Java 앱, 컨테이너 안, 설정 점검, 정기 점검은 아직 동작하지 않습니다.** 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
 
 ## 하는 일
 
@@ -110,8 +110,9 @@ vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 vuln-agent server test web1
 
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
-# 설치된 배포판 패키지를 OSV 자료와 대조합니다. 지원: Debian, Ubuntu, RHEL, Rocky Linux,
-# AlmaLinux, SLES, openSUSE, Alpine. 언어별 라이브러리는 아직 "확인 불가"로 나옵니다.
+# 설치된 배포판 패키지와 Python, npm 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
+# Ubuntu, RHEL, Rocky Linux, AlmaLinux, SLES, openSUSE, Alpine. 배포판 밖 저장소의 패키지,
+# /opt와 /usr/local의 프로그램, 컨테이너는 대조하지 않고 "Not checked"에 보입니다.
 vuln-agent scan web1
 
 # LLM이 작성한 점검을 활성화합니다. 모든 서버에 적용하거나, 한 서버에만 적용하거나, 넘깁니다.
@@ -132,7 +133,7 @@ vuln-agent scheduled-scan --notify email --notify slack
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
 
-점검할 때마다 서버에 나온 배포판 판의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
+점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 
 ### 대상 서버 준비
 
@@ -146,6 +147,8 @@ vuln-agent scheduled-scan --notify email --advisories-only
 4. `vuln-agent server add`나 웹 화면의 **서버**에서 등록합니다. 보이는 지문을 서버에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`가 출력하는 값과 비교한 뒤 저장합니다.
 
 접속할 때는 저장한 호스트 키와 등록한 키만 씁니다. 비밀번호, ssh-agent, `~/.ssh/config`는 쓰지 않습니다. 접속은 10초, 운영체제 읽기는 10초 안에 끝나지 않으면 `확인 불가 (시간 초과)`로 보고합니다.
+
+점검 계정은 일반 계정이므로 다른 사용자의 홈처럼 읽을 수 없는 디렉터리가 있습니다. 라이브러리 탐색은 그런 디렉터리를 `확인 불가 (permission denied)`로 보여 주고, 점검 계정이 읽을 수 없어 그 안의 라이브러리를 점검하지 못했다는 이유를 함께 적습니다. 그래서 취약점이 없어도 서버 상태가 `확인 불가`일 수 있습니다. 탐색은 `nice`, `ionice`로 낮은 우선순위로 돌고 5분에 끊기며, 그때까지 못 본 위치도 `확인 불가`로 보입니다.
 
 ### 사용자
 
@@ -217,7 +220,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
 - [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
-- [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널
+- [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내

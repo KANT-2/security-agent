@@ -12,8 +12,9 @@ from agent.results.unknown import Unknown
 def format_report(report: ServerReport) -> str:
     """Render a report as text for the command line, alerts and the model.
 
-    Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04). Show
-    when the snapshot was collected, and the version of each check.
+    Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04), and
+    then the software nothing here can check (CHK-07). Show when the snapshot was collected, and
+    the version of each check.
     """
     if report.collected_at is None:
         taken = "no snapshot"
@@ -43,6 +44,9 @@ def format_report(report: ServerReport) -> str:
     if unknowns:
         lines += ["", "Could not check:"]
         lines += [f"  {line}" for line in unknowns]
+    if report.not_covered:
+        lines += ["", "Not checked:"]
+        lines += [f"  {_not_covered(item)}" for item in report.not_covered]
     return "\n".join(lines)
 
 
@@ -86,6 +90,10 @@ def _check(result: CheckResult) -> str:
 
 def _verdict(result: CheckResult) -> str:
     return f"{result.status}. {result.detail}" if result.detail else str(result.status)
+
+
+def _not_covered(item: Unknown) -> str:
+    return f"{item.subject}: {item.detail}" if item.detail else item.subject
 
 
 def _unknown(unknown: Unknown) -> str:

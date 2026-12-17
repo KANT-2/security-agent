@@ -100,3 +100,24 @@ def test_server_never_collected_says_so():
     assert format_report(report) == (
         "web1: unknown (no snapshot)\n\nCould not check:\n  snapshot: not collected"
     )
+
+
+def test_software_nothing_can_check_is_listed_last():
+    """Apart from what could not be checked, and without a reason, which is always the same."""
+    report = ServerReport(
+        "web1",
+        unknowns=(Unknown("advisories", UnknownReason.ADVISORIES_OUTDATED),),
+        not_covered=(
+            Unknown("containers and images", UnknownReason.NOT_COVERED, "Docker"),
+            Unknown("packages from Docker", UnknownReason.NOT_COVERED, "containerd.io, docker-ce"),
+        ),
+        collected_at=COLLECTED_AT,
+    )
+    assert format_report(report).splitlines()[2:] == [
+        "Could not check:",
+        "  advisories: advisories outdated",
+        "",
+        "Not checked:",
+        "  containers and images: Docker",
+        "  packages from Docker: containerd.io, docker-ce",
+    ]

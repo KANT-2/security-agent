@@ -121,3 +121,20 @@ def test_release_without_data_is_counted_as_empty(store):
     asyncio.run(store.replace("Debian:9", stream(advisory("A")), UPDATED))
     assert (store.updated_at("Debian:9"), store.count("Debian:9")) == (UPDATED, 0)
     assert store.count("Debian:12") == 0
+
+
+def test_packages_are_found_by_their_normalized_name(store):
+    """PyPI names differ in case and separators between records (VUL-04)."""
+    asyncio.run(
+        store.replace(
+            "PyPI",
+            stream(
+                advisory("GHSA-1", "PyPI", "Django", "4.2.1"),
+                advisory("PYSEC-1", "PyPI", "django", "4.2.2"),
+                advisory("GHSA-2", "PyPI", "zope.interface", "5.0"),
+            ),
+            UPDATED,
+        )
+    )
+    assert ids(store, "PyPI", "django") == ["GHSA-1", "PYSEC-1"]
+    assert ids(store, "PyPI", "zope-interface") == ["GHSA-2"]

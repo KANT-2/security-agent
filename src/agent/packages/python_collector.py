@@ -1,6 +1,21 @@
-from agent.access import OperatingSystem, Target
+import posixpath
+import re
+
+from packaging.version import InvalidVersion, Version
+
+from agent.access import OperatingSystem, Target, commands
 from agent.packages.inventory import Inventory
+from agent.packages.library_search import LibrarySearch
+from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
+from agent.results import UnknownError, UnknownReason
+
+# Where distributions install Python packages. Their package managers list those, and the
+# distribution's data covers them (VUL-04).
+_DISTRIBUTION_PLACES = re.compile(r"/usr/lib(64)?/python3[^/]*/.*")
+# What pip and uv write to INSTALLER. A package they installed among the distribution's is not
+# the distribution's.
+_INSTALLERS = frozenset({"pip", "uv"})
 
 
 class PythonCollector(PackageCollector):
@@ -13,4 +28,46 @@ class PythonCollector(PackageCollector):
         Leave out packages installed by the distribution (VUL-04). Report each place that could not
         be searched as an INCOMPLETE unknown.
         """
-        raise NotImplementedError
+        roots = target.server.library_roots
+        result = await target.session.run(commands.find_python_packages(roots))
+        search = LibrarySearch.parse(result.stdout)
+        if result.exit_code not in (0, 124) and not search.searched:
+            detail = f"the search exited with {result.exit_code}"
+            raise UnknownError(self.label, UnknownReason.COLLECTION_FAILED, detail)
+        packages = set()
+        for line in search.found:
+            path, _, installer = line.partition("\t")
+            if _DISTRIBUTION_PLACES.fullmatch(path) and installer.strip() not in _INSTALLERS:
+                continue
+            if package := _package(path):
+                packages.add(package)
+        unknowns = search.unknowns(self.label, roots, result.exit_code)
+        return Inventory(tuple(sorted(packages, key=_order)), unknowns)
+
+
+def _package(path: str) -> Package | None:
+    """The package a metadata folder belongs to, such as requests-2.31.0.dist-info.
+
+    Old setuptools added the Python version to egg-info folders, as simplejson-3.8.0-py2.7. A
+    folder with no version is a project checked out for development, which has no release.
+    """
+    folder = posixpath.basename(path)
+    stem = folder.removesuffix(".dist-info").removesuffix(".egg-info")
+    if stem == folder:
+        return None
+    stem = re.sub(r"-py\d+(\.\d+)*(-.+)?$", "", stem)
+    # Names may hold hyphens when the folder was not written by the standard: the version is the
+    # first part after a hyphen that is one.
+    parts = stem.split("-")
+    for split in range(1, len(parts)):
+        version = "-".join(parts[split:])
+        try:
+            Version(version)
+        except InvalidVersion:
+            continue
+        return Package("PyPI", "-".join(parts[:split]), version, posixpath.dirname(path))
+    return None
+
+
+def _order(package: Package) -> tuple[str, str, str]:
+    return package.name.lower(), package.version, package.location or ""

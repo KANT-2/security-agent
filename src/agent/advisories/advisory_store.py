@@ -90,7 +90,11 @@ class AdvisoryStore:
         return int(row[0])
 
     def find(self, ecosystem: str, package: str) -> list[Advisory]:
-        """The advisories of a package, in the order of their ids (AGT-03)."""
+        """The advisories of a package, in the order of their ids (AGT-03).
+
+        Packages are kept under the name their Ecosystem normalizes them to, so give `package`
+        normalized: PyPI's Django is found as django.
+        """
         with self._read() as connection:
             rows = connection.execute(
                 "SELECT id, osv_ecosystem, data FROM advisories"
@@ -186,7 +190,8 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
         "summary": advisory.summary,
         "malicious": advisory.malicious,
     }
-    return release, advisory.id, advisory.ecosystem, advisory.package, json.dumps(data)
+    package = get_ecosystem(advisory.ecosystem).normalize(advisory.package)
+    return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
 
 
 def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advisory:

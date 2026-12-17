@@ -4,6 +4,8 @@ import pytest
 
 from agent.ecosystems.apk_version import compare_apk
 from agent.ecosystems.dpkg_version import compare_dpkg
+from agent.ecosystems.npm_version import compare_npm
+from agent.ecosystems.pypi_version import compare_pypi
 from agent.ecosystems.rpm_version import compare_rpm
 
 
@@ -98,6 +100,47 @@ def test_apk_order(first, second, expected):
 
 
 @pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("2.31.0", "2.31.0", 0),
+        ("1.0", "1.0.0", 0),
+        ("2.19.1", "2.20.0", -1),
+        ("1.0rc1", "1.0", -1),
+        ("1.0a1", "1.0b1", -1),
+        ("1.0.dev1", "1.0a1", -1),
+        ("1.0", "1.0.post1", -1),
+        ("1!0.1", "2.0", 1),
+        ("1.0+local.1", "1.0", 1),
+        ("1.10", "1.9", 1),
+        ("v1.0", "1.0", 0),
+    ],
+)
+def test_pypi_order(first, second, expected):
+    assert order(compare_pypi, first, second) == expected
+
+
+@pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("4.17.21", "4.17.21", 0),
+        ("4.17.20", "4.17.21", -1),
+        ("1.10.0", "1.9.0", 1),
+        ("1.0.0-rc.1", "1.0.0", -1),
+        ("1.0.0-alpha", "1.0.0-alpha.1", -1),
+        ("1.0.0-alpha.1", "1.0.0-alpha.beta", -1),
+        ("1.0.0-alpha.beta", "1.0.0-beta", -1),
+        ("1.0.0-beta.2", "1.0.0-beta.11", -1),
+        ("1.0.0-rc.1", "1.0.0-rc.1", 0),
+        ("1.0.0+build.1", "1.0.0+build.2", 0),
+        ("v2.0.0", "2.0.0", 0),
+    ],
+)
+def test_npm_order(first, second, expected):
+    """The precedence examples of Semantic Versioning 2.0, section 11."""
+    assert order(compare_npm, first, second) == expected
+
+
+@pytest.mark.parametrize(
     "compare, version",
     [
         (compare_dpkg, ""),
@@ -107,6 +150,10 @@ def test_apk_order(first, second, expected):
         (compare_apk, ""),
         (compare_apk, "1.0-foo"),
         (compare_apk, "1_0"),
+        (compare_pypi, ""),
+        (compare_pypi, "not a version"),
+        (compare_npm, "1.0"),
+        (compare_npm, "latest"),
     ],
 )
 def test_what_is_not_a_version_is_refused(compare, version):
