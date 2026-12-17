@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -14,6 +15,7 @@ from agent.results import (
     UnknownReason,
 )
 from agent.scan import ReportStore, Suppression, SuppressionTarget
+from agent.servers import Server, ServerStore
 
 AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 OPENSSH = Finding(
@@ -199,3 +201,20 @@ def test_resolved_results_are_final(database, store, table):
         database.transaction() as c,
     ):
         c.execute(f"UPDATE {table} SET resolved_at = NULL")
+
+
+def test_open_findings_of_registered_servers(database, store):
+    """Since each server was registered, so a name registered again starts empty (#59)."""
+    servers = ServerStore(database)
+    servers.add(Server("web1", "10.0.0.5", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"))
+    store.save(_report(OPENSSH, DJANGO, PORTS))
+    store.save(
+        replace(_report(OPENSSH), server="web2", findings=(replace(OPENSSH, server="web2"),))
+    )
+    assert store.open_findings() == [OPENSSH, DJANGO]
+    assert store.open_findings("web2") == []
+    store.save(_report(OPENSSH))
+    assert store.open_findings("web1") == [OPENSSH]
+    servers.remove("web1")
+    servers.add(Server("web1", "10.0.0.9", "scan", Path("/keys/scan"), "ssh-ed25519 BBBB"))
+    assert store.open_findings() == []

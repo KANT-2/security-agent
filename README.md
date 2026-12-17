@@ -193,6 +193,7 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 | `snapshots` | 서버를 읽는 유일한 부품인 수집기, 스냅숏과 그 저장소 |
 | `checks` | 점검과 점검 언어의 인터페이스, 점검의 판과 활성화 |
 | `scan` | 스냅숏으로 판정, 정기 점검 |
+| `remediation` | 고치는 데 필요한 것: 취약점별 영향받는 서버, 재시작·재부팅 필요 여부 |
 | `assistant` | LLM 에이전트, 대화와 도구 호출·모델 호출 기록 |
 | `application.py`, `cli.py` | 부품 연결, `vuln-agent` 명령 |
 
@@ -223,4 +224,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
+- [조치 설계](docs/design/remediation.md): 취약점별 영향 분석, 다시 시작할 것과 재부팅 대기
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내

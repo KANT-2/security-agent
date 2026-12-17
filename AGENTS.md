@@ -50,7 +50,7 @@ ruff check . && ruff format .
 - 클래스 하나에 파일 하나. 파일 이름은 클래스 이름을 따른다.
 - `src/agent/<모듈>/` 아래에 하위 폴더를 만들지 않는다.
 - 모듈은 아래 순서에서 자기보다 앞에 있는 모듈만 불러온다.
-  `settings` → `storage` → `users` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `assistant` → `application` → `web` → `cli`
+  `settings` → `storage` → `users` → `models` → `notify` → `results` → `servers` → `access` → `ecosystems` → `packages` → `advisories` → `probes` → `snapshots` → `checks` → `scan` → `remediation` → `assistant` → `application` → `web` → `cli`
 - 다른 모듈에서는 패키지에서 불러온다. 예: `from agent.servers import Server`. 밖에서 쓸 이름은 `__init__.py`의 `__all__`에 넣는다.
 - 종류가 여럿인 것은 인터페이스를 구현하고 그 모듈의 `registry.py`에 등록한다. 쓰는 쪽은 인터페이스에만 의존한다.
 - 주석, docstring, 오류 메시지, 알림 문구는 영어로, Markdown 문서는 한국어로 쓴다.

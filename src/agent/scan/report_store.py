@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from agent.results import CheckResult, Finding, ServerReport, Status
+from agent.results import CheckResult, Finding, FixStatus, ServerReport, Status
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
 from agent.storage import Database
@@ -85,6 +85,27 @@ class ReportStore:
             ),
             check_results=tuple(r for r in report.check_results if new_check(r)),
         )
+
+    def open_findings(self, server: str | None = None) -> list[Finding]:
+        """The findings not resolved yet, of one registered server or of all of them (#59).
+
+        Only those found since the server was registered: a server registered again under the
+        same name does not inherit its predecessor's.
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT f.server, f.advisory_id, f.ecosystem, f.package, f.version, f.fix,"
+                " f.fixed_version, f.location, f.malicious"
+                " FROM findings f JOIN servers v ON v.name = f.server"
+                " WHERE f.resolved_at IS NULL AND f.first_seen >= v.registered_at"
+                " AND (%s::text IS NULL OR f.server = %s)"
+                " ORDER BY f.advisory_id, f.server, f.ecosystem, f.package, f.location",
+                (server, server),
+            ).fetchall()
+        return [
+            Finding(*head, FixStatus(fix), fixed, location or None, malicious)
+            for *head, fix, fixed, location, malicious in rows
+        ]
 
     def save(self, report: ServerReport) -> None:
         """Record the results of a server, and mark as resolved those that are gone.
