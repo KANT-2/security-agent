@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from agent.assistant.model_call_outcome import ModelCallOutcome
-from agent.models import ModelTask, ReasoningEffort
+from agent.models import ModelTask
 
 
 @dataclass(frozen=True)
@@ -12,7 +12,8 @@ class ModelCallRecord:
 
     A call outside a conversation has no `conversation_id`; one that wrote no stored message, such
     as a summary, has no `message_id`. `langsmith_run_id` follows the call in LangSmith, which
-    keeps no bodies either (SEC-05).
+    keeps no bodies either (SEC-05). `effort` is the level sent, as the model's LangChain profile
+    names it: the user may pick one that ReasoningEffort does not list, such as xhigh (MDL-01).
     """
 
     at: datetime
@@ -23,7 +24,7 @@ class ModelCallRecord:
     output_tokens: int
     duration_ms: int
     outcome: ModelCallOutcome
-    effort: ReasoningEffort | None = None
+    effort: str | None = None
     conversation_id: int | None = None
     message_id: int | None = None
     message_at: datetime | None = None

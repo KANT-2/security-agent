@@ -11,7 +11,7 @@ from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_timing import ModelCallTiming
 from agent.assistant.redactor import Redactor
 from agent.assistant.task_context import CURRENT_TASK
-from agent.models import ModelTask, ReasoningEffort
+from agent.models import ModelTask
 
 
 class HookModel:
@@ -29,7 +29,7 @@ class HookModel:
         redactor: Redactor,
         *,
         task: ModelTask = ModelTask.CHAT,
-        effort: ReasoningEffort | None = None,
+        effort: str | None = None,
     ) -> None:
         self._model = model
         self._redactor = redactor

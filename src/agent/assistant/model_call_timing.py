@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from agent.assistant.model_call_outcome import ModelCallOutcome
-from agent.models import ModelTask, ReasoningEffort
+from agent.models import ModelTask
 
 
 @dataclass(frozen=True)
@@ -11,7 +11,7 @@ class ModelCallTiming:
 
     `reply_id` is the id of the message the call wrote into the conversation, so the stored call
     can point at the stored message. Calls that wrote none, such as a summary, a hook's call or a
-    failure, have no `reply_id`.
+    failure, have no `reply_id`. `effort` is the level sent, as the model's profile names it.
     """
 
     at: datetime
@@ -20,5 +20,5 @@ class ModelCallTiming:
     outcome: ModelCallOutcome
     input_tokens: int = 0
     output_tokens: int = 0
-    effort: ReasoningEffort | None = None
+    effort: str | None = None
     reply_id: str | None = None

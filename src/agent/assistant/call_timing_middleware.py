@@ -13,7 +13,7 @@ from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_timing import ModelCallTiming
 from agent.assistant.task_context import CURRENT_TASK
 from agent.assistant.tool_call_timing import ToolCallTiming
-from agent.models import ModelTask, ReasoningEffort
+from agent.models import ModelTask
 
 
 class CallTimingMiddleware(AgentMiddleware):
@@ -25,7 +25,7 @@ class CallTimingMiddleware(AgentMiddleware):
     it runs again from the start when the turn resumes.
     """
 
-    def __init__(self, effort: ReasoningEffort | None = None) -> None:
+    def __init__(self, effort: str | None = None) -> None:
         super().__init__()
         self._effort = effort
 

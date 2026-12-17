@@ -24,7 +24,7 @@ from agent.assistant import (
 )
 from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.checks import Activation, Author, Check, CheckStore
-from agent.models import ModelTask
+from agent.models import PROVIDERS, ModelTask
 from agent.probes import FactCatalog
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
@@ -158,10 +158,13 @@ def test_next_turn_adds_to_the_same_conversation(start, stores, alice, add_model
     assert len(model_calls.of_conversation(conversation.id)) == 2
 
 
-def test_turn_without_a_user_is_not_stored(start, stores, add_model):
+def test_turn_without_a_user_is_not_stored(start, stores, add_model, caplog):
+    """Not even tried: every web turn has no user until sign-in (WEB-01), and none is a failure."""
     conversations, _, _ = stores
-    asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
+    with caplog.at_level(logging.WARNING, logger="agent.assistant.conversation_recorder"):
+        asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi"))
     assert conversations.get("t") is None
+    assert caplog.records == []
 
 
 def test_failed_tool_call_keeps_the_type_of_its_error_only(
@@ -255,3 +258,21 @@ def test_answer_comes_even_when_it_cannot_be_stored(
         reply = asyncio.run(start(add_model("a", AIMessage("Hello"))).ask("t", "Hi", user=alice))
     assert reply.text == "Hello"
     assert "Could not store the turn of a conversation (DatabaseError)" in caplog.text
+
+
+@pytest.mark.parametrize("effort", ["low", "xhigh"])
+def test_a_turn_at_any_effort_of_the_profile_is_answered_and_kept(
+    start, stores, alice, add_model, effort
+):
+    """MDL-01: a level beyond the three every provider takes, such as Claude's xhigh, still works.
+
+    The record keeps the level as it was sent.
+    """
+    conversations, _, model_calls = stores
+    model = add_model("a", AIMessage("Fine", usage_metadata=USAGE))
+    PROVIDERS["a"].profile = {"reasoning_effort_levels": ["low", "high", "xhigh", "max"]}
+    reply = asyncio.run(start(model, effort).ask("t", "Hi", user=alice))
+    assert reply.text == "Fine"
+    assert add_model.efforts == [effort]
+    [call] = model_calls.of_conversation(conversations.get("t").id)
+    assert call.effort == effort

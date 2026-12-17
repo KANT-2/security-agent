@@ -240,7 +240,11 @@ def test_key_that_cannot_be_made_says_why_and_saves_nothing(client, application,
         fingerprint = lab.host_key.get_fingerprint("sha256")
         response = client.post("/api/servers", json={**_form(server), "fingerprint": fingerprint})
     assert response.status_code == 400
-    assert response.json() == {"detail": "Could not make a key for web1: File exists"}
+    # The reason is the system's own words, which Windows gives in its language.
+    detail = response.json()["detail"]
+    assert detail.startswith("Could not make a key for web1: ")
+    assert len(detail) > len("Could not make a key for web1: ")
+    assert str(tmp_path) not in detail
     assert application.servers.all() == []
 
 

@@ -42,13 +42,7 @@ from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
 from agent.assistant.tools import preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
-from agent.models import (
-    ModelTask,
-    ReasoningEffort,
-    chosen_effort_settings,
-    create_model,
-    effort_settings,
-)
+from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
 from agent.storage import DatabaseError
 from agent.users import PreferenceStore
 
@@ -89,7 +83,8 @@ class Assistant:
         chat_model = create_model(model)
         chat_effort = chosen_effort_settings(model, chat_model, effort)
         summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
-        chat_level = ReasoningEffort(effort) if chat_effort and effort else None
+        # The level as the user picked it from the profile, for the record (#69).
+        chat_level = effort if chat_effort else None
         summary_level = ModelTask.SUMMARIZE.effort if summary_effort else None
         summary_model = HookModel(
             chat_model.bind(**summary_effort),
