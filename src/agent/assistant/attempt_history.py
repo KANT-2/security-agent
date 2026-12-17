@@ -7,7 +7,7 @@ from agent.assistant.classification_attempt import ClassificationAttempt
 class AttemptHistory(ABC):
     """The classification history: every attempt, added and never changed (#65).
 
-    The classification store implements it once the history table is decided (#38).
+    ClassificationStore keeps it in the database.
     """
 
     @abstractmethod

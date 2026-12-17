@@ -1,0 +1,50 @@
+from collections.abc import Sequence
+
+from agent.assistant.attempt_kind import AttemptKind
+from agent.assistant.classification_attempt import ClassificationAttempt
+from agent.assistant.classification_request import ClassificationRequest
+from agent.assistant.classification_round import ClassificationRound
+from agent.assistant.classified_event import ClassifiedEvent
+from agent.scan import AdvisoryEvent
+
+# The order to ask in (12/16 decision on #49).
+NEW = 0
+ONLY_IN_KEV = 1
+
+
+class Classifier:
+    """Classifies the vulnerabilities of one event (#32, AGT-05 step 3).
+
+    Code answers MAL- records. A vulnerability answered before with the same fingerprint is not
+    asked again (AGT-05); one that only failed before is, until it needs a person (#66). The rest
+    go to one classification round, new ones before those only in KEV: the round asks group 0
+    before group 1 even when some new ones failed with errors before, so a round's limit leaves
+    KEV ones for later first (12/16 decision on #49). Only public vulnerability data reaches the
+    model (SEC-04).
+    """
+
+    def __init__(self, round: ClassificationRound) -> None:
+        self.round = round
+
+    async def classify(self, event: AdvisoryEvent) -> ClassifiedEvent:
+        earlier: list[ClassificationAttempt] = []
+        to_ask: list[ClassificationRequest] = []
+        groups = [(advisory, NEW) for advisory in event.new]
+        groups += [(advisory, ONLY_IN_KEV) for advisory in event.kev]
+        for advisory, group in groups:
+            request = ClassificationRequest.about(advisory, group)
+            attempts = self.round.history.attempts(request.advisory_id, request.fingerprint)
+            if (answer := _latest_answer(attempts)) is not None:
+                earlier.append(answer)
+            else:
+                to_ask.append(request)
+        result = await self.round.run(to_ask)
+        by_code = tuple(advisory.id for advisory in event.malicious)
+        return ClassifiedEvent(event, by_code, tuple(earlier), result)
+
+
+def _latest_answer(attempts: Sequence[ClassificationAttempt]) -> ClassificationAttempt | None:
+    """The last answer since the administrator last asked for the question again, if any."""
+    return next(
+        (attempt for attempt in reversed(attempts) if attempt.kind is AttemptKind.ANSWER), None
+    )
