@@ -55,6 +55,23 @@
 - 실행기가 `TaskEnd.reports`에, `Assistant`가 `Reply.reports`에 붙인다. 화면은 이것을 모델의 글과 나눠 보여 준다. 모델이 "양호"라고 써도 도구가 낸 판정이 그대로 보인다.
 - 설계 댓글에서는 이것을 posthook으로 제안했다. 선택 훅이 실패하면 판정이 빠질 수 있어서, 훅이 아니라 실행기가 늘 붙이게 했다.
 
+## 도구 결과 구분
+
+도구 호출은 결과가 있음, 빈 결과, 실패 셋 중 하나로 끝난다(`ToolOutcome`). `ToolResultMiddleware`가 모델에 가는 결과를 셋이 구분되는 글로 만든다.
+
+- **왜:** GPT는 빈 목록을 돌려준 `list_servers`, `list_facts`의 결과를 `{}`로 받고, 도구가 응답하지 않는다며 다섯 번 다시 부른 뒤 멈췄다(2026-12-17).
+  - LangChain은 빈 목록을 내용 블록 목록으로 보고 `ToolMessage(content=[])`를 만든다. langchain-openai는 이것을 그대로 `output: []`로 보낸다.
+  - 문자열 목록(`["web1"]`)도 목록 그대로 남아서, Chat Completions(OpenAI 호환 서버)에는 맞지 않는 형식으로 간다.
+  - OpenAI는 도구 결과에 성공, 실패 표시를 받지 않는다. 그래서 글만 보고도 구분할 수 있어야 한다.
+- **빈 결과:** "도구는 실행됐고 결과가 비어 있다. 오류가 아니다"라는 글(`EMPTY_RESULT`)로 바꾼다. 빈 글, `[]`, `{}`, `null`이 해당한다.
+- **결과가 있음:** 그대로 보낸다. 문자열 목록만 JSON 글로 바꾼다.
+- **실패:** 상태가 `error`이고, 글도 실패라고 말한다.
+  - 거부: 도구가 `ToolException("Rejected: …")`을 내고, 도구마다 켠 `handle_tool_error`가 그 글을 실패 결과로 만든다. 등록되지 않은 서버, 없는 점검, 저장할 수 없는 설정 등이다.
+  - 예상하지 못한 오류: 턴을 끝내지 않고 "Failed: the tool stopped with an error (오류 종류)"를 돌려준다. 오류 메시지에는 주소나 접속 정보가 섞일 수 있어서 종류만 쓰고, 로그에도 종류만 남긴다 (SEC-04). 전에는 턴이 실패하고 답이 없는 도구 호출이 대화에 남았다.
+  - 사용자에게 묻는 중단(`interrupt`)은 오류가 아니라서 그대로 지나간다.
+- **순서:** `RedactionMiddleware` 안쪽에 둔다. 새로 만든 글도 가림을 거친다.
+- **화면:** `tool_end`에 `outcome`을 담는다. 지난 대화의 도구(`TranscriptPart.outcome`)도 같은 값을 쓴다. 이 변경 전에 저장된 대화의 빈 목록도 빈 결과로 보인다.
+
 ## 등록된 훅
 
 `src/agent/assistant/registry.py`의 `PRE_HOOKS`, `POST_HOOKS`에 작업 종류별로 등록한다.

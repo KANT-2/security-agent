@@ -245,6 +245,24 @@ textarea {
   border-style: dashed;
 }
 
+/* Ran and found nothing: green like done, but hollow. */
+.step-empty .step-mark {
+  border-color: var(--sound);
+}
+
+.step-failed {
+  color: var(--alarm);
+}
+
+.step-failed .step-mark {
+  border-color: var(--alarm);
+  background: var(--alarm);
+}
+
+.step-state::before {
+  content: '· ';
+}
+
 .thinking {
   display: flex;
   align-items: center;

@@ -3,6 +3,8 @@
  * model. Nothing here is built into the app: main.tsx loads it only in the development server.
  */
 
+import type { ToolOutcome } from '../api/events'
+
 type Event = [name: string, data: object, delay?: number]
 
 const PREVIOUS = `# Telnet must not listen.
@@ -288,10 +290,10 @@ function words(text: string): Event[] {
   return text.split(/(?<= )/).map((word) => ['text', { text: word }, 35])
 }
 
-function tool(name: string): Event[] {
+function tool(name: string, outcome: ToolOutcome = 'done'): Event[] {
   return [
     ['tool_start', { tool: name }, 250],
-    ['tool_end', { tool: name }, 900],
+    ['tool_end', { tool: name, outcome }, 900],
   ]
 }
 

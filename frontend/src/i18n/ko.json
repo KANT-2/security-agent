@@ -108,6 +108,8 @@
     "states": {
       "running": "실행 중",
       "done": "끝남",
+      "empty": "결과 없음",
+      "failed": "실패",
       "stopped": "중단됨"
     }
   },
@@ -245,7 +247,8 @@
     "incomplete": "일부만 확인",
     "not collected": "수집하지 않음",
     "collection failed": "수집 실패",
-    "check failed": "점검 실패"
+    "check failed": "점검 실패",
+    "not covered": "점검하지 않음"
   },
   "verdict": {
     "vulnerable": "취약",

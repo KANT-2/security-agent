@@ -122,8 +122,11 @@ def _encode(event: StreamEvent) -> ServerSentEvent:
     match event.kind:
         case EventKind.TEXT:
             data = {"text": event.text}
-        case EventKind.TOOL_START | EventKind.TOOL_END:
+        case EventKind.TOOL_START:
             data = {"tool": event.tool}
+        case EventKind.TOOL_END:
+            outcome = event.outcome.value if event.outcome is not None else None
+            data = {"tool": event.tool, "outcome": outcome}
         case EventKind.ACTIVATION_REQUEST:
             data = {"requests": list(event.activation_requests)}
         case EventKind.MODEL_FAILURE:

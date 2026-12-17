@@ -114,6 +114,21 @@ def test_activation_request_comes_with_its_id(client, add_model, checks):
     }
 
 
+def test_tool_end_says_how_the_call_ended(client, add_model):
+    """The screen tells a result from a failure, and still gets no result itself (SEC-06)."""
+    calls = [
+        {"name": "list_servers", "args": {}, "id": "1"},
+        {"name": "run_check", "args": {"name": "nope", "server": "web1"}, "id": "2"},
+    ]
+    model = add_model("a", AIMessage("", tool_calls=calls), AIMessage("Done"))
+    received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
+    ended = sorted((data["tool"], data) for event, data in received if event == "tool_end")
+    assert [data for _, data in ended] == [
+        {"tool": "list_servers", "outcome": "done"},
+        {"tool": "run_check", "outcome": "failed"},
+    ]
+
+
 def test_turn_of_a_busy_conversation_is_refused(application, add_model, monkeypatch):
     """#48: a second tab cannot run the same conversation while a turn is still going."""
     model = add_model("a", AIMessage("unused"))

@@ -4,6 +4,9 @@ import { Logo } from './Logo'
 import { toolName } from './toolNames'
 import type { AgentTurn, Part } from './conversation'
 
+/** States written out beside the tool, so an empty result or a failure is not told by colour alone. */
+const SHOWN = new Set(['empty', 'failed'])
+
 /** One answer of the agent: its text and the tools it ran, in the order they happened. */
 export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boolean }) {
   const { t } = useTranslation()
@@ -23,7 +26,9 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
                   <li key={j} className={`step step-${part.state}`}>
                     <span className="step-mark" aria-hidden="true" />
                     {toolName(part.tool)}
-                    <span className="visually-hidden">{t(`turn.states.${part.state}`)}</span>
+                    <span className={SHOWN.has(part.state) ? 'step-state' : 'visually-hidden'}>
+                      {t(`turn.states.${part.state}`)}
+                    </span>
                   </li>
                 ),
             )}

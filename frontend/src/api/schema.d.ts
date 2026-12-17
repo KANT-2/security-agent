@@ -594,6 +594,15 @@ export interface components {
             port: number;
         };
         /**
+         * ToolOutcome
+         * @description How a tool call ended: with a result, with an empty result, or failed.
+         *
+         *     The screen shows it beside the tool's name. A failure is a ToolMessage with status "error",
+         *     such as a rejected request or an error nobody expected.
+         * @enum {string}
+         */
+        ToolOutcome: "done" | "empty" | "failed";
+        /**
          * Transcript
          * @description A past conversation as the screen shows it, with the requests still waiting for the user.
          *
@@ -630,6 +639,9 @@ export interface components {
         /**
          * TranscriptPart
          * @description Text the model wrote, or the name of a tool it ran. Tool inputs and outputs are left out.
+         *
+         *     A tool's `outcome` says whether it gave a result, an empty one or failed. It is None for a
+         *     tool that has no result yet, such as one waiting for the user's answer.
          */
         TranscriptPart: {
             /**
@@ -647,12 +659,13 @@ export interface components {
              * @default
              */
             tool: string;
+            outcome?: components["schemas"]["ToolOutcome"] | null;
         };
         /**
          * UnknownReason
          * @enum {string}
          */
-        UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed";
+        UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed" | "not covered";
         /** ValidationError */
         ValidationError: {
             /** Location */

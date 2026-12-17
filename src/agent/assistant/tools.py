@@ -3,7 +3,7 @@ from typing import Any
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, ToolException
 from langgraph.types import interrupt
 
 from agent.assistant.task_context import TaskContext
@@ -34,6 +34,7 @@ def build_tools(
     catalog, grants root access or changes a server (SRV-01, SRV-04, AGT-04, CHK-06, SEC-01,
     SEC-06). The model sees fact names, their shapes and verdicts, never file contents or
     snapshot values (SEC-04). A verdict still says something about the values a check reads.
+    A rejected request ends the call as a failure with its reason (see _failing).
     """
 
     @tool
@@ -173,15 +174,17 @@ def build_tools(
         facts.propose(spec)
         return f"Proposed {name}. An administrator will decide on it."
 
-    return [
-        list_servers,
-        list_facts,
-        scan_server,
-        write_check,
-        run_check,
-        request_activation,
-        propose_fact,
-    ]
+    return _failing(
+        [
+            list_servers,
+            list_facts,
+            scan_server,
+            write_check,
+            run_check,
+            request_activation,
+            propose_fact,
+        ]
+    )
 
 
 def preference_tool(preferences: PreferenceStore) -> BaseTool:
@@ -201,18 +204,19 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
     async def remember_preference(key: str, value: str, runtime: ToolRuntime[TaskContext]) -> str:
         context = runtime.context
         if not isinstance(context, TaskContext) or context.user is None:
-            return "Rejected: settings are saved only for a signed-in user"
+            raise ToolException("Rejected: settings are saved only for a signed-in user")
         if has_tool_result_in_user_turn(runtime.state["messages"]):
-            return "Rejected: settings cannot be saved after reading tool results"
+            raise ToolException("Rejected: settings cannot be saved after reading tool results")
         try:
             preferences.set(context.user, key, value)
         except UserError as error:
-            return f"Rejected: {error}"
+            raise ToolException(f"Rejected: {error}") from None
         # The next model call of this turn already follows the new setting.
         context.preferences[key] = value
         return f"Saved {key}={value}"
 
-    return remember_preference
+    [saving] = _failing([remember_preference])
+    return saving
 
 
 def _describe(spec: FactSpec) -> dict[str, Any]:
@@ -222,18 +226,32 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
     return described
 
 
+def _failing(tools: list[BaseTool]) -> list[BaseTool]:
+    """Let each tool end a call as a failure when it raises a ToolException.
+
+    The result then has status "error" and the exception's text, such as "Rejected: Unknown
+    server", so the model and the screen can tell a rejection from a result (ToolOutcome).
+    """
+    for each in tools:
+        each.handle_tool_error = True
+    return tools
+
+
 async def _answer(work: Awaitable[str]) -> str:
-    """Tell the model about rejected requests instead of ending the turn."""
+    """Tell the model about rejected requests as failed calls, instead of ending the turn."""
     try:
         return await work
     except (ServerError, CheckError, FactError) as error:
-        return f"Rejected: {error}"
+        raise ToolException(f"Rejected: {error}") from None
 
 
 async def _reported(work: Awaitable[ServerReport]) -> tuple[str, ServerReport | None]:
-    """The text of a report for the model, and the report itself for the reply (AGT-03)."""
+    """The text of a report for the model, and the report itself for the reply (AGT-03).
+
+    A rejected request fails the call, as in _answer.
+    """
     try:
         report = await work
     except (ServerError, CheckError, FactError) as error:
-        return f"Rejected: {error}", None
+        raise ToolException(f"Rejected: {error}") from None
     return format_report(report), report

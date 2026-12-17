@@ -36,6 +36,8 @@ from agent.assistant.task_end import TaskEnd
 from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_start import TaskStart
+from agent.assistant.tool_outcome import ToolOutcome
+from agent.assistant.tool_result_middleware import ToolResultMiddleware
 from agent.assistant.tools import preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
 from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
@@ -83,11 +85,12 @@ class Assistant:
             chat_model,
             tools,
             # Redaction runs right after the prompt is built, so nothing after it sees an address
-            # (SEC-04).
+            # (SEC-04). Tool results are made clear inside it, so their new text is redacted too.
             middleware=[
                 CompactionMiddleware(chat_model, summarizer.summarize),
                 SystemPromptMiddleware(PromptBuilder(tools)),
                 RedactionMiddleware(redactor),
+                ToolResultMiddleware(),
                 ReasoningEffortMiddleware(chat_effort),
                 ModelFailureMiddleware(),
                 VerdictMiddleware(),
@@ -292,7 +295,13 @@ class Assistant:
                         for call in done.tool_calls:
                             await emit(StreamEvent(EventKind.TOOL_START, tool=call["name"]))
                     elif node == "tools" and isinstance(done, ToolMessage):
-                        await emit(StreamEvent(EventKind.TOOL_END, tool=done.name or ""))
+                        await emit(
+                            StreamEvent(
+                                EventKind.TOOL_END,
+                                tool=done.name or "",
+                                outcome=ToolOutcome.of(done),
+                            )
+                        )
         return {"messages": await self._messages(config), "__interrupt__": tuple(interrupts)}
 
     def _settings(self, user: int | None) -> dict[str, str]:
