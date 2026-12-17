@@ -33,6 +33,7 @@ Run = Callable[[Turn], AsyncIterator[StreamEvent]]
 
 # What the browser is told of a database error. The error's own text stays in the server's log.
 DATABASE_UNAVAILABLE = "Could not reach the database. Try again later."
+BUSY = "This conversation is still answering. Wait for it to finish."
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,12 @@ def chat_router(
 
     @router.delete("/{thread_id}", status_code=204)
     async def delete(thread_id: str) -> None:
-        await history.delete(thread_id)
+        """409 while a turn of it runs: that turn would save the conversation again (#46)."""
+        try:
+            with conversations.held(thread_id):
+                await history.delete(thread_id)
+        except ConversationBusyError:
+            raise HTTPException(409, BUSY) from None
 
     async def events(
         thread_id: str, choice: ModelChoice, run: Run
@@ -88,8 +94,7 @@ def chat_router(
                 async for event in stream:
                     yield _encode(event)
         except ConversationBusyError:
-            detail = "This conversation is still answering. Wait for it to finish."
-            yield ServerSentEvent(event="error", data={"detail": detail})
+            yield ServerSentEvent(event="error", data={"detail": BUSY})
         except (ValueError, ServerError, CheckError, FactError) as error:
             yield ServerSentEvent(event="error", data={"detail": str(error)})
         except NotImplementedError:

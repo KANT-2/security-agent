@@ -171,9 +171,13 @@ def test_pool_is_closed_when_opening_is_cancelled(monkeypatch):
     assert len(closed) == 1
 
 
-@pytest.mark.skipif(not hasattr(asyncio, "ProactorEventLoop"), reason="Windows only")
-def test_windows_default_loop_is_named_not_reported_as_a_failed_connection():
+class StandInProactor(asyncio.SelectorEventLoop):
+    """Stands for Windows' ProactorEventLoop, so the test runs on every system."""
+
+
+def test_windows_default_loop_is_named_not_reported_as_a_failed_connection(monkeypatch):
     """psycopg cannot run async on it, and would only time out connecting."""
+    monkeypatch.setattr(asyncio, "ProactorEventLoop", StandInProactor, raising=False)
     database = Database("host=127.0.0.1 port=1 dbname=agent", timeout=1)
 
     async def scenario():
@@ -181,7 +185,7 @@ def test_windows_default_loop_is_named_not_reported_as_a_failed_connection():
             pass
 
     with (
-        asyncio.Runner(loop_factory=asyncio.ProactorEventLoop) as runner,
+        asyncio.Runner(loop_factory=StandInProactor) as runner,
         pytest.raises(DatabaseError, match="SelectorEventLoop"),
     ):
         runner.run(scenario())

@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from uuid import uuid4
 
 from agent.assistant.assistant import Assistant
@@ -38,11 +39,28 @@ class Conversations:
         requests cannot both pass. Raises ValueError for a model or effort that cannot be used,
         before anything is reserved.
         """
-        if thread_id in self._running:
-            raise ConversationBusyError(f"A turn of conversation {thread_id} is still running")
+        self._check_free(thread_id)
         assistant = self._assistant(model, effort)
         self._running.add(thread_id)
         return Turn(assistant, thread_id, lambda: self._running.discard(thread_id), user=user)
+
+    @contextmanager
+    def held(self, thread_id: str) -> Iterator[None]:
+        """Hold the conversation while it is changed outside a turn, such as when it is deleted.
+
+        Raises ConversationBusyError at once if a turn of it is running: the turn's next
+        checkpoint would bring a deleted conversation back (#46). No turn starts while it is held.
+        """
+        self._check_free(thread_id)
+        self._running.add(thread_id)
+        try:
+            yield
+        finally:
+            self._running.discard(thread_id)
+
+    def _check_free(self, thread_id: str) -> None:
+        if thread_id in self._running:
+            raise ConversationBusyError(f"A turn of conversation {thread_id} is still running")
 
     def _assistant(self, model: str, effort: str | None) -> Assistant:
         if (model, effort) not in self._assistants:

@@ -1,11 +1,14 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass
 from unittest.mock import create_autospec
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from agent.access import RootRequest
 from agent.assistant import (
@@ -89,7 +92,9 @@ def start(checks, scanner, monkeypatch):
     facts.all.return_value = []
     tools = build_tools(servers, facts, checks, scanner)
     checkpointer = InMemorySaver()
-    return lambda model, effort=None: Assistant(model, tools, redactor, checkpointer, effort)
+    return lambda model, effort=None, extra=(): Assistant(
+        model, [*tools, *extra], redactor, checkpointer, effort
+    )
 
 
 def test_everything_sent_to_the_model_is_redacted(start, add_model):
@@ -280,6 +285,34 @@ def test_unknown_tool_is_rejected(start, add_model):
     reply = asyncio.run(start(add_model("a", call, AIMessage("I cannot do that"))).ask("t", "Hi"))
     assert reply.text == "I cannot do that"
     assert "rm_rf is not a valid tool" in add_model.sent[-1][-1].content
+
+
+@dataclass
+class NoteState:
+    note: str
+
+
+@tool
+def remember(note: str) -> Command:
+    """Keep a note in the conversation."""
+    return Command(update=NoteState(note))
+
+
+def test_result_that_cannot_be_redacted_is_refused_and_the_turn_goes_on(
+    start, add_model, monkeypatch
+):
+    """SEC-04: the model is told the result was refused, and the conversation can go on."""
+    monkeypatch.setitem(TOOL_RULES, "remember", "When the user asks you to keep a note.")
+    call = AIMessage("", tool_calls=[{"name": "remember", "args": {"note": "10.0.0.1"}, "id": "1"}])
+    model = add_model("a", call, AIMessage("I could not keep it"), AIMessage("Hello"))
+    assistant = start(model, extra=[remember])
+
+    assert asyncio.run(assistant.ask("t", "Remember web1")).text == "I could not keep it"
+    refused = add_model.sent[-1][-1]
+    assert isinstance(refused, ToolMessage)
+    assert (refused.tool_call_id, refused.status) == ("1", "error")
+    assert "NoteState cannot be redacted" in refused.content
+    assert asyncio.run(assistant.ask("t", "Hi")).text == "Hello"
 
 
 def test_conversation_uses_the_effort_the_user_picked(start, add_model):
