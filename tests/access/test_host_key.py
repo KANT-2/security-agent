@@ -6,6 +6,9 @@ import pytest
 from agent.access import HostKey
 from agent.results import UnknownError, UnknownReason
 
+# Windows answers a refused connection only after about two seconds of retries; Linux at once.
+REFUSAL_SECONDS = 5.0
+
 ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 
@@ -35,7 +38,7 @@ def test_fingerprint_is_sha256_in_unpadded_base64():
 
 
 def test_unreachable_server_is_unknown(lab, monkeypatch):
-    monkeypatch.setattr("agent.access.host_key.CONNECT_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr("agent.access.host_key.CONNECT_TIMEOUT_SECONDS", REFUSAL_SECONDS)
 
     async def body(server):
         with pytest.raises(UnknownError) as raised:

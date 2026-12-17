@@ -1,3 +1,4 @@
+import sys
 from dataclasses import replace
 
 import asyncssh
@@ -90,6 +91,7 @@ def test_server_is_not_registered_unless_it_presents_the_compared_key(client, ap
     assert lab.attempts == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="No POSIX permissions on Windows")
 @pytest.mark.parametrize("mode", [0o640, 0o644])
 def test_key_others_can_read_is_refused_before_connecting(client, application, lab, mode):
     """SRV-01: the key is checked before the host key is read."""

@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import sys
 import time
 from dataclasses import replace
 
@@ -10,6 +11,8 @@ from agent.access import OperatingSystem, ReadCommand, SshSession
 from agent.results import UnknownError, UnknownReason
 
 SLEEP = ReadCommand(("sleep", "600"), 0.5)
+# Windows answers a refused connection only after about two seconds of retries; Linux at once.
+REFUSAL_SECONDS = 5.0
 
 
 async def _detect(server):
@@ -68,6 +71,10 @@ def test_password_only_server_fails(lab):
     assert [kind for kind, _ in lab.attempts] == ["begin"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The stand-in ssh-agent needs a Unix socket, which asyncio cannot serve on Windows",
+)
 def test_only_the_registered_key_is_used(lab, tmp_path, monkeypatch):
     """ssh-agent and the default keys of the account are ignored."""
     home = tmp_path / "home"
@@ -130,7 +137,8 @@ async def _silent_server(body):
 @pytest.mark.parametrize("reason", ["connection failed", "timed out", "host key mismatch"])
 def test_failure_is_reported_as_unknown(lab, monkeypatch, reason):
     """Each failure raises UnknownError with its own reason."""
-    monkeypatch.setattr("agent.access.ssh_session.CONNECT_TIMEOUT_SECONDS", 0.5)
+    limit = REFUSAL_SECONDS if reason == "connection failed" else 0.5
+    monkeypatch.setattr("agent.access.ssh_session.CONNECT_TIMEOUT_SECONDS", limit)
     other = _public(asyncssh.generate_private_key("ssh-ed25519"))
     lab.answers[str(SLEEP)] = None
 
