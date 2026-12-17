@@ -1,8 +1,10 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, create_autospec
 
+import asyncssh
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -198,6 +200,25 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "packages from Docker",
         "software outside package managers",
     ]
+
+
+def test_scan_of_a_server_with_another_host_key_says_why(app, run, capsys, lab, osv):
+    """SRV-02, CHK-04: the scan never logs in, and the report gives the reason."""
+    other = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh").decode()
+    app.scanner.updater.client = OsvClient(osv.transport)
+    with lab.serving() as server:
+        app.register(replace(server, host_key=other.strip()))
+        assert run("scan", "web1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("web1: unknown (snapshot taken ")
+    assert lines[1:] == [
+        "",
+        "Could not check:",
+        "  web1: host key mismatch (the server presented a host key other than the registered one)",
+    ]
+    assert lab.attempts == [] and lab.commands == []
+    snapshot = app.snapshots.latest("web1")
+    assert [u.reason for u in snapshot.inventory.unknowns] == [UnknownReason.HOST_KEY_MISMATCH]
 
 
 def test_errors_are_printed_without_a_traceback(app, run, capsys):
