@@ -1,3 +1,7 @@
+import re
+from collections import defaultdict
+from collections.abc import Iterator
+
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
@@ -7,6 +11,17 @@ from agent.results import Unknown, UnknownError, UnknownReason
 
 RUNNING_KERNEL = "the running kernel"
 NO_RUNNING_KERNEL = "no installed package provides the running kernel"
+ORIGINS = "package repositories"
+
+# The origins, in their Release files, of the repositories whose packages OSV lists. Ubuntu Pro's
+# are among them. Debian Backports is not: the security tracker does not follow it (CHK-07).
+_COVERED_ORIGINS = {
+    "Debian": frozenset({"Debian"}),
+    "Ubuntu": frozenset({"Ubuntu", "UbuntuESM", "UbuntuESMApps"}),
+}
+_NO_REPOSITORY = "no configured repository"
+_UNNAMED = "an unnamed repository"
+_DPKG_STATUS = "/var/lib/dpkg/status"
 
 
 class DpkgCollector(PackageCollector):
@@ -17,7 +32,9 @@ class DpkgCollector(PackageCollector):
     async def collect(self, target: Target, system: OperatingSystem) -> Inventory:
         """Of the kernel packages, include only the running one (VUL-02).
 
-        Packages are named and versioned by their source package, as OSV lists them.
+        Packages are named and versioned by their source package, as OSV lists them. Packages that
+        came from another repository than the distribution's, or from no repository, are left out
+        and reported as not covered, one entry for each origin (CHK-07).
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
@@ -39,8 +56,89 @@ class DpkgCollector(PackageCollector):
             # the version of the kernel it was built from, which OSV lists.
             installed.append((binary, name, version if name != source else source_version))
         kept, unknowns = _running_kernel_only(installed, system.running_kernel)
-        packages = {Package(release, source, version) for _, source, version in kept}
+        origins = await target.session.run(commands.list_apt_origins())
+        uncovered = _uncovered(origins.stdout, _COVERED_ORIGINS[ecosystem.name])
+        if origins.exit_code != 0 or uncovered is None:
+            detail = f"apt-cache exited with {origins.exit_code}"
+            unknowns += (Unknown(ORIGINS, UnknownReason.INCOMPLETE, detail),)
+            uncovered = {}
+        packages = {Package(release, s, v) for b, s, v in kept if b not in uncovered}
+        by_origin: dict[str, set[str]] = defaultdict(set)
+        for binary, _, _ in kept:
+            if binary in uncovered:
+                by_origin[uncovered[binary]].add(binary)
+        unknowns += tuple(
+            Unknown(f"packages from {origin}", UnknownReason.NOT_COVERED, ", ".join(sorted(names)))
+            for origin, names in sorted(by_origin.items())
+        )
         return Inventory(tuple(sorted(packages, key=_order)), unknowns)
+
+
+def _uncovered(policy: str, covered: frozenset[str]) -> dict[str, str] | None:
+    """The installed packages that no covered repository gave, each with where it came from.
+
+    `policy` is what list_apt_origins prints. A package is judged by the repositories that give
+    its installed version. A version no repository gives any more, such as one a security update
+    replaced, is judged by the repositories that give its other versions. With none at all, it was
+    installed from a file. None if the output is not apt-cache's.
+    """
+    lines = policy.splitlines()
+    if "#installed" not in lines:
+        return None
+    split = lines.index("#installed")
+    origin_of = _repository_origins(lines[:split])
+    uncovered: dict[str, str] = {}
+    kept: set[str] = set()
+    for package, installed, others in _version_tables(lines[split + 1 :]):
+        origins = {origin_of.get(source, _UNNAMED) for source in installed or others}
+        if origins & covered:
+            kept.add(package)
+        elif package not in uncovered:
+            uncovered[package] = min(origins) if origins else _NO_REPOSITORY
+    return {package: origin for package, origin in uncovered.items() if package not in kept}
+
+
+def _repository_origins(lines: list[str]) -> dict[str, str]:
+    """Map each repository, as apt-cache describes it, to the origin of its Release file."""
+    origin_of: dict[str, str] = {}
+    current = None
+    for line in lines:
+        if line == "Pinned packages:":
+            break
+        if found := re.fullmatch(r" +-?\d+ (.+)", line):
+            current = found[1]
+        elif current and (found := re.fullmatch(r" +release (.*)", line)):
+            origin = re.search(r"(?:^|,)o=([^,]*)", found[1])
+            origin_of[current] = _label(origin[1]) if origin else _UNNAMED
+    return origin_of
+
+
+def _version_tables(lines: list[str]) -> Iterator[tuple[str, list[str], list[str]]]:
+    """For each installed package: its name, the repositories of its installed version, and those
+    of its other versions. The dpkg status file is not a repository."""
+    package = None
+    installed: list[str] = []
+    others: list[str] = []
+    marked = current = False
+    for line in [*lines, "#end:"]:
+        if header := re.fullmatch(r"(\S+):", line):
+            if package is not None and marked:
+                yield package, installed, others
+            # A package of a foreign architecture is named like libc6:i386.
+            package = header[1].split(":")[0]
+            installed, others = [], []
+            marked = current = False
+        elif version := re.fullmatch(r" (\*\*\*| {3}) \S+ -?\d+", line):
+            current = version[1] == "***"
+            marked = marked or current
+        elif (source := re.fullmatch(r" {6,}-?\d+ (.+)", line)) and source[1] != _DPKG_STATUS:
+            (installed if current else others).append(source[1])
+
+
+def _label(origin: str) -> str:
+    """An origin as reports may show it. Servers write it, so keep it short and printable."""
+    printable = "".join(character for character in origin if character.isprintable()).strip()
+    return printable[:64] or _UNNAMED
 
 
 def _running_kernel_only(

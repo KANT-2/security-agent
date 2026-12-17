@@ -1,9 +1,9 @@
-# 취약점 자료와 배포판 패키지 대조 설계
+# 취약점 자료와 패키지 대조 설계
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 언어별 패키지(VUL-03, VUL-04)와 악성 패키지(VUL-05)는 아직 없다 |
-| 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [SEC-03](../requirements/SEC-03-no-attacks-or-load.md) |
+| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. Java, 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
+| 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [VUL-04](../requirements/VUL-04-library-matching.md), [VUL-05](../requirements/VUL-05-malicious-packages.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [SEC-03](../requirements/SEC-03-no-attacks-or-load.md) |
 
 ## 흐름
 
@@ -90,6 +90,59 @@ OSV가 쓰는 이름을 따른다.
 - 수정 상태는 구독 없이 받을 수 있는 수정본이 있으면 `available`(가장 낮은 수정본), Ubuntu Pro에만 있으면 `ubuntu pro only`, 없으면 `none`이다. 보고서는 이 셋을 나눠 보여 준다.
 - 비교할 수 없는 버전은 그 패키지만 `확인 불가 (incomplete)`다. 자료가 없는 판의 패키지들은 `확인 불가 (no advisory data)` 하나로 묶는다.
 - 같은 입력이면 결과와 그 순서가 같다 (AGT-03).
+
+## 언어별 라이브러리
+
+Python과 npm 라이브러리는 서버의 탐색 위치(`Server.library_roots`, 기본은 `/opt`, `/srv`, `/var/www`, `/home`, `/usr/local`, `/usr/lib`)에서 찾는다. pip, npm, python, node는 실행하지 않는다 (VUL-03).
+
+### 탐색
+
+- 탐색 위치마다 `find`를 한 번 돌린다. 위치 아래에 따로 마운트된 로컬 파일 시스템도 찾는다.
+- 네트워크 드라이브(nfs, cifs, sshfs 등)는 `/proc/mounts`의 파일 시스템 종류로 가려 건너뛴다. 이는 `find -fstype`을 쓰지 않으려는 것이다. busybox의 find에는 그 옵션이 없다. 건너뛴 드라이브는 "점검하지 않은 것"에 나온다.
+- `nice -n 19`, `ionice -c 3`으로 낮은 우선순위로 돌리고, `timeout`으로 5분에 끊는다 (2026-12-17 정함). 위치마다 끝나면 표시를 출력한다. 그래서 시간이 다 되었을 때 어느 위치를 다 못 봤는지 알고, 찾은 것은 그대로 쓴다.
+- 읽을 수 없는 디렉터리(다른 사용자의 홈 등)는 `확인 불가 (permission denied)`다. 디렉터리 이름(10개까지, 나머지는 개수)과 함께 "the scan account may not read …, so libraries there are not checked"라는 이유를 보인다. 그 안에 라이브러리가 있을 수 있어서 "점검하지 않은 것"으로 옮기지 않았다 (2026-12-17 정함). 탐색 중에 지워진 파일은 문제로 보지 않는다.
+- 탐색 위치는 서버 등록에서만 오고, 스크립트의 인자로 넘어간다. 절대 경로가 아니면 명령을 만들지 않는다. `-delete` 같은 값을 `find`가 동작으로 받지 않게 하기 위해서다.
+
+| 생태계 | 무엇을 읽는가 | 이름과 버전 | 배포판이 설치한 것 |
+|---|---|---|---|
+| PyPI | `*.dist-info`, `*.egg-info` 폴더의 이름 | `requests-2.31.0.dist-info`의 이름에서. 옛 egg-info의 `-py2.7`은 뺀다 | `/usr/lib/python3*`, `/usr/lib64/python3*` 아래는 `INSTALLER`가 pip나 uv일 때만 넣는다 |
+| npm | `node_modules/<이름>/package.json`, `node_modules/@<범위>/<이름>/package.json` | 내용에서 `name`, `version`만 꺼내고 나머지는 버린다 (CHK-06) | `/usr/share/nodejs`, `/usr/lib/nodejs`는 뺀다 |
+
+- 한 파일은 1MiB까지만 읽는다. JSON으로 읽을 수 없는 `package.json`은 개수를 `확인 불가`로 보인다.
+- 위치는 패키지가 있는 `site-packages`나 `node_modules`다. 같은 라이브러리가 여러 곳에 있으면 각각 보고한다 (VUL-04).
+- Yarn PnP처럼 `node_modules`를 만들지 않는 설치는 찾지 못한다 (VUL-03 미정 사항).
+
+### 대조
+
+- PyPI는 PEP 440(`packaging.version`), npm은 SemVer 2.0으로 비교한다.
+- PyPI 이름은 PEP 503으로 맞춘다. `PyYAML`과 `pyyaml`은 같은 패키지다. 저장소는 모든 생태계의 패키지 이름을 `Ecosystem.normalize`로 맞춰서 둔다.
+- 악성 패키지 기록(`MAL-`)은 범위나 나열된 버전에 맞는 것만 악성으로 보고한다. 보고서에서 맨 앞에 나온다 (VUL-05).
+- 자료는 같은 갱신기로 받는다. npm의 압축본은 2026-12-16 기준 224MB다.
+
+## 점검하지 않은 것
+
+찾았지만 대조할 자료나 방법이 없는 소프트웨어는 보고서의 "Not checked" 목록에 보인다. 서버 상태는 바꾸지 않고 알림에도 넣지 않는다 (CHK-07, 2026-12-17 정함). 결과 모델에서는 이유가 `not covered`인 `Unknown`이다. 수집기가 Inventory에 다른 확인 불가와 함께 담아 스냅숏에 그대로 남고, 대조기가 `ServerReport.not_covered`로 따로 옮긴다.
+
+| 무엇 | 어떻게 찾는가 | 명령 |
+|---|---|---|
+| 배포판 밖 저장소의 deb | 설치된 버전을 준 저장소의 Release 파일 Origin이 Debian, Ubuntu, UbuntuESM, UbuntuESMApps가 아니다. 저장소에서 사라진 버전(보안 수정으로 바뀐 옛 버전)은 같은 패키지의 다른 버전을 준 저장소로 판단한다. 어느 저장소에도 없으면 파일로 설치한 것이다. Debian Backports는 보안 추적에서 빠져 있어 점검하지 않는다 | `apt-cache policy`, 60초 |
+| 배포판 밖 vendor의 rpm | Vendor가 배포판의 것이 아니다. EPEL의 "Fedora Project", Docker, 직접 빌드한 "(none)" 등이다. 실행 중인 커널이 ELRepo 같은 다른 vendor의 것이어도 여기에 나온다 | rpm 목록에 `%{VENDOR}`, 60초 |
+| 패키지 관리자 밖의 프로그램 | `/opt/*`, `/usr/local/bin/*`, `/usr/local/sbin/*` 중 `dpkg-query --search`, `rpm --query --file`, `apk info --who-owns`가 주인을 모르는 것 | 30초 (2026-12-17 정함) |
+| 컨테이너 | `/var/lib/docker`, `/var/lib/containers`, containerd 소켓이 있다. 컨테이너 목록은 root나 docker 그룹이 있어야 볼 수 있어 만들지 않는다 | 위와 같은 명령 |
+| snap, flatpak | `/var/lib/snapd/snaps/*.snap`, `/var/lib/flatpak/app/*`의 이름 | 위와 같은 명령 |
+| 네트워크 드라이브 | 라이브러리 탐색이 건너뛴 마운트 지점 | 라이브러리 탐색 |
+
+- 서버가 쓴 글(Origin, Vendor, 경로)은 출력 가능한 글자만 남기고 길이를 자른다.
+- 찾는 명령이 실패하면 이 목록이 아니라 `확인 불가`다. 무엇이 범위 밖인지 모르기 때문이다.
+- apk는 설치 기록에 저장소가 없어 구분하지 않는다.
+
+### 앞으로 설계할 것
+
+| 대상 | 막힌 점 | 정할 것 |
+|---|---|---|
+| Java 앱 | jar, war 안의 라이브러리(fat jar의 `BOOT-INF/lib`)는 압축 안에 있다. 서버에서 java를 실행할 수 없다 | jar 이름과 zip 중앙 디렉터리만 읽는 방법. 자료는 OSV Maven (VUL-03 미정 사항) |
+| 컨테이너 안 | 컨테이너 파일은 root만 읽는다 | root 읽기 도우미(SRV-05)로 overlay 안의 dpkg, rpm, apk 기록을 읽는 방법. 도우미가 없는 서버의 보고 |
+| 직접 설치한 프로그램의 버전 | OSV에는 nginx, Tomcat 같은 단독 프로그램 자료가 없다 | 버전을 알아낼 방법, 그리고 NVD/CPE 같은 다른 자료를 쓸지. 오탐이 늘 수 있다 |
 
 ## 정하지 않은 것
 

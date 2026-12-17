@@ -15,6 +15,13 @@ OS_RELEASE_TIMEOUT_SECONDS = 10.0
 # its database (SEC-03).
 PACKAGES_TIMEOUT_SECONDS = 60.0
 
+# The time limit of listing software outside the package managers. It asks the package manager who
+# owns each name it finds (SEC-03).
+UNMANAGED_TIMEOUT_SECONDS = 30.0
+
+# How long each library search may take (VUL-03). Places it has not reached by then are reported.
+LIBRARY_SEARCH_SECONDS = 300
+
 
 def os_release() -> ReadCommand:
     """Read the distribution, its release and the running kernel.
@@ -37,13 +44,28 @@ def list_dpkg_packages() -> ReadCommand:
     )
 
 
-def list_rpm_packages() -> ReadCommand:
-    """List installed rpm packages with their epoch, version, release and source package.
+def list_apt_origins() -> ReadCommand:
+    """Read which repository, by the Origin of its Release file, each installed deb came from.
 
-    One line a package: name, epoch, version, release, architecture and source rpm, separated by
-    tabs.
+    First `apt-cache policy` without packages: each repository with its release line, which holds
+    o=<origin>. Then, after a line #installed, `apt-cache policy` for every package dpkg knows: the
+    version table, where *** marks the installed version and the repositories under it give it.
+    The package names are passed on within the server, so nothing but the fixed script is sent.
     """
-    fields = "%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}"
+    script = (
+        "LC_ALL=C apt-cache policy && echo '#installed' && "
+        "dpkg-query --show --showformat='${binary:Package}\\n' | LC_ALL=C xargs -r apt-cache policy"
+    )
+    return ReadCommand(("sh", "-c", script), PACKAGES_TIMEOUT_SECONDS)
+
+
+def list_rpm_packages() -> ReadCommand:
+    """List installed rpm packages with their epoch, version, release, source package and vendor.
+
+    One line a package: name, epoch, version, release, architecture, source rpm and vendor,
+    separated by tabs.
+    """
+    fields = "%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{VENDOR}"
     return ReadCommand(
         ("rpm", "--query", "--all", f"--queryformat={fields}\\n"), PACKAGES_TIMEOUT_SECONDS
     )
@@ -58,20 +80,129 @@ def list_apk_packages() -> ReadCommand:
     return ReadCommand(("grep", "-E", "^[PVo]:", "/lib/apk/db/installed"), PACKAGES_TIMEOUT_SECONDS)
 
 
-def find_python_packages(roots: Iterable[str]) -> ReadCommand:
-    """Read the METADATA files of installed Python packages below the roots.
+def list_unmanaged_software() -> ReadCommand:
+    """List the names of software no package manager installed, without reading any file.
 
-    Run at low priority, skip network drives and never start python or pip (VUL-03).
+    One line each, a kind and a name separated by a tab:
+    - unmanaged: an entry of /opt, /usr/local/bin or /usr/local/sbin that no package owns.
+    - containers: a container runtime's directory or socket that exists.
+    - snap, flatpak: the file name of an installed snap, the name of an installed flatpak.
+    Names come only from these fixed places, and the script is fixed: no value is put into it.
     """
-    raise NotImplementedError
+    script = r"""
+owned() {
+  if command -v dpkg-query >/dev/null 2>&1; then dpkg-query --search "$1" >/dev/null 2>&1
+  elif command -v rpm >/dev/null 2>&1; then rpm --query --file "$1" >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then apk info --who-owns "$1" >/dev/null 2>&1
+  else return 1; fi
+}
+for path in /opt/* /usr/local/bin/* /usr/local/sbin/*; do
+  { [ -e "$path" ] || [ -L "$path" ]; } || continue
+  owned "$path" || printf 'unmanaged\t%s\n' "$path"
+done
+for path in /var/lib/docker /var/lib/containers /run/containerd/containerd.sock; do
+  if [ -e "$path" ]; then printf 'containers\t%s\n' "$path"; fi
+done
+for path in /var/lib/snapd/snaps/*.snap; do
+  if [ -e "$path" ]; then printf 'snap\t%s\n' "${path##*/}"; fi
+done
+for path in /var/lib/flatpak/app/*; do
+  if [ -e "$path" ]; then printf 'flatpak\t%s\n' "${path##*/}"; fi
+done
+true
+"""
+    return ReadCommand(("sh", "-c", script), UNMANAGED_TIMEOUT_SECONDS)
+
+
+def find_python_packages(roots: Iterable[str]) -> ReadCommand:
+    """Find the installed Python packages below the roots, by the names of their metadata folders.
+
+    Prints the path of each *.dist-info and *.egg-info. Below /usr/lib/python3* and
+    /usr/lib64/python3*, where distributions install, it adds a tab and the first line of the
+    folder's INSTALLER file, which pip and uv fill in. No other file is read, and python and pip
+    never start (VUL-03). See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _PYTHON_PLACE)
 
 
 def find_npm_packages(roots: Iterable[str]) -> ReadCommand:
-    """Read the package.json files inside node_modules below the roots.
+    """Read the package.json of each package installed in a node_modules below the roots.
 
-    Run at low priority, skip network drives and never start node or npm (VUL-03).
+    Only a package's own package.json is read, as node_modules/<name>/package.json or
+    node_modules/@<scope>/<name>/package.json, at most 1 MiB of it. Each is printed between two
+    record separators (octal 036): the path on the first line, then the contents. node and npm never
+    start (VUL-03). See _library_search for the rest of the output.
     """
-    raise NotImplementedError
+    return _library_search(roots, _NPM_PLACE)
+
+
+def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
+    """Run `place` in each root and each local file system mounted below it, at low priority.
+
+    Network drives are not searched: each is printed as #network<tab><mount point>. After each
+    root, #searched<tab><root> is printed, so roots the time limit cut off can be told. Errors of
+    find, such as directories it may not read, are printed as find prints them. The roots come from
+    the server registration and reach the script as arguments, never as code (CHK-06).
+    """
+    roots = tuple(roots)
+    if not all(root.startswith("/") for root in roots):
+        # find would take a root such as -delete for an action.
+        raise ValueError("Library roots must be absolute paths")
+    script = _SEARCH.replace("NETWORK_FILESYSTEMS", _NETWORK_FILESYSTEMS).replace("PLACE", place)
+    arguments = ("nice", "-n", "19", "timeout", str(LIBRARY_SEARCH_SECONDS), "sh", "-c", script)
+    return ReadCommand((*arguments, "sh", *roots), LIBRARY_SEARCH_SECONDS + 10)
+
+
+# File systems of network drives, which library searches leave out (VUL-03).
+_NETWORK_FILESYSTEMS = "^(nfs|nfs4|cifs|smb3|smbfs|fuse[.]sshfs|fuse[.]s3fs|9p|ceph|glusterfs|afs)$"
+
+_SEARCH = r"""
+command -v ionice >/dev/null 2>&1 && ionice -c 3 -p $$ >/dev/null 2>&1
+for root in "$@"; do
+  case "$root" in /*) ;; *) continue ;; esac
+  if [ -d "$root" ]; then
+    places=$(awk -v root="$root" -v netfs='NETWORK_FILESYSTEMS' '
+      function under(path, dir) { return dir == "/" || path == dir || index(path, dir "/") == 1 }
+      { mount = $2; gsub(/\\040/, " ", mount) }
+      under(root, mount) && length(mount) >= length(best) { best = mount; fs = $3 }
+      mount != root && under(mount, root) { print ($3 ~ netfs ? "#network\t" : "") mount }
+      END { print (fs ~ netfs ? "#network\t" : "") root }
+    ' /proc/mounts 2>/dev/null) || places=$root
+    [ -n "$places" ] || places=$root
+    printf '%s\n' "$places" | while IFS= read -r place; do
+      case "$place" in
+        '#network'*) printf '%s\n' "$place" ;;
+        *) PLACE ;;
+      esac
+    done
+  fi
+  printf '#searched\t%s\n' "$root"
+done
+"""
+
+_PYTHON_PLACE = r"""LC_ALL=C find "$place" -xdev \
+            \( -name '*.dist-info' -o -name '*.egg-info' \) -print -prune 2>&1 |
+          while IFS= read -r line; do
+            case "$line" in
+              /usr/lib/python3*/*|/usr/lib64/python3*/*)
+                printf '%s\t%s\n' "$line" "$(head -n 1 "$line/INSTALLER" 2>/dev/null)" ;;
+              *) printf '%s\n' "$line" ;;
+            esac
+          done"""
+
+_NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_modules/*' -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
+            dir=${file%/package.json}; parent=${dir%/*}
+            case "$parent" in
+              */node_modules) ;;
+              */node_modules/@*) case "${parent%/*}" in */node_modules) ;; *) continue ;; esac ;;
+              *) continue ;;
+            esac
+            printf '\036%s\n' "$file"
+            head -c 1048576 "$file" 2>/dev/null | tr -d '\036'
+            printf '\n\036\n'
+          done"""
 
 
 def file_status(path: str) -> ReadCommand:

@@ -7,7 +7,7 @@ import pytest
 
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
 from agent.packages import Inventory, Package
-from agent.results import FixStatus, Unknown, UnknownReason
+from agent.results import FixStatus, Status, Unknown, UnknownReason
 
 # Real OSV records, cut down to one release and the fields matching uses.
 RECORDS = json.loads((Path(__file__).parent / "osv_records.json").read_text())
@@ -32,6 +32,8 @@ CASES = {
     ),
     "openSUSE": ("openSUSE:Leap 15.6", "openssh", "9.6p1-150600.4.1", "9.6p1-150600.6.3.1"),
     "Alpine": ("Alpine:v3.20", "openssh", "9.7_p1-r3", "9.7_p1-r4"),
+    "PyPI": ("PyPI", "requests", "2.30.0", "2.31.0"),
+    "npm": ("npm", "lodash", "4.17.20", "4.17.21"),
 }
 
 
@@ -73,11 +75,7 @@ def test_fixed_version_of_the_distribution_decides(matcher, version, vulnerable)
 
 @pytest.mark.parametrize(
     "ecosystem",
-    [
-        *CASES,
-        pytest.param("PyPI", marks=pytest.mark.skip(reason="VUL-04: to do")),
-        pytest.param("npm", marks=pytest.mark.skip(reason="VUL-04: to do")),
-    ],
+    list(CASES),
 )
 def test_affected_and_fixed_versions_differ(matcher, ecosystem):
     """Check one real record per ecosystem (VUL-04)."""
@@ -142,10 +140,54 @@ def test_fixes_only_in_ubuntu_pro_are_marked(osv, matcher):
     ]
 
 
-@pytest.mark.skip(reason="VUL-05: to do")
-def test_only_reported_versions_are_malicious():
-    """Another version of the same package is not reported."""
-    raise NotImplementedError
+def test_only_reported_versions_are_malicious(osv, matcher):
+    """Another version of the same package is not reported (VUL-05)."""
+    record = osv.record("MAL-2026-1", "npm", "colors-js")
+    record["affected"][0] = {
+        "package": {"ecosystem": "npm", "name": "colors-js"},
+        "versions": ["1.4.1", "1.4.2"],
+    }
+    everything = osv.record("MAL-2026-2", "npm", "event-steam")
+    load(osv, matcher, "npm", record, everything)
+    found = report(
+        matcher,
+        Package("npm", "colors-js", "1.4.0", "/srv/web/node_modules"),
+        Package("npm", "colors-js", "1.4.2", "/srv/api/node_modules"),
+        Package("npm", "event-steam", "0.0.1", "/srv/api/node_modules"),
+    )
+    assert [(f.package, f.version, f.location, f.malicious) for f in found.findings] == [
+        ("colors-js", "1.4.2", "/srv/api/node_modules", True),
+        ("event-steam", "0.0.1", "/srv/api/node_modules", True),
+    ]
+
+
+def test_python_names_are_matched_however_they_are_written(osv, matcher):
+    """PEP 503: the folder says PyYAML, the record pyyaml (VUL-04)."""
+    load(osv, matcher, "PyPI", osv.record("GHSA-8q59-q68h-6hv4", "PyPI", "pyyaml", "5.4"))
+    found = report(matcher, Package("PyPI", "PyYAML", "5.3.1", "/opt/app/venv/lib"))
+    assert [(f.advisory_id, f.package, f.location) for f in found.findings] == [
+        ("GHSA-8q59-q68h-6hv4", "PyYAML", "/opt/app/venv/lib")
+    ]
+
+
+def test_each_location_of_a_library_is_reported(matcher):
+    """The same library in two environments is two findings, each with its place (VUL-04)."""
+    found = report(
+        matcher,
+        Package("PyPI", "requests", "2.30.0", "/opt/app/venv/lib/python3.11/site-packages"),
+        Package("PyPI", "requests", "2.30.0", "/opt/api/.venv/lib/python3.12/site-packages"),
+        Package("PyPI", "requests", "2.31.0", "/opt/new/venv/lib/python3.12/site-packages"),
+    )
+    assert [f.location for f in found.findings] == [
+        "/opt/api/.venv/lib/python3.12/site-packages",
+        "/opt/app/venv/lib/python3.11/site-packages",
+    ]
+
+
+def test_records_of_other_ecosystems_are_left_out(matcher):
+    """The lodash record also names a Ruby gem, which nothing here reads."""
+    assert matcher.store.find("RubyGems", "lodash-rails") == []
+    assert [a.id for a in matcher.store.find("npm", "lodash-es")] == ["GHSA-35jh-r3h4-6jhm"]
 
 
 def test_same_input_gives_the_same_report(matcher):
@@ -192,3 +234,16 @@ def test_version_that_cannot_be_compared_is_unknown(matcher):
 def test_inventory_unknowns_are_kept(matcher):
     skipped = Unknown("the running kernel", UnknownReason.INCOMPLETE)
     assert matcher.match("web1", Inventory(unknowns=(skipped,))).unknowns == (skipped,)
+
+
+def test_software_nothing_can_check_is_reported_apart(matcher):
+    """It is not an unknown, so the server can still be OK (CHK-07)."""
+    docker = Unknown("packages from Docker", UnknownReason.NOT_COVERED, "docker-ce")
+    containers = Unknown("containers and images", UnknownReason.NOT_COVERED, "Docker")
+    inventory = Inventory(
+        (Package("Debian:12", "openssh", "1:9.2p1-2+deb12u3"),), unknowns=(docker, containers)
+    )
+    found = matcher.match("web1", inventory)
+    assert found.not_covered == (containers, docker)
+    assert found.unknowns == ()
+    assert found.status is Status.OK

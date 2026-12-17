@@ -20,10 +20,13 @@ class AdvisoryMatcher:
 
         Compare versions with the package's own Ecosystem (VUL-02, VUL-04). Keep the inventory's
         unknowns, and add one for each package whose ecosystem has no data or whose version cannot
-        be compared (CHK-04). Packages of an ecosystem without data share one unknown.
+        be compared (CHK-04). Packages of an ecosystem without data share one unknown. Software
+        the inventory marks as not covered is reported apart (CHK-07).
         """
         findings: list[Finding] = []
-        unknowns = list(inventory.unknowns)
+        uncovered = UnknownReason.NOT_COVERED
+        unknowns = [unknown for unknown in inventory.unknowns if unknown.reason is not uncovered]
+        not_covered = [unknown for unknown in inventory.unknowns if unknown.reason is uncovered]
         missing: dict[str, str] = {}
         for package in sorted(set(inventory.packages), key=_package_order):
             name = package.ecosystem
@@ -43,7 +46,12 @@ class AdvisoryMatcher:
             Unknown(f"{name} packages", UnknownReason.NO_ADVISORY_DATA, detail)
             for name, detail in sorted(missing.items())
         ]
-        return ServerReport(server, tuple(findings), unknowns=tuple(unknowns))
+        return ServerReport(
+            server,
+            tuple(findings),
+            unknowns=tuple(unknowns),
+            not_covered=tuple(sorted(not_covered, key=lambda item: item.subject)),
+        )
 
     def _absent(self, name: str) -> str:
         """Why there is no data to match packages of an ecosystem against, or "" if there is."""

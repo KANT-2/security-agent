@@ -37,3 +37,19 @@ def test_anything_vulnerable_makes_the_server_vulnerable(report):
 
 def test_only_a_complete_clean_scan_is_ok():
     assert ServerReport("web1", check_results=(result(Status.OK),)).status is Status.OK
+
+
+NOT_COVERED = Unknown("packages from Docker", UnknownReason.NOT_COVERED, "docker-ce")
+
+
+@pytest.mark.parametrize(
+    "report, status",
+    [
+        (ServerReport("web1", not_covered=(NOT_COVERED,)), Status.OK),
+        (ServerReport("web1", findings=(FINDING,), not_covered=(NOT_COVERED,)), Status.VULNERABLE),
+        (ServerReport("web1", unknowns=(UNKNOWN,), not_covered=(NOT_COVERED,)), Status.UNKNOWN),
+    ],
+)
+def test_software_nothing_can_check_does_not_change_the_status(report, status):
+    """It is listed apart instead (CHK-07)."""
+    assert report.status is status

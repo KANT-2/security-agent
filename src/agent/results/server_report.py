@@ -9,13 +9,18 @@ from agent.results.unknown import Unknown
 
 @dataclass(frozen=True)
 class ServerReport:
-    """The verdicts on one server. `collected_at` is when the snapshot they come from was taken."""
+    """The verdicts on one server. `collected_at` is when the snapshot they come from was taken.
+
+    `not_covered` lists software that was found but that nothing here can check (CHK-07). It is
+    told apart from `unknowns`, and does not change the status.
+    """
 
     server: str
     findings: tuple[Finding, ...] = ()
     check_results: tuple[CheckResult, ...] = ()
     unknowns: tuple[Unknown, ...] = ()
     collected_at: datetime | None = None
+    not_covered: tuple[Unknown, ...] = ()
 
     @property
     def status(self) -> Status:

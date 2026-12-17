@@ -13,3 +13,7 @@ class UnknownReason(StrEnum):
     NOT_COLLECTED = "not collected"
     COLLECTION_FAILED = "collection failed"
     CHECK_FAILED = "check failed"
+    # Software that was found but that nothing here can check, such as packages of another
+    # repository than the distribution's or containers (CHK-07). It is listed apart and does not
+    # make a server UNKNOWN.
+    NOT_COVERED = "not covered"
