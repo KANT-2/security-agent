@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,7 +45,7 @@ def run(monkeypatch):
 
 @pytest.mark.parametrize(("answer", "code", "saved"), [("yes", 0, 1), ("no", 1, 0), ("", 1, 0)])
 def test_server_is_registered_only_after_confirming_its_host_key(
-    app, run, monkeypatch, capsys, answer, code, saved
+    app, run, monkeypatch, capsys, lab, answer, code, saved
 ):
     host_key = create_autospec(
         HostKey,
@@ -61,9 +62,23 @@ def test_server_is_registered_only_after_confirming_its_host_key(
     system = OperatingSystem("debian", "12", "Debian 12", "6.1.0")
     monkeypatch.setattr(app, "test_connection", AsyncMock(return_value=system))
 
-    assert run("server", "add", "web1", "web1.internal", "--user", "scan", "--key", "/key") == code
+    key = str(lab.key_path)
+    assert run("server", "add", "web1", "web1.internal", "--user", "scan", "--key", key) == code
     assert "SHA256:abc" in capsys.readouterr().out
     assert register.call_count == saved
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="No POSIX permissions on Windows")
+@pytest.mark.parametrize("mode", [0o640, 0o644])
+def test_key_others_can_read_is_refused_before_connecting(app, run, capsys, lab, mode):
+    """SRV-01: a key given by path is checked before the host key is read."""
+    lab.key_path.chmod(mode)
+    with lab.serving() as server:
+        arguments = ["web1", server.address, "--port", str(server.port), "--user", "scan"]
+        assert run("server", "add", *arguments, "--key", str(lab.key_path)) == 1
+    assert "chmod 600" in capsys.readouterr().err
+    assert lab.connections == 0
+    assert app.servers.all() == []
 
 
 def test_added_server_is_tested_at_once(app, run, monkeypatch, capsys, lab):

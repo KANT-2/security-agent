@@ -31,7 +31,16 @@ const DETAIL = {
 
 let decided = '결정하지 않았습니다'
 
-let servers = ['web1', 'db1', 'mail1'].map((name) => ({ name, user: 'scan', address: 'preview', port: 22 }))
+// A made-up public line, as the agent shows for a key it made (#115). mail1 stands for a server
+// registered on the command line with a key of its own, which has no line to show.
+const LINE = 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHByZXZpZXcta2V5LW5vdC1yZWFsLWF0LWFsbC0wMQ vuln-agent'
+let servers = ['web1', 'db1', 'mail1'].map((name) => ({
+  name,
+  user: 'scan',
+  address: 'preview',
+  port: 22,
+  authorized_key: name === 'mail1' ? null : LINE,
+}))
 const HOST_KEY = {
   algorithm: 'ssh-ed25519',
   fingerprint: 'SHA256:cjn2gImHOtf+sf/0Uz2dbEmh/rADBS0A1J5guoqN0dQ',
@@ -141,14 +150,20 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     if (servers.some((server) => server.name === body.name)) {
       return json({ detail: `The name '${String(body.name)}' is already registered` }, 400)
     }
-    const added = { name: String(body.name), user: String(body.user), address: String(body.address), port: Number(body.port) }
+    const added = {
+      name: String(body.name),
+      user: String(body.user),
+      address: String(body.address),
+      port: Number(body.port),
+      authorized_key: LINE,
+    }
     servers.push(added)
     return json(added, 201)
   }
   if (path === '/api/servers') return json(servers)
   if (path === '/api/servers/host-key') {
-    if (!String(body.key_path).startsWith('/')) {
-      return json({ detail: "Give the absolute path of the private key on the agent's computer" }, 400)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(String(body.name))) {
+      return json({ detail: 'A server name is up to 63 letters, digits, dots, dashes and underscores' }, 400)
     }
     return json(HOST_KEY)
   }

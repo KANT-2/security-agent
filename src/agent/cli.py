@@ -15,7 +15,7 @@ from agent.checks import CheckError
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, format_report
-from agent.servers import Server, ServerError
+from agent.servers import Server, ServerError, check_key_file
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
 from agent.storage import Database, DatabaseError, upgrade
 from agent.users import UserError
@@ -26,12 +26,14 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
+    key_path = args.key.expanduser().resolve()
+    # A key that would be refused is known before the host key is compared (SRV-01).
+    check_key_file(key_path)
     host_key = await HostKey.fetch(args.address, args.port)
     print(f"Host key fingerprint: {host_key.fingerprint} ({host_key.algorithm})")
     print(f"On the server, ssh-keygen -lf {host_key.server_file} prints it.")
     if input("Does it match the server? [yes/no] ").strip().lower() != "yes":
         raise ServerError("The host key was not confirmed")
-    key_path = args.key.expanduser().resolve()
     app.register(
         Server(args.name, args.address, args.user, key_path, host_key.public_key, args.port)
     )

@@ -9,6 +9,7 @@ optional (SRV-05).
 from agent.access import commands
 from agent.access.command_result import CommandResult
 from agent.access.host_key import HostKey
+from agent.access.key_folder import KeyFolder
 from agent.access.operating_system import OperatingSystem
 from agent.access.read_command import ReadCommand
 from agent.access.root_decision import RootDecision
@@ -24,6 +25,7 @@ __all__ = [
     "NO_HELPER",
     "CommandResult",
     "HostKey",
+    "KeyFolder",
     "OperatingSystem",
     "ReadCommand",
     "RootDecision",

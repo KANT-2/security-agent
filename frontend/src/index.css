@@ -1381,6 +1381,67 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* The public line of the key the agent made, and the command that authorizes it (#115). */
+.server-key {
+  margin-top: 0.55rem;
+  font-size: var(--step--1);
+}
+
+.server-key summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  font-weight: 500;
+  color: var(--ink-soft);
+  list-style: none;
+  cursor: pointer;
+}
+
+.server-key summary::-webkit-details-marker {
+  display: none;
+}
+
+.server-key summary:hover {
+  color: var(--ink);
+}
+
+.server-key[open] .ask-chevron {
+  transform: rotate(90deg);
+}
+
+.server-key-lead {
+  margin: 0.4rem 0 0;
+  color: var(--ink-soft);
+}
+
+.server-key-values {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+}
+
+.server-key-values dt {
+  font-weight: 500;
+}
+
+.server-key-values dd {
+  display: flex;
+  gap: 0.35rem;
+  align-items: flex-start;
+  margin: 0 0 0.35rem;
+}
+
+.server-key-values code {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0.35rem;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .setup {
   margin-bottom: 1rem;
   font-size: 0.9rem;
