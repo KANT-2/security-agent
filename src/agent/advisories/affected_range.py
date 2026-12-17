@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class AffectedRange:
     """Affected from `introduced` up to, but not including, `fixed`.
 

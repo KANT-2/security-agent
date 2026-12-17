@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import os
 import re
@@ -7,14 +8,17 @@ import shutil
 import socket
 import subprocess
 import threading
+import zipfile
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 from unittest.mock import create_autospec
 
 import asyncssh
+import httpx
 import psycopg
 import pytest
 from dotenv import dotenv_values
@@ -392,3 +396,80 @@ def lab(tmp_path):
     lab.authorized.append(key)
     lab.answers[str(os_release())] = (0, "6.1.0-21-amd64\n" + DEBIAN)
     return lab
+
+
+# When records of the fake OSV last changed, unless a test changes them.
+LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@dataclass
+class FakeOsv:
+    """OSV's download bucket for one test: never the real one.
+
+    It serves each ecosystem's all.zip, modified_id.csv and single records from `records`, and
+    records every request. Paths in `failing` answer 500.
+    """
+
+    records: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    modified: dict[str, dict[str, datetime]] = field(default_factory=dict)
+    failing: set[str] = field(default_factory=set)
+    requests: list[httpx.Request] = field(default_factory=list)
+
+    def add(self, ecosystem: str, record: dict[str, Any], modified: datetime = LONG_AGO) -> None:
+        self.records.setdefault(ecosystem, {})[record["id"]] = record
+        self.modified.setdefault(ecosystem, {})[record["id"]] = modified
+
+    def change(self, ecosystem: str, record: dict[str, Any]) -> None:
+        """Add or change a record now, as OSV does when a source updates it."""
+        self.add(ecosystem, record, datetime.now(UTC))
+
+    @staticmethod
+    def record(
+        record_id: str,
+        ecosystem: str,
+        package: str,
+        fixed: str | None = None,
+        introduced: str = "0",
+        **fields: Any,
+    ) -> dict[str, Any]:
+        """An OSV record that affects one package from `introduced` up to `fixed`."""
+        events: list[dict[str, str]] = [{"introduced": introduced}]
+        if fixed is not None:
+            events.append({"fixed": fixed})
+        affected = {
+            "package": {"ecosystem": ecosystem, "name": package},
+            "ranges": [{"type": "ECOSYSTEM", "events": events}],
+        }
+        return {"id": record_id, "affected": [affected], **fields}
+
+    @property
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._answer)
+
+    def paths(self) -> list[str]:
+        return [request.url.path for request in self.requests]
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = request.url.path.lstrip("/")
+        if path in self.failing:
+            return httpx.Response(500)
+        ecosystem, _, name = path.partition("/")
+        records = self.records.get(ecosystem, {})
+        if name == "all.zip":
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as files:
+                for record_id, record in records.items():
+                    files.writestr(f"{record_id}.json", json.dumps(record))
+            return httpx.Response(200, content=archive.getvalue())
+        if name == "modified_id.csv":
+            changes = sorted(self.modified.get(ecosystem, {}).items(), key=lambda c: c[1])
+            lines = [f"{when:%Y-%m-%dT%H:%M:%S.%f}123Z,{rid}" for rid, when in reversed(changes)]
+            return httpx.Response(200, text="".join(f"{line}\n" for line in lines))
+        record = records.get(name.removesuffix(".json"))
+        return httpx.Response(404) if record is None else httpx.Response(200, json=record)
+
+
+@pytest.fixture
+def osv():
+    return FakeOsv()

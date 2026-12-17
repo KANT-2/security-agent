@@ -1,7 +1,19 @@
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import AsyncIterator, Iterable
+from datetime import UTC, datetime, timedelta
 
+from agent.advisories.advisory import Advisory
+from agent.advisories.advisory_error import AdvisoryError
 from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.osv_client import OsvClient
+
+# Download everything again when at least this share of an ecosystem's records changed. Past it,
+# fetching the records one by one downloads about as much as the archive (VUL-01, 2026-12-16).
+FULL_DOWNLOAD_SHARE = 0.1
+# Changes are asked for from this long before the last update, in case this computer's clock is
+# ahead of OSV's. Applying a change twice gives the same data.
+CLOCK_MARGIN = timedelta(hours=1)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class AdvisoryUpdater:
@@ -14,5 +26,41 @@ class AdvisoryUpdater:
 
         Download everything the first time and only the changes after that. When too many records
         have changed at once, download everything again (VUL-01).
+
+        `ecosystems` are releases as packages name them, such as Debian:12. Releases of one
+        ecosystem share one download. One that fails leaves its earlier data, and the others are
+        still updated.
         """
-        raise NotImplementedError
+        releases: dict[str, set[str]] = defaultdict(set)
+        for name in ecosystems:
+            releases[name.partition(":")[0]].add(name)
+        failures = []
+        for ecosystem in sorted(releases):
+            try:
+                await self._update(ecosystem, sorted(releases[ecosystem]))
+            except AdvisoryError as error:
+                failures.append(str(error))
+        if failures:
+            raise AdvisoryError("; ".join(failures))
+
+    async def _update(self, ecosystem: str, releases: list[str]) -> None:
+        started = datetime.now(UTC)
+        updated = [self.store.updated_at(release) for release in releases]
+        if None not in updated:
+            since = min(date for date in updated if date is not None) - CLOCK_MARGIN
+            changed = await self.client.changed_ids(ecosystem, since)
+            if not changed:
+                await self.store.merge_releases(releases, _nothing(), started)
+                return
+            total = len(await self.client.changed_ids(ecosystem, _EPOCH))
+            if len(changed) < FULL_DOWNLOAD_SHARE * total:
+                await self.store.merge_releases(
+                    releases, self.client.fetch(ecosystem, changed), started
+                )
+                return
+        await self.store.replace_releases(releases, self.client.fetch_all(ecosystem), started)
+
+
+async def _nothing() -> AsyncIterator[Advisory]:
+    return
+    yield

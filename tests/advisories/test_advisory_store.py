@@ -1,0 +1,123 @@
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from agent.advisories import Advisory, AdvisoryStore, AffectedRange
+
+UPDATED = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
+
+
+def advisory(record, ecosystem="Debian:12", package="openssh", fixed="1:2", **fields):
+    return Advisory(record, ecosystem, package, (AffectedRange("0", fixed),), **fields)
+
+
+async def stream(*advisories, fail=False):
+    for item in advisories:
+        yield item
+    if fail:
+        raise ConnectionError("the download broke off")
+
+
+@pytest.fixture
+def store(tmp_path):
+    return AdvisoryStore(tmp_path / "data" / "advisories.db")
+
+
+def ids(store, ecosystem="Debian:12", package="openssh"):
+    return [a.id for a in store.find(ecosystem, package)]
+
+
+def test_only_the_given_releases_are_kept(store):
+    asyncio.run(
+        store.replace(
+            "Debian:12",
+            stream(advisory("B"), advisory("A"), advisory("C", "Debian:11"), advisory("D", "PyPI")),
+            UPDATED,
+        )
+    )
+    assert ids(store) == ["A", "B"]
+    assert store.find("Debian:11", "openssh") == []
+    assert store.updated_at("Debian:12") == UPDATED
+    assert store.updated_at("Debian:11") is None
+
+
+def test_data_of_several_releases_is_mapped_onto_them(store):
+    """Red Hat repositories and Ubuntu Pro belong to the release packages name."""
+    asyncio.run(
+        store.replace_releases(
+            ["Red Hat:enterprise_linux:9", "Ubuntu:22.04:LTS"],
+            stream(
+                advisory("RHSA-1", "Red Hat:enterprise_linux:9::baseos"),
+                advisory("RHSA-2", "Red Hat:enterprise_linux:9::appstream"),
+                advisory("RHSA-3", "Red Hat:rhel_eus:9.4::baseos"),
+                advisory("USN-1", "Ubuntu:Pro:22.04:LTS"),
+            ),
+            UPDATED,
+        )
+    )
+    assert ids(store, "Red Hat:enterprise_linux:9") == ["RHSA-1", "RHSA-2"]
+    [pro] = store.find("Ubuntu:22.04:LTS", "openssh")
+    assert pro == advisory("USN-1", "Ubuntu:Pro:22.04:LTS")
+
+
+def test_advisories_come_back_as_they_went_in(store):
+    kept = Advisory(
+        "GHSA-1",
+        "PyPI",
+        "requests",
+        (AffectedRange("2.0", last_affected="2.19.1"), AffectedRange("3.0")),
+        ("1.0",),
+        ("CVE-2018-18074",),
+        "Leaks credentials",
+        malicious=True,
+    )
+    asyncio.run(store.replace("PyPI", stream(kept), UPDATED))
+    assert store.find("PyPI", "requests") == [kept]
+
+
+def test_withdrawn_records_are_never_kept(store):
+    asyncio.run(store.replace("Debian:12", stream(advisory("A", withdrawn=True)), UPDATED))
+    assert ids(store) == []
+
+
+def test_changes_replace_the_records_they_name(store):
+    """A changed record is overwritten, and one that no longer affects the release is dropped."""
+    asyncio.run(
+        store.replace("Debian:12", stream(advisory("A"), advisory("B"), advisory("C")), UPDATED)
+    )
+    asyncio.run(
+        store.merge(
+            "Debian:12",
+            stream(
+                advisory("A", fixed="1:3"),
+                advisory("B", "Debian:11"),
+                Advisory("C", "", "", withdrawn=True),
+                advisory("D"),
+            ),
+            LATER,
+        )
+    )
+    assert [(a.id, a.ranges[0].fixed) for a in store.find("Debian:12", "openssh")] == [
+        ("A", "1:3"),
+        ("D", "1:2"),
+    ]
+    assert store.updated_at("Debian:12") == LATER
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_interrupted_write_keeps_the_earlier_data(store, replace):
+    asyncio.run(store.replace("Debian:12", stream(advisory("A")), UPDATED))
+    write = store.replace if replace else store.merge
+    with pytest.raises(ConnectionError):
+        asyncio.run(write("Debian:12", stream(advisory("B"), fail=True), LATER))
+    assert ids(store) == ["A"]
+    assert store.updated_at("Debian:12") == UPDATED
+
+
+def test_release_without_data_is_counted_as_empty(store):
+    """It was downloaded, and OSV has nothing for it."""
+    asyncio.run(store.replace("Debian:9", stream(advisory("A")), UPDATED))
+    assert (store.updated_at("Debian:9"), store.count("Debian:9")) == (UPDATED, 0)
+    assert store.count("Debian:12") == 0

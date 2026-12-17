@@ -20,4 +20,9 @@ class ServerReport:
     @property
     def status(self) -> Status:
         """VULNERABLE if anything is, else UNKNOWN if anything could not be checked, else OK."""
-        raise NotImplementedError
+        statuses = {result.status for result in self.check_results}
+        if self.findings or Status.VULNERABLE in statuses:
+            return Status.VULNERABLE
+        if self.unknowns or Status.UNKNOWN in statuses:
+            return Status.UNKNOWN
+        return Status.OK
