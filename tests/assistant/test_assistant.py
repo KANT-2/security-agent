@@ -36,6 +36,8 @@ from agent.probes import FactCatalog
 from agent.results import CheckResult, ServerReport, Status
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
+from agent.storage import DatabaseError
+from agent.users import PreferenceStore
 
 CHECK = Check("ports", "source", Author.MODEL, version=2)
 # A refusal as langchain-anthropic reports it.
@@ -369,6 +371,48 @@ def test_posthooks_run_however_the_turn_ends(start, add_model, recorder):
     ]
     assert recorder.ends[0].tools == ("request_activation",)
     assert recorder.ends[2].failure is FailureKind.ERROR
+
+
+class FailingSaver(InMemorySaver):
+    """A conversation store whose database goes away after `reads` reads."""
+
+    def __init__(self, reads):
+        super().__init__()
+        self.reads = reads
+
+    async def aget_tuple(self, config):
+        if self.reads == 0:
+            raise DatabaseError("Could not use the stored conversations (OperationalError)")
+        self.reads -= 1
+        return await super().aget_tuple(config)
+
+
+@pytest.mark.parametrize("reads", [0, 1], ids=["at-the-start", "during-the-turn"])
+def test_database_error_is_recorded_as_the_end_of_the_turn(add_model, recorder, reads):
+    """#88: reading the conversation is part of the task, so the posthooks see it fail."""
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    model = add_model("a", AIMessage("unused"))
+    assistant = Assistant(model, [], Redactor(servers), FailingSaver(reads))
+    with pytest.raises(DatabaseError):
+        asyncio.run(assistant.ask("t", "Hi"))
+    [end] = recorder.ends
+    assert (end.outcome, end.error) == (TaskOutcome.FAILED, "DatabaseError")
+
+
+def test_answer_settings_that_cannot_be_read_are_recorded_as_the_end(add_model, recorder):
+    """#88: the settings are read inside the task too."""
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    preferences = create_autospec(PreferenceStore, instance=True)
+    preferences.get.side_effect = DatabaseError("Could not connect to the database")
+    model = add_model("a", AIMessage("unused"))
+    assistant = Assistant(model, [], Redactor(servers), InMemorySaver(), preferences=preferences)
+    with pytest.raises(DatabaseError):
+        asyncio.run(assistant.ask("t", "Hi", user=1))
+    [end] = recorder.ends
+    assert (end.outcome, end.error) == (TaskOutcome.FAILED, "DatabaseError")
+    assert add_model.sent == []
 
 
 def test_run_log_keeps_the_redacted_input_and_usage(start, add_model, recorder, caplog):

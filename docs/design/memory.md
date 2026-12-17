@@ -30,7 +30,7 @@
 ## 대화에서 쓰는 법
 
 1. 웹 서버가 로그인한 사용자 번호를 넘긴다: `Conversations.start(model, thread_id, effort, user=...)`. `Assistant`의 대화 함수(`ask`, `retry`, `resume`과 `stream_` 셋)도 `user`를 받는다. 기존 호출은 그대로 동작한다.
-2. 턴이 시작될 때 그 사용자의 설정을 한 번 읽어 실행 정보(`TaskContext.user`, `preferences`)에 담는다.
+2. 턴이 시작될 때 그 사용자의 설정을 한 번 읽어 실행 정보(`TaskContext.user`, `preferences`)에 담는다. prehook 뒤, 작업 안에서 읽으므로 DB 오류가 나도 posthook이 실패를 기록한다 ([훅](hooks.md#실행기)).
 3. `SystemPromptMiddleware`가 모델을 부를 때마다 설정을 시스템 프롬프트의 `<memory>` 칸에 **자료**로 넣는다 ([시스템 프롬프트](system-prompt.md)).
 
    ```text

@@ -39,6 +39,7 @@ from agent.assistant.task_start import TaskStart
 from agent.assistant.tools import preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
 from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
+from agent.storage import DatabaseError
 from agent.users import PreferenceStore
 
 
@@ -213,16 +214,22 @@ class Assistant:
     ) -> Reply:
         config = self._config(thread_id)
         start = TaskStart(ModelTask.CHAT, thread_id, self._model, message)
-        seen = {m.id for m in await self._messages(config)}
-        context = TaskContext(user=user, preferences=self._settings(user))
+        context = TaskContext(user=user)
+        # The ids of the messages before the turn. None until they are read.
+        seen: set[str | None] | None = None
 
         async def work() -> dict[str, Any]:
+            nonlocal seen
+            # Both read the database, so they are part of the task: when the database fails,
+            # the posthooks still record how the turn ended (#88).
+            seen = {m.id for m in await self._messages(config)}
+            context.preferences = self._settings(user)
             if emit is None:
                 return await self._agent.ainvoke(value, config, context=context)
             return await self._stream(value, config, context, emit)
 
         async def finish(result: dict[str, Any] | None, error: Exception | None) -> TaskEnd:
-            new = [m for m in await self._messages(config) if m.id not in seen]
+            new = await self._new_messages(config, seen)
             replies = [m for m in new if isinstance(m, AIMessage)]
             usage = [m.usage_metadata for m in replies if m.usage_metadata]
             model_failed = isinstance(error, ModelFailureError)
@@ -297,6 +304,21 @@ class Assistant:
     async def _messages(self, config: RunnableConfig) -> list[AnyMessage]:
         state = await self._agent.aget_state(config)
         return list(state.values.get("messages", []))
+
+    async def _new_messages(
+        self, config: RunnableConfig, seen: set[str | None] | None
+    ) -> list[AnyMessage]:
+        """The messages the turn added, for its record.
+
+        Empty if the turn stopped before the conversation was read, or if it cannot be read now:
+        the end of the turn is still recorded, without its tools and tokens.
+        """
+        if seen is None:
+            return []
+        try:
+            return [m for m in await self._messages(config) if m.id not in seen]
+        except DatabaseError:
+            return []
 
     @staticmethod
     def _config(thread_id: str) -> RunnableConfig:
