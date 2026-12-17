@@ -10,11 +10,22 @@ from agent.servers import ServerStore
 class Redactor:
     """Removes what the model must not see (SEC-04)."""
 
-    def __init__(self, servers: ServerStore) -> None:
+    def __init__(self, servers: ServerStore, replacement: str | None = None) -> None:
+        """`replacement` is the text an address becomes. None: the name of its server."""
         self.servers = servers
+        self.replacement = replacement
+
+    def replacing_with(self, replacement: str) -> "Redactor":
+        """A redactor for the same servers that turns every address into `replacement`.
+
+        For a model that must not see server names either, such as a task's (AGT-05).
+        """
+        return Redactor(self.servers, replacement)
 
     def redact(self, messages: list[AnyMessage]) -> list[AnyMessage]:
         """Return copies with the addresses of registered servers replaced by their names.
+
+        With a `replacement`, every address becomes that text instead.
 
         Every text the model reads is covered: the content of each kind of message, tool calls
         and the provider's raw form of them. An address is replaced only where it stands alone,
@@ -52,7 +63,9 @@ class Redactor:
             if isinstance(value, str):
                 if not names:
                     return value
-                return pattern.sub(lambda match: names[match.group(0).lower()], value)
+                return pattern.sub(
+                    lambda match: self.replacement or names[match.group(0).lower()], value
+                )
             if isinstance(value, list):
                 return [replaced(item) for item in value]
             if isinstance(value, dict):

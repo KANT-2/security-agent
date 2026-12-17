@@ -12,6 +12,9 @@ class TaskBudget(PreHook, PostHook):
     The run that goes over the limit finishes; the ones after it are stopped before the model is
     called. Make one for each job, such as one round, and give it to the TaskAgent of that job.
     The limit is the caller's: AGT-05 has not decided it yet.
+
+    Run the runs of one budget one after another. It is checked before a run and counted after
+    it, so runs started together (such as with asyncio.gather) would all pass the check.
     """
 
     # A budget that cannot be checked does not let the run pass (the same rule as CHK-04).

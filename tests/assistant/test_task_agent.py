@@ -5,7 +5,7 @@ from typing import Literal
 from unittest.mock import create_autospec
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
 from agent.assistant import (
@@ -17,9 +17,11 @@ from agent.assistant import (
     TaskSpec,
     build_tools,
 )
+from agent.assistant.system_prompt import TASK_SERVER
 from agent.assistant.task_agent import ANSWER_TOOL
+from agent.assistant.tool_outcome import EMPTY_RESULT
 from agent.checks import CheckStore
-from agent.models import ModelTask
+from agent.models import PROVIDERS, ModelTask
 from agent.probes import FactCatalog
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
@@ -49,9 +51,14 @@ def servers():
 
 
 @pytest.fixture
-def tools(servers):
-    facts = create_autospec(FactCatalog, instance=True)
-    facts.all.return_value = []
+def facts():
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = []
+    return catalog
+
+
+@pytest.fixture
+def tools(servers, facts):
     every = build_tools(
         servers, facts, create_autospec(CheckStore), create_autospec(Scanner, instance=True)
     )
@@ -247,15 +254,50 @@ def test_each_run_is_logged_with_its_task_outcome_and_tokens(agent, add_model, c
     assert first["outcome"] == "answer"
     assert (first["input_tokens"], first["output_tokens"]) == (7, 3)
     assert first["tools"] == [ANSWER_TOOL]
-    assert first["input"] == "Is web1 affected?"
+    assert first["input"] == f"Is {TASK_SERVER} affected?"
     assert first["thread_id"] != second["thread_id"]
     assert second["outcome"] == "invalid"
     assert "10.0.0.1" not in caplog.text
 
 
-def test_no_address_is_sent_to_the_model(agent, add_model):
-    """SEC-04: registered addresses become server names before anything is sent."""
+def test_neither_the_address_nor_the_name_of_a_server_is_sent(agent, add_model):
+    """AGT-05: the model gets vulnerability data and facts only, no server name or address."""
     run(agent(add_model("a", answer())), input="Found on 10.0.0.1")
     [messages] = add_model.sent
-    assert "10.0.0.1" not in str([m.content for m in messages])
-    assert "web1" in messages[-1].content
+    sent = str([m.content for m in messages])
+    assert "10.0.0.1" not in sent
+    assert "web1" not in sent
+    assert f"Found on {TASK_SERVER}" in messages[-1].content
+    assert "registered names" not in messages[0].content
+
+
+def test_an_empty_tool_result_is_told_as_empty(agent, add_model):
+    """#112: an empty fact list reaches the model as words, not as [] it reads as no answer."""
+    spec = TaskSpec(ModelTask.WRITE_CHECK, "Write a check.", Verdict, tools=("list_facts",))
+    calls = [{"name": "list_facts", "args": {}, "id": "0"}]
+    model = add_model("a", AIMessage("", tool_calls=calls), answer())
+    assert run(agent(model), spec).kind is TaskResultKind.ANSWER
+    [result] = [m for m in add_model.sent[1] if isinstance(m, ToolMessage)]
+    assert result.content == EMPTY_RESULT
+
+
+def test_a_tool_that_fails_fails_its_call_not_the_run(agent, add_model, facts):
+    """#112: the model is told the call failed, and the run goes on to its answer."""
+    facts.all.side_effect = RuntimeError("lost 10.0.0.1")
+    spec = TaskSpec(ModelTask.WRITE_CHECK, "Write a check.", Verdict, tools=("list_facts",))
+    calls = [{"name": "list_facts", "args": {}, "id": "0"}]
+    model = add_model("a", AIMessage("", tool_calls=calls), answer())
+    assert run(agent(model), spec).kind is TaskResultKind.ANSWER
+    [result] = [m for m in add_model.sent[1] if isinstance(m, ToolMessage)]
+    assert result.status == "error"
+    assert "RuntimeError" in result.content and "10.0.0.1" not in result.content
+
+
+def test_a_model_that_cannot_be_created_makes_each_run_an_error(agent, add_model, monkeypatch):
+    """AGT-05: a missing API key does not stop the automatic work that called the agent."""
+    model = add_model("a", answer())
+    monkeypatch.setattr(PROVIDERS[model.partition(":")[0]], "missing_setting", lambda: "A_KEY")
+    tasks = agent(model)
+    assert run(tasks) == TaskResult(TaskResultKind.ERROR, detail="ValueError")
+    assert run(tasks) == TaskResult(TaskResultKind.ERROR, detail="ValueError")
+    assert add_model.sent == [], "no model was called"

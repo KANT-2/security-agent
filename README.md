@@ -91,7 +91,7 @@ vuln-agent db upgrade
 | `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
 | `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눕니다. |
 | `VULN_AGENT_TASK_MODEL` | 대화 밖의 간단한 작업에 쓸 모델. `<provider>:<model ID>` 형식입니다. 비우면 작업이 모델을 부르지 않습니다. |
-| `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 씁니다. 제공자의 재시도는 그대로입니다. |
+| `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 쓰며, 그 기본값은 최대 10분입니다. 제공자의 재시도는 그대로입니다. |
 | `SMTP_*` | 이메일 알림. 암호화된 연결만 지원합니다. |
 | `SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL` | Slack과 웹훅 알림 |
 | `LANGSMITH_*` | 실행 기록. 기본으로 꺼져 있고, 켜도 입력과 출력은 가립니다. |

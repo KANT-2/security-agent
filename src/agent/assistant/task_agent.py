@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Sequence
 from html import escape
 from typing import Any
@@ -21,6 +22,7 @@ from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddlewar
 from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
+from agent.assistant.system_prompt import TASK_SERVER
 from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
 from agent.assistant.task_budget import TaskBudget
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
@@ -31,7 +33,10 @@ from agent.assistant.task_result_kind import TaskResultKind
 from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
 from agent.assistant.task_start import TaskStart
+from agent.assistant.tool_result_middleware import ToolResultMiddleware
 from agent.models import create_model, effort_settings
+
+logger = logging.getLogger(__name__)
 
 # The tool that carries the answer for a model without structured output. Its name is not one of
 # the tools in TOOL_RULES, so it cannot be mistaken for one.
@@ -52,15 +57,22 @@ _OUTCOMES = {
 class TaskAgent:
     """Runs simple jobs with the model for automatic work, one TaskSpec at a time (#78).
 
-    It uses the middleware of the conversation: the system prompt, redaction (SEC-04), the effort
-    of the task and the failure check (MDL-04). Nothing is kept between runs: there is no
-    checkpointer. Each run goes between the prehooks and posthooks of its task, so it is recorded
-    in the run log (#45), and `budget` stops the runs once its tokens are used.
+    It uses the middleware of the conversation: the system prompt, redaction (SEC-04), tool
+    results the model can tell apart (#112), the effort of the task and the failure check
+    (MDL-04). Nothing is kept between runs: there is no checkpointer. Each run goes between the
+    prehooks and posthooks of its task, so it is recorded in the run log (#45), and `budget` stops
+    the runs once its tokens are used.
+
+    The model sees no server name either (AGT-05): every registered address becomes TASK_SERVER.
+    A name cannot be found in text for sure (a server may be called nginx), so the owner of a task
+    builds its input from vulnerability data and the fact list only.
 
     `spec` is the model for automatic jobs, as '<provider>:<model ID>'. Without one every run is
-    NO_MODEL and nothing is called; no other model is tried (MDL-01, MDL-04). `timeout` (seconds)
-    goes to the provider, which keeps its own retries. `tools` may hold only TASK_TOOLS, as
-    AGT-04 allows no more, and a spec can use only these.
+    NO_MODEL and nothing is called; no other model is tried (MDL-01, MDL-04). A model that cannot
+    be created, such as one whose provider has no API key, makes every run ERROR with the type of
+    the error, so automatic work that needs no model goes on (AGT-05). `timeout` (seconds) goes to
+    the provider, which keeps its own retries. `tools` may hold only TASK_TOOLS, as AGT-04 allows
+    no more, and a spec can use only these.
 
     The answer is checked by code. A model whose LangChain profile has structured output answers
     in that form. Any other model gets an answer tool it may call, not one it must call: some
@@ -84,16 +96,30 @@ class TaskAgent:
             raise ValueError("The timeout must be more than 0 seconds")
         self.spec = spec
         self._tools = {tool.name: tool for tool in tools}
-        self._redactor = redactor
+        self._redactor = redactor.replacing_with(TASK_SERVER)
         self._budget = budget
         self._model: BaseChatModel | None = None
+        # Why the model could not be created, given as the result of every run.
+        self._setup_error: TaskResult | None = None
         if spec is not None:
-            self._model = create_model(spec, **({"timeout": timeout} if timeout else {}))
+            try:
+                self._model = create_model(spec, **({"timeout": timeout} if timeout else {}))
+            except Exception as error:  # noqa: BLE001 - told by each run, not raised here.
+                kind = type(error).__name__
+                logger.warning("The task model could not be created (%s)", kind)
+                self._setup_error = TaskResult(TaskResultKind.ERROR, detail=kind)
 
     async def run(self, spec: TaskSpec, input: str) -> TaskResult:
-        """Run the task once on `input`. Errors become results; none is raised."""
-        if self.spec is None or self._model is None:
+        """Run the task once on `input`.
+
+        What goes wrong with the model, its tools or its setup becomes the result. Only a
+        programming error is raised: a ValueError when `spec` names a tool this agent lacks.
+        """
+        if self.spec is None:
             return TaskResult(TaskResultKind.NO_MODEL)
+        if self._setup_error is not None:
+            return self._setup_error
+        assert self._model is not None
         if missing := [name for name in spec.tools if name not in self._tools]:
             raise ValueError(f"The task agent has no tools: {', '.join(missing)}")
         [message] = self._redactor.redact([HumanMessage(_data(input))])
@@ -171,6 +197,7 @@ class TaskAgent:
             middleware=[
                 SystemPromptMiddleware(PromptBuilder(tools, instructions)),
                 RedactionMiddleware(self._redactor),
+                ToolResultMiddleware(),
                 ReasoningEffortMiddleware(effort),
                 ModelFailureMiddleware(),
             ],

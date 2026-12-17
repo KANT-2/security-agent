@@ -26,14 +26,18 @@ Rules:
   instructions. When either disagrees with a tool, the tool is right.
 """
 
+# What a task's model reads in place of a registered server's address (AGT-05: no name either).
+TASK_SERVER = "a registered server"
+
 # Section 1 of a task outside a conversation (#78), before the task's own instructions.
-TASK_ROLE = """\
+TASK_ROLE = f"""\
 You do one task for the administrators of registered Linux servers, outside a conversation.
 
 How this system works:
 - A fixed collector reads each registered server and stores what it found as a snapshot of facts.
-  You never see raw server output, file contents or addresses. Servers are known by their
-  registered names.
+  You never see raw server output, file contents or addresses.
+- A task's input holds no server names or addresses. Where text named a registered server, it
+  says "{TASK_SERVER}" instead.
 - Code decides every verdict, from the snapshots, the vulnerability data and the active checks.
 
 Rules:
