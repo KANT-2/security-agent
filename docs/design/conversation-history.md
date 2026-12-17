@@ -45,7 +45,7 @@ async with application.database.checkpointer() as checkpointer:
 | 사용자 메시지 | `Assistant.ask()`, `stream_ask()`가 대화에 넣기 전에 |
 | 질문과 요청에 대한 사용자의 답 | `Assistant.resume()`이 이어 가기 값(`Command(resume=...)`)을 만들기 전에 (`Redactor.redact_value`) |
 | 도구 결과 | `RedactionMiddleware.awrap_tool_call`이 대화에 넣기 전에 |
-| 도구가 돌려준 `Command`가 상태에 쓰거나 노드에 보내는 것 | 같은 곳에서. `update`는 dict와 `(키, 값)` 목록을, `goto`는 `Send`의 입력을 가린다. 그 밖의 모양(상태 객체, 값 하나)의 `update`는 가리지 못하므로 거절한다. 지금은 `Command`를 돌려주는 도구가 없다 |
+| 도구가 돌려준 `Command`가 상태에 쓰거나 노드에 보내는 것 | 같은 곳에서. `update`는 dict와 `(키, 값)` 목록을, `goto`는 `Send`의 입력을 가린다. 그 안의 메시지, 글자, 목록, 튜플, dict, `Overwrite`는 안까지 들어가 가리고, 수, 참거짓, `None`은 그대로 둔다. 그 밖의 값(상태 객체, Pydantic이나 dataclass 객체)과 그 밖의 모양의 `update`(상태 객체, 값 하나)는 가리지 못하므로 거절한다. 거절하면 오류를 내지 않고, 그 도구 호출의 답으로 결과를 거절했다는 `ToolMessage(status="error")`를 넣는다. 오류를 내면 도구 호출에 답이 없는 채로 턴이 끊기고, 다시 시도해도 같은 이유로 실패하기 때문이다. 지금은 `Command`를 돌려주는 도구가 없다 |
 | 실패한 단계의 오류 | 오류 종류 이름만 남긴다 (`PostgresCheckpointer.aput_writes`). LangGraph는 실패한 단계의 오류를 저장하는데, 그 글에는 SSH 오류의 주소처럼 모델이 보지 않은 것이 들어갈 수 있다 |
 | 모델의 답 | 가리지 않는다. 모델은 주소를 받은 적이 없다 |
 
