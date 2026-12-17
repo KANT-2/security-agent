@@ -75,10 +75,14 @@ def chat_router(
 
     @router.delete("/{thread_id}", status_code=204)
     async def delete(thread_id: str) -> None:
-        """409 while a turn of it runs: that turn would save the conversation again (#46)."""
+        """409 while a turn of it runs: that turn would save the conversation again (#46).
+
+        Its record is only archived: the messages, tool calls and model calls stay (#69).
+        """
         try:
             with conversations.held(thread_id):
                 await history.delete(thread_id)
+                application.archive_conversation(thread_id)
         except ConversationBusyError:
             raise HTTPException(409, BUSY) from None
 

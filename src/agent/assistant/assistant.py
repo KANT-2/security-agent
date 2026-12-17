@@ -17,7 +17,9 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
+from agent.assistant.call_timing_middleware import CallTimingMiddleware
 from agent.assistant.compaction_middleware import CompactionMiddleware
+from agent.assistant.conversation_recorder import ConversationRecorder
 from agent.assistant.event_kind import EventKind
 from agent.assistant.hook_model import HookModel
 from agent.assistant.model_failure_error import ModelFailureError
@@ -40,7 +42,13 @@ from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
 from agent.assistant.tools import preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
-from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
+from agent.models import (
+    ModelTask,
+    ReasoningEffort,
+    chosen_effort_settings,
+    create_model,
+    effort_settings,
+)
 from agent.storage import DatabaseError
 from agent.users import PreferenceStore
 
@@ -60,6 +68,9 @@ class Assistant:
     signed-in user of a turn, given by the web server and never chosen by the model: their saved
     settings go into the prompt, and the remember_preference tool saves for them. A turn without
     a user remembers nothing.
+
+    With `records`, each turn of a signed-in user is stored with its tool and model calls (#69).
+    A turn without a user is not stored.
     """
 
     def __init__(
@@ -71,16 +82,26 @@ class Assistant:
         effort: str | None = None,
         *,
         preferences: PreferenceStore | None = None,
+        records: ConversationRecorder | None = None,
     ) -> None:
         if preferences is not None:
             tools = [*tools, preference_tool(preferences)]
         chat_model = create_model(model)
         chat_effort = chosen_effort_settings(model, chat_model, effort)
         summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
-        summarizer = Summarizer(HookModel(chat_model.bind(**summary_effort), redactor), redactor)
+        chat_level = ReasoningEffort(effort) if chat_effort and effort else None
+        summary_level = ModelTask.SUMMARIZE.effort if summary_effort else None
+        summary_model = HookModel(
+            chat_model.bind(**summary_effort),
+            redactor,
+            task=ModelTask.SUMMARIZE,
+            effort=summary_level,
+        )
+        summarizer = Summarizer(summary_model, redactor)
         self._model = model
         self._redactor = redactor
         self._preferences = preferences
+        self._records = records
         self._agent = create_agent(
             chat_model,
             tools,
@@ -92,6 +113,7 @@ class Assistant:
                 RedactionMiddleware(redactor),
                 ToolResultMiddleware(),
                 ReasoningEffortMiddleware(chat_effort),
+                CallTimingMiddleware(chat_level),
                 ModelFailureMiddleware(),
                 VerdictMiddleware(),
             ],
@@ -101,7 +123,7 @@ class Assistant:
         self._runner = TaskRunner(
             PRE_HOOKS.get(ModelTask.CHAT, ()),
             POST_HOOKS.get(ModelTask.CHAT, ()),
-            HookModel(chat_model.bind(**chat_effort), redactor),
+            HookModel(chat_model.bind(**chat_effort), redactor, effort=chat_level),
         )
 
     async def ask(self, thread_id: str, message: str, *, user: int | None = None) -> Reply:
@@ -232,7 +254,10 @@ class Assistant:
             return await self._stream(value, config, context, emit)
 
         async def finish(result: dict[str, Any] | None, error: Exception | None) -> TaskEnd:
-            new = await self._new_messages(config, seen)
+            messages = await self._after_turn(config, seen)
+            new = [m for m in messages if seen is not None and m.id not in seen]
+            if self._records is not None and user is not None and seen is not None:
+                self._records.record(thread_id, user, self._model, messages, seen, context)
             replies = [m for m in new if isinstance(m, AIMessage)]
             usage = [m.usage_metadata for m in replies if m.usage_metadata]
             model_failed = isinstance(error, ModelFailureError)
@@ -314,18 +339,18 @@ class Assistant:
         state = await self._agent.aget_state(config)
         return list(state.values.get("messages", []))
 
-    async def _new_messages(
+    async def _after_turn(
         self, config: RunnableConfig, seen: set[str | None] | None
     ) -> list[AnyMessage]:
-        """The messages the turn added, for its record.
+        """The messages of the conversation after the turn, for its record.
 
         Empty if the turn stopped before the conversation was read, or if it cannot be read now:
-        the end of the turn is still recorded, without its tools and tokens.
+        the end of the turn is still recorded, without its messages, tools and tokens.
         """
         if seen is None:
             return []
         try:
-            return [m for m in await self._messages(config) if m.id not in seen]
+            return await self._messages(config)
         except DatabaseError:
             return []
 

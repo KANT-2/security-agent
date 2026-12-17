@@ -71,7 +71,7 @@ def keys_owned_on_windows(monkeypatch):
         check_key_file(_OwnerBitsOnly(path))
 
     monkeypatch.setattr("agent.application.check_key_file", check)
-    monkeypatch.setattr("agent.web.server_routes.check_key_file", check)
+    monkeypatch.setattr("agent.cli.check_key_file", check)
 
 
 @pytest.fixture
