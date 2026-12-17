@@ -8,6 +8,9 @@ from agent.assistant.classification_attempt import ClassificationAttempt
 from agent.assistant.classification_request import ClassificationRequest
 from agent.assistant.classification_round import ClassificationRound
 from agent.assistant.classification_round_result import ClassificationRoundResult
+from agent.assistant.classification_store import ClassificationStore
+from agent.assistant.classified_event import ClassifiedEvent
+from agent.assistant.classifier import Classifier
 from agent.assistant.conversation_busy_error import ConversationBusyError
 from agent.assistant.conversation_history import ConversationHistory
 from agent.assistant.conversation_store import ConversationStore
@@ -46,6 +49,9 @@ __all__ = [
     "ClassificationRequest",
     "ClassificationRound",
     "ClassificationRoundResult",
+    "ClassificationStore",
+    "ClassifiedEvent",
+    "Classifier",
     "ConversationBusyError",
     "ConversationHistory",
     "ConversationStore",

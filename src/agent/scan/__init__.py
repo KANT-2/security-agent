@@ -4,6 +4,8 @@ Verdicts are reached from snapshots (CHK-06): the Scanner has them collected, th
 judges them without connecting.
 """
 
+from agent.scan.advisory_event import AdvisoryEvent
+from agent.scan.advisory_event_kind import AdvisoryEventKind
 from agent.scan.alert import build_alert
 from agent.scan.evaluator import Evaluator
 from agent.scan.report_store import ReportStore
@@ -14,6 +16,8 @@ from agent.scan.suppression_store import SuppressionStore
 from agent.scan.suppression_target import SuppressionTarget
 
 __all__ = [
+    "AdvisoryEvent",
+    "AdvisoryEventKind",
     "Evaluator",
     "ReportStore",
     "Scanner",
