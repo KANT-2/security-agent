@@ -31,8 +31,9 @@ def upgrade() -> None:
     # Where each vulnerability of an event was found: one row per finding, copied as it was, not
     # pointed to in findings, where a later scan changes the version in place (#58). `at` is the
     # event's, so each row lands in its event's month. `server` is a registered name, not a
-    # reference: the record outlives a server that is no longer registered, as results do. No
-    # address is kept (SEC-04). `collected_at` finds the snapshot again with the server's name.
+    # reference: the record outlives a server that is no longer registered, as results do. There
+    # is no address column (SEC-04). `collected_at` finds the snapshot again with the server's
+    # name.
     op.execute("""
         CREATE TABLE advisory_event_findings (
             event_id bigint NOT NULL,

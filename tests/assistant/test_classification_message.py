@@ -248,6 +248,19 @@ def test_a_line_break_in_the_data_stays_on_one_line():
     ]
 
 
+@pytest.mark.parametrize("hidden", ["\u202e", "\u2066", "\u200b", "\ufeff"])
+def test_characters_that_do_not_print_become_spaces(hidden):
+    """A bidi override, a zero-width space or a byte order mark in outside data cannot make an
+    ID or a version read as another (SEC-06)."""
+    odd = Advisory(f"CVE-2026-1{hidden}", "Debian:12", "openssl")
+    package = AffectedPackage(odd.id, "web1", "Debian:12", "openssl", f"3.0{hidden})1bew")
+    event = AdvisoryEvent(AdvisoryEventKind.SERVER_CHANGED, (odd,), affected=(package,))
+    message = classification_message(
+        classified(event, classified=(answered(odd, Triage.CHECK_NEEDED),))
+    )
+    assert message.split("\n")[-1] == "- CVE-2026-1 : web1 (Debian:12 openssl 3.0 )1bew)"
+
+
 def test_markdown_and_html_in_the_data_stay_as_they_are():
     """The message is plain text: it is not escaped, so it has to be shown as it is (SEC-06)."""
     odd = Advisory("GHSA-<b>1</b>", "npm", "[docs](https://e.example)")

@@ -13,7 +13,7 @@ class RecordedAdvisoryEvent:
     themselves stay in the vulnerability data. `affected` says where each was found, grouped by
     vulnerability in the order of new, kev and malicious. Text is kept with NUL and lone
     surrogates replaced, as the classification history keeps it (#65). Servers are registered
-    names; no address is kept (SEC-04).
+    names; there is no server address field (SEC-04).
     """
 
     id: int

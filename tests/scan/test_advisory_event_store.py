@@ -2,7 +2,6 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -16,7 +15,6 @@ from agent.scan import (
     AffectedPackage,
     RecordedAdvisoryEvent,
 )
-from agent.servers import Server, ServerStore
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 COLLECTED = NOW - timedelta(hours=1)
@@ -104,10 +102,11 @@ def test_an_event_is_kept_with_each_vulnerabilitys_servers_packages_and_versions
 
 
 def test_the_record_holds_registered_names_and_no_address(events, database, tmp_path):
-    """#63 question 4 (proposal): servers by registered name only, never their address."""
-    ServerStore(database).add(
-        Server("web1", "10.20.30.40", "scan", Path("/keys/web1"), "ssh-ed25519 AAAA")
-    )
+    """#63 question 4 (proposal): servers by registered name only, never their address.
+
+    What is pinned is the columns: neither table has one for an address. The store never reads
+    the servers' registration, so an address could only come in through a new column.
+    """
     events.add(scanned(tmp_path))
     with database.transaction() as connection:
         rows = connection.execute(
@@ -120,7 +119,6 @@ def test_the_record_holds_registered_names_and_no_address(events, database, tmp_
             " ORDER BY table_name, ordinal_position"
         ).fetchall()
     assert any("web1" in row for (row,) in rows)
-    assert not any("10.20.30.40" in row for (row,) in rows)
     assert columns == [
         ("advisory_event_findings", "event_id"),
         ("advisory_event_findings", "at"),

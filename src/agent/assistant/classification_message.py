@@ -1,5 +1,3 @@
-import re
-
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.round_stop import RoundStop
@@ -8,17 +6,15 @@ from agent.assistant.unclassified import Unclassified
 from agent.scan import AdvisoryEvent, AdvisoryEventKind
 from agent.storage import storable_text
 
-# Line breaks and the other control characters. In outside data, such as an OSV ID or a package
-# name, each becomes a space, so one vulnerability stays on one line of the message.
-_BREAKS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
-
 _WHY = {
     AdvisoryEventKind.ADVISORIES_CHANGED: "the vulnerability data was updated",
     AdvisoryEventKind.SCHEDULED_COLLECTION: "the scheduled collection",
     AdvisoryEventKind.SERVER_CHANGED: "a server was registered or collected again",
 }
 
-# Each answer's title, and what follows its count.
+# Each answer's title, and what follows its count. The #67 design also tells, for "no further
+# check needed", that the answer can be changed. That waits until an administrator has a way to
+# change it (#65, #29; proposal).
 _ANSWERS = (
     (Triage.CHECK_NEEDED, "Check needed", ""),
     (Triage.MATCHING_IS_ENOUGH, "Matching is enough", ""),
@@ -58,8 +54,9 @@ def classification_message(classified: ClassifiedEvent) -> str:
     follows it (WEB-02, SEC-04).
 
     It is plain text, to be shown exactly as it is: IDs and package names come from outside
-    (SEC-06), and Markdown or HTML in them is not escaped. Line breaks and other control
-    characters in them become spaces, so each vulnerability stays on one line. A group with
+    (SEC-06), and Markdown or HTML in them is not escaped. Characters that do not print in them,
+    such as line breaks, control characters, bidi overrides and zero-width spaces, become
+    spaces, so each vulnerability stays on one line and reads as it is stored. A group with
     nothing in it is left out. Where the message goes is not decided (WEB-02).
     """
     event = classified.event
@@ -133,5 +130,12 @@ def _count(number: int, one: str, many: str) -> str:
 
 
 def _line(text: str) -> str:
-    """Outside text on one line, with what could not be sent or saved replaced (#65)."""
-    return _BREAKS.sub(" ", storable_text(text))
+    """Outside text on one line, with what could not be sent or saved replaced (#65).
+
+    Every character that does not print becomes a space, as the collectors clean what a server
+    writes: line breaks and control characters could start a line of their own, and format
+    characters, such as a bidi override, could make a version or a server read as another.
+    """
+    return "".join(
+        character if character.isprintable() else " " for character in storable_text(text)
+    )

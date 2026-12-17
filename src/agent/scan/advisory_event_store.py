@@ -22,8 +22,9 @@ class AdvisoryEventStore:
     split by the month of the event. The values of each finding are copied, not pointed to in
     the findings table (#58), where a later scan changes the version in place, so the record
     shows them as they were. A server is kept by its registered name, not as a reference, so the
-    record outlives a server that is no longer registered, as results do. No address is kept
-    (SEC-04), and nothing here goes to a model.
+    record outlives a server that is no longer registered, as results do. There is no server
+    address column (SEC-04); a location is kept as the finding has it. Nothing here goes to a
+    model.
     """
 
     def __init__(self, database: Database) -> None:

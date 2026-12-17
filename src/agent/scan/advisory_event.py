@@ -20,8 +20,10 @@ class AdvisoryEvent:
 
     `affected` says where each of them was found: for each finding, the server's registered name,
     the package, the installed version, where it was found and when its snapshot was taken
-    (#63). `servers` are the names in it. They go only to the event record and the result for the
-    administrator, never to a model; addresses are not kept at all (SEC-04).
+    (#63). `servers` are the names in it. None of these goes to the model that classifies
+    (AGT-05). The event record keeps them all. The result message, which may reach the chat
+    model, carries names and versions, as SEC-04 allows, but not locations: a path can hold an
+    address. No server address is kept (SEC-04).
     """
 
     kind: AdvisoryEventKind
