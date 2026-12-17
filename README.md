@@ -213,7 +213,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 1. `servers`, `access`: `vuln-agent server`
 2. `ecosystems`, `packages`, `advisories`, `results`, `probes/fact_catalog.py`, `snapshots/snapshot_store.py`: `vuln-agent scan`
 3. `scan`, `checks/check_store.py`: `vuln-agent scheduled-scan`
-4. `assistant`: 에이전트. 대화 화면은 아직 없습니다.
+4. `assistant`, `remediation`, `web`: 에이전트, 조치 영향 분석, 웹 화면(`vuln-agent web`). 대화, 모델 선택, 점검 활성화와 root 요청, 서버 등록은 웹 화면에서 동작합니다.
 5. `probes`, `CheckLanguage`: 점검 언어를 설계한 뒤에 채웁니다.
 
 ### 문서
