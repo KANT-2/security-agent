@@ -8,7 +8,7 @@ import pytest
 
 from agent.advisories import Advisory, AdvisoryStore
 from agent.results import Finding, FixStatus, ServerReport
-from agent.scan import AdvisoryEvent, AdvisoryEventKind
+from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage
 
 RECORDS = (
     Advisory("CVE-2026-1", "Debian:12", "openssl", summary="New"),
@@ -54,14 +54,14 @@ def keep(store, *records):
         asyncio.run(store.merge(release, _each(kept), datetime.now(UTC)))
 
 
-def finding(server, advisory_id, package=None, ecosystem=None, location=None):
+def finding(server, advisory_id, package=None, ecosystem=None, location=None, version="1.0"):
     known_ecosystem, known_package = PACKAGES.get(advisory_id, ("Debian:12", "pkg"))
     return Finding(
         server,
         advisory_id,
         ecosystem or known_ecosystem,
         package or known_package,
-        "1.0",
+        version,
         FixStatus.AVAILABLE,
         location=location,
     )
@@ -185,9 +185,99 @@ def test_the_order_of_the_reports_does_not_matter(store):
     first = event(store, web1, db1)
     assert first == event(store, db1, web1)
     assert [advisory.package for advisory in first.advisories] == ["libssl3"]
+    assert [(package.server, package.package) for package in first.affected] == [
+        ("db1", "libssl3"),
+        ("web1", "openssl"),
+    ]
 
 
 def test_the_event_keeps_its_kind_and_no_addresses(store):
     made = event(store, report("web1", "CVE-2026-1"), kind=AdvisoryEventKind.SERVER_CHANGED)
     assert made.kind is AdvisoryEventKind.SERVER_CHANGED
     assert made.servers == ("web1",), "only the registered name, never the address"
+
+
+def test_each_vulnerability_keeps_its_servers_packages_and_versions(store):
+    """#63: for the event record, where each one was found, under whichever package."""
+    keep(store, Advisory("CVE-2026-1", "Debian:12", "libssl3", summary="New"))
+    web1 = ServerReport(
+        "web1",
+        (
+            finding("web1", "CVE-2026-1", "openssl", version="3.0.11-1~deb12u2"),
+            finding("web1", "CVE-2026-2", version="1.22.1-9"),
+        ),
+    )
+    db1 = ServerReport("db1", (finding("db1", "CVE-2026-1", "libssl3", version="3.0.9-1"),))
+    made = event(store, web1, db1)
+    assert made.affected_by("CVE-2026-1") == (
+        AffectedPackage("CVE-2026-1", "db1", "Debian:12", "libssl3", "3.0.9-1"),
+        AffectedPackage("CVE-2026-1", "web1", "Debian:12", "openssl", "3.0.11-1~deb12u2"),
+    )
+    assert made.affected_by("CVE-2026-2") == (
+        AffectedPackage("CVE-2026-2", "web1", "Debian:12", "nginx", "1.22.1-9"),
+    )
+    assert made.servers == ("db1", "web1") == tuple(sorted({p.server for p in made.affected}))
+
+
+def test_a_package_keeps_where_it_was_found(store):
+    keep(store, Advisory("PYSEC-2026-1", "PyPI", "django", summary="New"))
+    places = ("/srv/b/venv", "/srv/a/venv")
+    found = tuple(finding("web1", "PYSEC-2026-1", "django", "PyPI", place) for place in places)
+    made = event(store, ServerReport("web1", found), new={"PYSEC-2026-1"})
+    assert [package.location for package in made.affected] == sorted(places)
+
+
+def test_affected_packages_keep_when_the_snapshot_was_collected(store):
+    """So the snapshot a version was read from can be found again by its server and time."""
+    collected = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
+    web1 = ServerReport("web1", (finding("web1", "CVE-2026-1"),), collected_at=collected)
+    made = event(store, web1, report("db1", "CVE-2026-1"))
+    assert [(p.server, p.collected_at) for p in made.affected] == [
+        ("db1", None),
+        ("web1", collected),
+    ]
+
+
+def test_only_vulnerabilities_in_the_event_have_affected_packages(store):
+    """An old one outside KEV and one the store no longer has are not in the event, nor their
+    packages."""
+    keep(store, Advisory("CVE-2026-3", "Debian:12", "zlib", summary="New"))
+    keep(store, Advisory("CVE-2026-3", "Debian:12", "zlib", withdrawn=True))
+    made = event(
+        store,
+        report("web1", "CVE-2020-2", "CVE-2026-1"),
+        ServerReport("db1", (finding("db1", "CVE-2026-3", "zlib"),)),
+        new=NEW | {"CVE-2026-3"},
+    )
+    assert {package.advisory_id for package in made.affected} == {"CVE-2026-1"}
+    assert made.affected_by("CVE-2020-2") == made.affected_by("CVE-2026-3") == ()
+    assert made.servers == ("web1",)
+
+
+def test_the_packages_follow_the_order_of_the_event(store):
+    """New ones, then those only in KEV, then MAL- records; each sorted by server, package,
+    location and version, so findings in another order give the same event (AGT-03)."""
+    two = (
+        finding("web1", "CVE-2026-1", version="3.0.2"),
+        finding("web1", "CVE-2026-1", version="3.0.1"),
+        finding("web1", "MAL-2026-1"),
+        finding("web1", "CVE-2020-1"),
+    )
+    made = event(store, ServerReport("web1", two))
+    assert made == event(store, ServerReport("web1", tuple(reversed(two))))
+    assert [(p.advisory_id, p.version) for p in made.affected] == [
+        ("CVE-2026-1", "3.0.1"),
+        ("CVE-2026-1", "3.0.2"),
+        ("CVE-2020-1", "1.0"),
+        ("MAL-2026-1", "1.0"),
+    ]
+
+
+def test_an_id_cleaned_for_storing_finds_its_packages():
+    """The history and the event record keep IDs with NUL replaced, so an ID read back from
+    either still finds its packages."""
+    record = Advisory("GHSA-\x00x", "PyPI", "pkg")
+    found = AffectedPackage(record.id, "web1", "PyPI", "pkg", "1.0")
+    made = AdvisoryEvent(AdvisoryEventKind.SERVER_CHANGED, (record,), affected=(found,))
+    assert made.affected_by("GHSA-\ufffdx") == made.affected_by(record.id) == (found,)
+    assert made.affected_by("GHSA-x") == ()

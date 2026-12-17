@@ -6,9 +6,12 @@ judges them without connecting.
 
 from agent.scan.advisory_event import AdvisoryEvent
 from agent.scan.advisory_event_kind import AdvisoryEventKind
+from agent.scan.advisory_event_store import AdvisoryEventStore
+from agent.scan.affected_package import AffectedPackage
 from agent.scan.alert import build_alert
 from agent.scan.evaluator import Evaluator
 from agent.scan.open_finding import OpenFinding
+from agent.scan.recorded_advisory_event import RecordedAdvisoryEvent
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
@@ -19,8 +22,11 @@ from agent.scan.suppression_target import SuppressionTarget
 __all__ = [
     "AdvisoryEvent",
     "AdvisoryEventKind",
+    "AdvisoryEventStore",
+    "AffectedPackage",
     "Evaluator",
     "OpenFinding",
+    "RecordedAdvisoryEvent",
     "ReportStore",
     "Scanner",
     "ScheduledScan",

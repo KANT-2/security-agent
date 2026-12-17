@@ -6,6 +6,8 @@ from agent.advisories import Advisory, AdvisoryStore
 from agent.ecosystems import get_ecosystem
 from agent.results import Finding, ServerReport
 from agent.scan.advisory_event_kind import AdvisoryEventKind
+from agent.scan.affected_package import AffectedPackage
+from agent.storage import storable_text
 
 
 @dataclass(frozen=True)
@@ -14,9 +16,12 @@ class AdvisoryEvent:
 
     `new` and `kev` are asked one by one, the new ones first, then those only in CISA KEV, each
     once however many servers have it (12/16 decision on #49). `malicious` holds MAL- records:
-    code answers "matching is enough" for them, so they are never sent to a model. `servers`
-    are the registered names of the servers with a finding of any of them. They go only to the
-    result for the administrator, never to a model; addresses are not kept at all (SEC-04).
+    code answers "matching is enough" for them, so they are never sent to a model.
+
+    `affected` says where each of them was found: for each finding, the server's registered name,
+    the package, the installed version, where it was found and when its snapshot was taken
+    (#63). `servers` are the names in it. They go only to the event record and the result for the
+    administrator, never to a model; addresses are not kept at all (SEC-04).
     """
 
     kind: AdvisoryEventKind
@@ -24,11 +29,23 @@ class AdvisoryEvent:
     kev: tuple[Advisory, ...] = ()
     malicious: tuple[Advisory, ...] = ()
     servers: tuple[str, ...] = ()
+    affected: tuple[AffectedPackage, ...] = ()
 
     @property
     def advisories(self) -> tuple[Advisory, ...]:
         """The records to ask about, in the order to ask them."""
         return (*self.new, *self.kev)
+
+    def affected_by(self, advisory_id: str) -> tuple[AffectedPackage, ...]:
+        """Where a vulnerability of the event was found.
+
+        IDs are compared with NUL and lone surrogates replaced, as the classification history and
+        the event record keep them, so an ID read back from either finds its packages too.
+        """
+        wanted = storable_text(advisory_id)
+        return tuple(
+            package for package in self.affected if storable_text(package.advisory_id) == wanted
+        )
 
     @classmethod
     def from_reports(
@@ -48,17 +65,21 @@ class AdvisoryEvent:
         left out. Of the rest only new ones and those in KEV are kept, as `is_new` and `in_kev`
         tell, MAL- records too; older ones are covered by check shapes instead (#99). How a
         record is new and where KEV comes from are not decided yet (#49), so the caller tells.
-        The event is the same for the same reports in any order (AGT-03).
+
+        Every finding of a kept record goes into `affected`, under whichever package it was
+        found. They are grouped by vulnerability in the order of `new`, `kev` and `malicious`,
+        and sorted by server, ecosystem, package, location and version within each. The event is
+        the same for the same reports in any order (AGT-03).
         """
         found = sorted(
-            ((finding, report.server) for report in reports for finding in report.findings),
-            key=lambda pair: (*_order(pair[0]), pair[1]),
+            ((finding, report) for report in reports for finding in report.findings),
+            key=lambda pair: (*_order(pair[0]), pair[1].server),
         )
         packages: dict[tuple[str, str], list[Advisory]] = {}
         records: dict[str, Advisory] = {}
-        servers: dict[str, set[str]] = {}
-        for finding, server in found:
-            servers.setdefault(finding.advisory_id, set()).add(server)
+        where: dict[str, list[AffectedPackage]] = {}
+        for finding, report in found:
+            where.setdefault(finding.advisory_id, []).append(_affected(finding, report))
             if finding.advisory_id in records:
                 continue
             # Each package is read once. The record of an ID is the one of its first finding
@@ -81,13 +102,42 @@ class AdvisoryEvent:
                 new.append(advisory)
             else:
                 kev.append(advisory)
-        kept = [*malicious, *new, *kev]
-        names = sorted({name for advisory in kept for name in servers[advisory.id]})
-        return cls(kind, tuple(new), tuple(kev), tuple(malicious), tuple(names))
+        affected = tuple(
+            package
+            for advisory in (*new, *kev, *malicious)
+            for package in sorted(where[advisory.id], key=_package_order)
+        )
+        names = sorted({package.server for package in affected})
+        return cls(kind, tuple(new), tuple(kev), tuple(malicious), tuple(names), affected)
 
 
 def _order(finding: Finding) -> tuple[str, str, str, str]:
     return (finding.advisory_id, finding.ecosystem, finding.package, finding.location or "")
+
+
+def _affected(finding: Finding, report: ServerReport) -> AffectedPackage:
+    return AffectedPackage(
+        finding.advisory_id,
+        report.server,
+        finding.ecosystem,
+        finding.package,
+        finding.version,
+        finding.location,
+        report.collected_at,
+    )
+
+
+def _package_order(package: AffectedPackage) -> tuple[str, ...]:
+    # The snapshot's time comes last, only to keep two reports of one server in a fixed order.
+    collected = package.collected_at.isoformat() if package.collected_at else ""
+    return (
+        package.server,
+        package.ecosystem,
+        package.package,
+        package.location or "",
+        package.version,
+        collected,
+    )
 
 
 def _advisories(store: AdvisoryStore, finding: Finding) -> list[Advisory]:
