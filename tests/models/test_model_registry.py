@@ -64,7 +64,7 @@ def test_each_hosted_provider_offers_its_current_models():
 
 def test_each_offered_model_is_described_on_the_screen():
     """The screen's language files hold the words about each model; none may be missing."""
-    words = json.loads((Path(__file__).parents[2] / "frontend/src/i18n/ko.json").read_text())
+    words = json.loads((Path(__file__).parents[2] / "frontend/src/i18n/ko.json").read_text("utf-8"))
     described = words["model"]["descriptions"]
     for name in ("anthropic", "openai", "google_genai"):
         for model in PROVIDERS[name].models():
