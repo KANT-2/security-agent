@@ -1,8 +1,12 @@
+import asyncio
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from agent.application import Application
+from agent.assistant import TASK_TOOLS, TaskBudget, TaskResultKind, TaskSpec
+from agent.models import ModelTask
 from agent.servers import Server, ServerError
 
 
@@ -53,3 +57,28 @@ def test_conversations_build_assistants_of_the_chosen_model(tmp_path, database, 
     conversations.start("a:x", "2").close()
     conversations.start("a:x", "3", "high").close()
     assert built == [("a:x", checkpointer, None), ("a:x", checkpointer, "high")]
+
+
+class Answer(BaseModel):
+    text: str
+
+
+SPEC = TaskSpec(ModelTask.EXPLAIN, "Explain.", Answer)
+
+
+def test_tasks_call_no_model_until_one_is_set(tmp_path, database):
+    agent = Application(tmp_path, database).task_agent()
+    assert asyncio.run(agent.run(SPEC, "x")).kind is TaskResultKind.NO_MODEL
+
+
+def test_task_agent_has_the_set_model_and_timeout_and_only_task_tools(
+    tmp_path, database, monkeypatch, add_model
+):
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a"))
+    monkeypatch.setenv("VULN_AGENT_TASK_TIMEOUT", "20")
+    budget = TaskBudget(100)
+    agent = Application(tmp_path, database).task_agent(budget)
+    assert agent.spec == "a:model"
+    assert add_model.created == [{"timeout": 20}]
+    assert set(agent._tools) == TASK_TOOLS
+    assert agent._budget is budget

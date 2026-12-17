@@ -11,3 +11,5 @@ class TaskOutcome(StrEnum):
     STOPPED = "stopped"
     # The model refused or failed, or something else raised.
     FAILED = "failed"
+    # A task's answer was not in the shape it asked for (#78).
+    INVALID = "invalid"

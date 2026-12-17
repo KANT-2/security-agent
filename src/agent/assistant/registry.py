@@ -9,6 +9,5 @@ from agent.models import ModelTask
 # (AGT-05, #32, #33).
 PRE_HOOKS: dict[ModelTask, tuple[PreHook, ...]] = {}
 
-POST_HOOKS: dict[ModelTask, tuple[PostHook, ...]] = {
-    ModelTask.CHAT: (RunLogHook(),),
-}
+# Every task is recorded: conversation turns and the runs of TaskAgent (#78).
+POST_HOOKS: dict[ModelTask, tuple[PostHook, ...]] = {task: (RunLogHook(),) for task in ModelTask}

@@ -48,6 +48,28 @@ def database_app_role() -> str:
     return role
 
 
+def task_model() -> str | None:
+    """The model for automatic tasks (#78), as '<provider>:<model ID>', or None if unset.
+
+    Without one, tasks call no model. It is never chosen for the administrator (MDL-01).
+    """
+    return os.getenv("VULN_AGENT_TASK_MODEL") or None
+
+
+def task_timeout() -> float | None:
+    """Seconds a task's model call may take, or None to keep the provider's own timeout."""
+    value = os.getenv("VULN_AGENT_TASK_TIMEOUT", "")
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise ValueError("VULN_AGENT_TASK_TIMEOUT must be a number of seconds") from None
+    if not seconds > 0:
+        raise ValueError("VULN_AGENT_TASK_TIMEOUT must be more than 0 seconds")
+    return seconds
+
+
 def _required(name: str, what: str) -> str:
     value = os.getenv(name, "")
     if not value:

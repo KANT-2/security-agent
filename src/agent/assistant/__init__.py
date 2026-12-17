@@ -29,6 +29,11 @@ from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.stream_event import StreamEvent
+from agent.assistant.task_agent import TaskAgent
+from agent.assistant.task_budget import TaskBudget
+from agent.assistant.task_result import TaskResult
+from agent.assistant.task_result_kind import TaskResultKind
+from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
 from agent.assistant.tool_call_log import ToolCallLog
 from agent.assistant.tool_call_record import ToolCallRecord
 from agent.assistant.tool_call_status import ToolCallStatus
@@ -41,6 +46,7 @@ from agent.assistant.turn import Turn
 from agent.assistant.unclassified import Unclassified
 
 __all__ = [
+    "TASK_TOOLS",
     "Assistant",
     "AttemptHistory",
     "AttemptKind",
@@ -70,6 +76,11 @@ __all__ = [
     "Reply",
     "RoundStop",
     "StreamEvent",
+    "TaskAgent",
+    "TaskBudget",
+    "TaskResult",
+    "TaskResultKind",
+    "TaskSpec",
     "ToolCallLog",
     "ToolCallRecord",
     "ToolCallStatus",

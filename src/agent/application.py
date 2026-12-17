@@ -5,12 +5,21 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
-from agent.assistant import Assistant, Conversations, Redactor, build_tools
+from agent.assistant import (
+    TASK_TOOLS,
+    Assistant,
+    Conversations,
+    Redactor,
+    TaskAgent,
+    TaskBudget,
+    build_tools,
+)
 from agent.checks import CheckLanguage, CheckStore
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
 from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan, SuppressionStore
 from agent.servers import Server, ServerError, ServerStore, check_key_file
+from agent.settings import task_model, task_timeout
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import PreferenceStore, UserStore
@@ -120,3 +129,17 @@ class Application:
     def conversations(self, checkpointer: BaseCheckpointSaver[Any]) -> Conversations:
         """The conversations of the web server process, kept in one checkpointer (#48)."""
         return Conversations(lambda model, effort: self.assistant(model, checkpointer, effort))
+
+    def task_agent(self, budget: TaskBudget | None = None) -> TaskAgent:
+        """The agent for simple automatic tasks (#78), with the model the administrator set.
+
+        Give a budget made for the job to stop its runs once the tokens are used (AGT-05).
+        """
+        tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
+        return TaskAgent(
+            task_model(),
+            [tool for tool in tools if tool.name in TASK_TOOLS],
+            Redactor(self.servers),
+            timeout=task_timeout(),
+            budget=budget,
+        )
