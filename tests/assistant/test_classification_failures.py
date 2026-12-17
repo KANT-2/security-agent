@@ -2,7 +2,9 @@
 
 import asyncio
 import json
-from datetime import UTC, datetime
+import logging
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import create_autospec
 
 import pytest
@@ -50,6 +52,7 @@ from agent.assistant import (
 )
 from agent.assistant.classification_round import REQUEST_ERRORS
 from agent.models import PROVIDERS, ModelTask, ReasoningEffort
+from agent.storage import DatabaseError
 
 # A refusal as langchain-anthropic reports it.
 REFUSAL = AIMessage(
@@ -951,3 +954,54 @@ def test_a_call_is_kept_in_model_calls(add_model, database, empty_database):
         ("classify", "a", "model", "refusal", "low", None),
         ("classify", "a", "model", "error", "low", None),
     ]
+
+
+class LongAgoCalls(ModelCallLog):
+    """Keeps each call 400 days earlier, in a month without a partition: only model_calls fails."""
+
+    def add(self, call):
+        super().add(replace(call, at=call.at - timedelta(days=400)))
+
+
+def test_a_call_the_database_refuses_does_not_end_the_round(
+    add_model, database, empty_database, caplog
+):
+    """Usage is only a record: the round asks the rest and keeps the history (Crasnec, #110)."""
+    spec = add_model("a", answer(), answer(), answer())
+    history = History()
+    requests = [request(f"GHSA-{n}") for n in range(1, 4)]
+    with caplog.at_level(logging.WARNING, logger=classification_round.__name__):
+        result = run(spec, history, *requests, calls=LongAgoCalls(database))
+    assert ids(result.classified) == ["GHSA-1", "GHSA-2", "GHSA-3"]
+    assert result.stopped is None and result.not_asked == ()
+    assert ids(history.added) == ["GHSA-1", "GHSA-2", "GHSA-3"]
+    assert [(record.name, record.levelname, record.getMessage()) for record in caplog.records] == [
+        (
+            classification_round.__name__,
+            "WARNING",
+            "Could not keep a classification call in model_calls (CheckViolation)",
+        )
+    ] * 3
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("Invalid model call: a negative count"),
+        LookupError("No such conversation or message"),
+        DatabaseError("postgresql://agent:secret-password@db.internal refused"),
+    ],
+    ids=["wrong value", "unknown conversation", "no database"],
+)
+def test_a_call_that_cannot_be_kept_does_not_end_the_round(add_model, caplog, error):
+    calls = calls_log()
+    calls.add.side_effect = error
+    spec = add_model("a", answer(), AIMessage("?"), answer())
+    history = History()
+    with caplog.at_level(logging.WARNING, logger=classification_round.__name__):
+        result = run(spec, history, *(request(f"GHSA-{n}") for n in range(1, 4)), calls=calls)
+    assert ids(result.classified) == ["GHSA-1", "GHSA-3"]
+    assert [failed.attempt.kind for failed in result.unclassified] == [AttemptKind.INVALID]
+    assert len(history.added) == calls.add.call_count == 3
+    assert type(error).__name__ in caplog.text
+    assert "secret-password" not in caplog.text, "only the type: a message can hold the DB URL"

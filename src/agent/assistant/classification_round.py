@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from time import monotonic
@@ -29,6 +30,8 @@ from agent.assistant.refusal import refusal_reason
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.unclassified import Unclassified
 from agent.models import ModelTask, ReasoningEffort, create_model, effort_settings
+
+logger = logging.getLogger(__name__)
 
 # Both limits were decided on 12/16 (#90) and can be changed per round.
 # Failures in a row with one fingerprint before a person has to look.
@@ -80,7 +83,9 @@ class ClassificationRound:
     The limits must be at least 1. `max_asked` caps how many vulnerabilities one round asks;
     the rest wait for the next round (12/16, #49). `timeout` (seconds) and `max_retries` go to
     the provider, which otherwise waits up to 10 minutes; unset, the provider's own defaults
-    apply. With `calls`, each call is kept in model_calls (#87) without its body.
+    apply. With `calls`, each call is kept in model_calls (#87) without its body. Keeping it is
+    only a record of usage: if it fails, the round goes on and logs the error's type. Saving the
+    history is not: without it the next round cannot count failures, so its error ends the round.
     """
 
     def __init__(
@@ -160,8 +165,7 @@ class ClassificationRound:
             attempt, call = await self._ask(runnable, effort, request)
             # The history first: the next round needs it to count failures.
             self.history.add(attempt)
-            if self.calls is not None:
-                self.calls.add(call)
+            self._keep(call)
             if attempt.kind is AttemptKind.ANSWER:
                 errors = 0
                 classified.append(attempt)
@@ -193,6 +197,23 @@ class ClassificationRound:
             tuple(rest.advisory_id for rest in later),
             RoundStop.LIMIT if later else None,
         )
+
+    def _keep(self, call: ModelCallRecord) -> None:
+        """Keep the call in model_calls, if there is a log, without ending the round on failure.
+
+        Usage is only a record. Keeping it fails, for example, on a negative token count from
+        the provider or a database error on that insert alone. A month without a partition stops
+        the history first, as every monthly log has the same months. Only the error's type is
+        logged, as its message can hold connection details.
+        """
+        if self.calls is None:
+            return
+        try:
+            self.calls.add(call)
+        except Exception as error:  # noqa: BLE001 - a usage record must not end the round.
+            logger.warning(
+                "Could not keep a classification call in model_calls (%s)", type(error).__name__
+            )
 
     def _model(
         self,
