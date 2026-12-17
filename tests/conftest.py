@@ -117,7 +117,9 @@ def add_model(monkeypatch):
     The model's profile lists reasoning effort low and high. `add.sent` records the messages of
     each call, `add.efforts` its reasoning effort, `add.tools` the names of the tools offered and
     `add.created` the settings the model was created with, such as `timeout`. With
-    `supports_effort` the provider also gives the effort of a task (ModelTask).
+    `supports_effort` the provider also gives the effort of a task (ModelTask). With
+    `structured_output` the profile says the model has it, and `add.formats` records the
+    `response_format` of each call.
     """
     PROFILE = {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}
 
@@ -130,6 +132,7 @@ def add_model(monkeypatch):
             sent.append(messages)
             efforts.append(kwargs.get("reasoning_effort"))
             offered.append(kwargs.get("offered", []))
+            formats.append(kwargs.get("response_format"))
             return super()._generate(messages, *args, **kwargs)
 
         def _stream(self, messages, stop=None, run_manager=None, **kwargs):
@@ -155,17 +158,18 @@ def add_model(monkeypatch):
     class Provider(ModelProvider):
         destination = "test"
 
-        def __init__(self, name, replies, supports_effort):
+        def __init__(self, name, replies, supports_effort, structured_output):
             self.name = self.label = name
             self.replies = replies
             self.supports_effort = supports_effort
+            self.profile = {**PROFILE, "structured_output": True} if structured_output else PROFILE
 
         def missing_setting(self):
             return None
 
         def create(self, model, **kwargs):
             created.append(kwargs)
-            return Model(messages=self.replies, profile=PROFILE)
+            return Model(messages=self.replies, profile=self.profile)
 
         def effort_settings(self, model, effort):
             return {"reasoning_effort": effort.value} if self.supports_effort else {}
@@ -174,6 +178,7 @@ def add_model(monkeypatch):
     efforts = []
     offered = []
     created = []
+    formats = []
 
     class Replies:
         """The replies in turn. An exception is raised for its call, and the next call goes on."""
@@ -190,14 +195,16 @@ def add_model(monkeypatch):
                 raise reply
             return reply
 
-    def add(name, *replies, supports_effort=False):
-        monkeypatch.setitem(PROVIDERS, name, Provider(name, Replies(replies), supports_effort))
+    def add(name, *replies, supports_effort=False, structured_output=False):
+        provider = Provider(name, Replies(replies), supports_effort, structured_output)
+        monkeypatch.setitem(PROVIDERS, name, provider)
         return f"{name}:model"
 
     add.sent = sent
     add.efforts = efforts
     add.tools = offered
     add.created = created
+    add.formats = formats
     return add
 
 

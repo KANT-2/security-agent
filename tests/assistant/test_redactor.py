@@ -90,3 +90,13 @@ def test_redacting_again_changes_nothing():
     once = redactor.redact([HumanMessage("Check 10.0.0.7 and db.corp.example")])
     assert once[0].content == "Check app.internal and db1"
     assert redactor.redact(once) == once
+
+
+def test_a_fixed_replacement_hides_the_server_names_too(redactor):
+    """AGT-05: a task's model sees neither the address nor the name of a server."""
+    hidden = redactor.replacing_with("a registered server")
+    [message] = hidden.redact([HumanMessage("Found on 10.0.0.1 and DB1.Corp.Example")])
+    assert message.content == "Found on a registered server and a registered server"
+    assert hidden.redact_value({"note": "scan@fd00::1"}) == {"note": "scan@a registered server"}
+    assert hidden.redact([message]) == [message], "a second pass changes nothing"
+    assert redactor.redact_value("10.0.0.1") == "web1", "the original keeps names"

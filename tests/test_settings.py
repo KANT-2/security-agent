@@ -2,7 +2,14 @@ import sys
 
 import pytest
 
-from agent.settings import data_dir, database_app_role, database_owner_url, database_url
+from agent.settings import (
+    data_dir,
+    database_app_role,
+    database_owner_url,
+    database_url,
+    task_model,
+    task_timeout,
+)
 
 # Windows keeps no POSIX permission bits: the server runs on Linux.
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="No POSIX permissions on Windows")
@@ -48,3 +55,19 @@ def test_app_role_has_a_default_and_must_be_plain(monkeypatch):
     monkeypatch.setenv("DATABASE_APP_ROLE", "app; DROP TABLE servers")
     with pytest.raises(ValueError, match="DATABASE_APP_ROLE"):
         database_app_role()
+
+
+def test_tasks_have_no_model_or_timeout_unless_set(monkeypatch):
+    assert task_model() is None
+    assert task_timeout() is None
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", "anthropic:claude-haiku-5-5")
+    monkeypatch.setenv("VULN_AGENT_TASK_TIMEOUT", "30")
+    assert task_model() == "anthropic:claude-haiku-5-5"
+    assert task_timeout() == 30
+
+
+@pytest.mark.parametrize("value", ["soon", "0", "-5", "nan"])
+def test_task_timeout_must_be_positive_seconds(monkeypatch, value):
+    monkeypatch.setenv("VULN_AGENT_TASK_TIMEOUT", value)
+    with pytest.raises(ValueError, match="VULN_AGENT_TASK_TIMEOUT"):
+        task_timeout()
