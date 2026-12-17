@@ -136,7 +136,7 @@ export function useConversations(choice: ModelChoice) {
             }))
             break
           case 'tool_end':
-            updateTurn(id, turn, (t) => ({ ...t, parts: finishTool(t.parts, event.data.tool) }))
+            updateTurn(id, turn, (t) => ({ ...t, parts: finishTool(t.parts, event.data.tool, event.data.outcome) }))
             break
           case 'activation_request': {
             const { requests } = event.data

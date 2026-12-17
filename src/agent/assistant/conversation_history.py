@@ -1,12 +1,13 @@
 from datetime import datetime
 from typing import Any
 
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 
 from agent.assistant.conversation_summary import ConversationSummary
 from agent.assistant.system_prompt_middleware import SUMMARY_SOURCE
+from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
@@ -155,13 +156,17 @@ def _title(messages: list[AnyMessage]) -> str | None:
 
 
 def _entries(messages: list[AnyMessage]) -> tuple[TranscriptEntry, ...]:
+    outcomes = {m.tool_call_id: ToolOutcome.of(m) for m in messages if isinstance(m, ToolMessage)}
     entries: list[TranscriptEntry] = []
     for message in messages:
         if isinstance(message, HumanMessage):
             entries.append(TranscriptEntry("user", (TranscriptPart("text", str(message.text)),)))
         elif isinstance(message, AIMessage):
             parts = [TranscriptPart("text", str(message.text))] if message.text else []
-            parts += [TranscriptPart("tool", tool=call["name"]) for call in message.tool_calls]
+            parts += [
+                TranscriptPart("tool", tool=call["name"], outcome=outcomes.get(call["id"]))
+                for call in message.tool_calls
+            ]
             if entries and entries[-1].role == "agent":
                 entries[-1] = TranscriptEntry("agent", entries[-1].parts + tuple(parts))
             elif parts:

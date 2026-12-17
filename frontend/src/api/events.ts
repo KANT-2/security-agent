@@ -42,6 +42,9 @@ export interface RootRequest {
   files: RootFile[]
 }
 
+/** How a tool call ended: with a result, with an empty one, or failed. The result itself is never sent. */
+export type ToolOutcome = 'done' | 'empty' | 'failed'
+
 /** What the user has to settle before the conversation goes on (Reply.activation_requests on the server). */
 export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest | { id: string; type: string }
 
@@ -53,7 +56,8 @@ export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest |
  */
 export type ChatEvent =
   | { event: 'text'; data: { text: string } }
-  | { event: 'tool_start' | 'tool_end'; data: { tool: string } }
+  | { event: 'tool_start'; data: { tool: string } }
+  | { event: 'tool_end'; data: { tool: string; outcome?: ToolOutcome | null } }
   | { event: 'activation_request'; data: { requests: PendingRequest[] } }
   | { event: 'model_failure'; data: { kind: string; reason: string } }
   | { event: 'end'; data: { reports: object[]; stop_reason: string } }

@@ -1,10 +1,10 @@
 import type { RootDecision, Transcript } from '../api/client'
-import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest } from '../api/events'
+import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
 
-/** A piece of one agent turn: text as it is written, or a tool it ran. */
+/** A piece of one agent turn: text as it is written, or a tool it ran and how that ended. */
 export type Part =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; tool: string; state: 'running' | 'done' | 'stopped' }
+  | { kind: 'tool'; tool: string; state: 'running' | ToolOutcome | 'stopped' }
 
 /** The administrator's decision on an activation request (SRV-04). */
 export type Decision = { kind: 'all' } | { kind: 'server'; server: string } | { kind: 'dismissed' }
@@ -71,7 +71,9 @@ export function fromTranscript(transcript: Transcript): Item[] {
     const id = `${transcript.thread_id}:${i}`
     if (entry.role === 'user') return { kind: 'user', id, text: entry.parts.map((part) => part.text).join('') }
     const parts: Part[] = entry.parts.map((part) =>
-      part.kind === 'tool' ? { kind: 'tool', tool: part.tool ?? '', state: 'done' } : { kind: 'text', text: part.text ?? '' },
+      part.kind === 'tool'
+        ? { kind: 'tool', tool: part.tool ?? '', state: part.outcome ?? 'done' }
+        : { kind: 'text', text: part.text ?? '' },
     )
     return { kind: 'agent', id, parts, error: null }
   })
@@ -84,10 +86,11 @@ export function appendText(parts: Part[], text: string): Part[] {
   return [...parts, { kind: 'text', text }]
 }
 
-export function finishTool(parts: Part[], tool: string): Part[] {
+/** The running tool of that name has ended: with a result, an empty one, or failed. */
+export function finishTool(parts: Part[], tool: string, outcome?: ToolOutcome | null): Part[] {
   const index = parts.findIndex((part) => part.kind === 'tool' && part.tool === tool && part.state === 'running')
   if (index < 0) return parts
-  return parts.map((part, i) => (i === index ? { ...part, state: 'done' as const } : part))
+  return parts.map((part, i) => (i === index ? { ...part, state: outcome ?? 'done' } : part))
 }
 
 /** A tool still running at a normal end is one that asked the user something. */

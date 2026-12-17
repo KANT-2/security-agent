@@ -16,6 +16,7 @@ from agent.assistant import (
 )
 from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.assistant.system_prompt import TOOL_RULES
+from agent.assistant.tool_outcome import ToolOutcome
 
 
 @tool
@@ -78,7 +79,7 @@ def test_transcript_shows_text_and_tool_names_but_no_tool_output(chat):
             "agent",
             (
                 TranscriptPart("text", "Scanning"),
-                TranscriptPart("tool", tool="scan_server"),
+                TranscriptPart("tool", tool="scan_server", outcome=ToolOutcome.DONE),
                 TranscriptPart("text", "web1 is vulnerable"),
             ),
         ),

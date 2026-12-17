@@ -311,6 +311,32 @@ it('streams the reply with its steps, then saves the decision through the check 
   expect(sent(fetch, '/resume').body).toEqual({ model: 'anthropic:claude-opus-5-5', effort: null, answers: {} })
 })
 
+it('tells a tool that found nothing and one that failed from one that finished', async () => {
+  serve((path) =>
+    path.endsWith('/messages')
+      ? sse(
+          ['tool_start', { tool: 'list_servers' }],
+          ['tool_end', { tool: 'list_servers', outcome: 'done' }],
+          ['tool_start', { tool: 'list_facts' }],
+          ['tool_end', { tool: 'list_facts', outcome: 'empty' }],
+          ['tool_start', { tool: 'run_check' }],
+          ['tool_end', { tool: 'run_check', outcome: 'failed' }],
+          ['text', { text: 'No facts yet' }],
+          END,
+        )
+      : undefined,
+  )
+  await start('What can you check?')
+
+  expect(await screen.findByText('No facts yet')).toBeInTheDocument()
+  const steps = within(screen.getByRole('list', { name: '에이전트가 한 일' })).getAllByRole('listitem')
+  expect(steps.map((step) => step.className)).toEqual(['step step-done', 'step step-empty', 'step step-failed'])
+  // Written out, not told by colour alone; a finished tool stays quiet.
+  expect(within(steps[1]).getByText('결과 없음')).toHaveClass('step-state')
+  expect(within(steps[2]).getByText('실패')).toHaveClass('step-state')
+  expect(within(steps[0]).getByText('끝남')).toHaveClass('visually-hidden')
+})
+
 it('saves each root decision through the server API, and goes on once every file has one (SRV-05)', async () => {
   const ROOT = {
     id: 'r1',
@@ -412,6 +438,8 @@ it('opens an earlier conversation with the request it is waiting on, and deletes
             {
               role: 'agent',
               parts: [
+                { kind: 'tool', text: '', tool: 'list_servers', outcome: 'failed' },
+                // Kept before outcomes were: shown as finished.
                 { kind: 'tool', text: '', tool: 'scan_server' },
                 { kind: 'text', text: 'Which servers next?', tool: '' },
               ],
@@ -432,7 +460,9 @@ it('opens an earlier conversation with the request it is waiting on, and deletes
 
   expect(await screen.findByText('Which servers next?')).toBeInTheDocument()
   expect(screen.getByText('Scan web1', { selector: '.user-bubble' })).toBeInTheDocument()
-  expect(screen.getByRole('list', { name: '에이전트가 한 일' })).toHaveTextContent('서버 수집과 판정')
+  const steps = within(screen.getByRole('list', { name: '에이전트가 한 일' })).getAllByRole('listitem')
+  expect(steps.map((step) => step.className)).toEqual(['step step-failed', 'step step-done'])
+  expect(steps[1]).toHaveTextContent('서버 수집과 판정')
   expect(screen.getByRole('button', { name: '답하기' })).toBeInTheDocument()
   expect(window.location.hash).toBe('#/c/old')
 

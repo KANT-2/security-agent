@@ -4,7 +4,7 @@ import logging
 from unittest.mock import create_autospec
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.access import RootRequest
@@ -30,7 +30,8 @@ from agent.assistant.summary_prompt import SUMMARY_PROMPT
 from agent.assistant.system_prompt import TOOL_RULES
 from agent.assistant.system_prompt_middleware import SUMMARY_MOVED
 from agent.assistant.task_outcome import TaskOutcome
-from agent.checks import Activation, ActivationState, Author, Check, CheckStore
+from agent.assistant.tool_outcome import EMPTY_RESULT, ToolOutcome
+from agent.checks import Activation, ActivationState, Author, Check, CheckError, CheckStore
 from agent.models import ModelTask, create_task_model
 from agent.probes import FactCatalog
 from agent.results import CheckResult, ServerReport, Status
@@ -85,6 +86,7 @@ def start(checks, scanner, monkeypatch):
     servers.all.return_value = [Server("web1", "10.0.0.1", "scan", "/key", "key")]
     redactor = Redactor(servers)
     facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = []
     tools = build_tools(servers, facts, checks, scanner)
     checkpointer = InMemorySaver()
     return lambda model, effort=None: Assistant(model, tools, redactor, checkpointer, effort)
@@ -586,7 +588,7 @@ def test_streamed_answer_comes_in_pieces_and_ends(start, add_model):
     assert [m.content for m in add_model.sent[-1][1:]] == ["Hi", "Hello there", "And?"]
 
 
-def test_tool_events_carry_only_the_name(start, add_model, scanner, monkeypatch):
+def test_tool_events_carry_only_the_name_and_outcome(start, add_model, scanner, monkeypatch):
     monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
     scanner.run_check.return_value = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
     call = AIMessage(
@@ -595,16 +597,65 @@ def test_tool_events_carry_only_the_name(start, add_model, scanner, monkeypatch)
     )
     streamed = events(start(add_model("a", call, AIMessage("Checked"))).stream_ask("t", "Check"))
 
-    # Arguments and results may hold text from the server, so only the name is sent (SEC-06).
+    # Arguments and results may hold text from the server, so only the name and how the call
+    # ended are sent (SEC-06).
     assert [event for event in streamed if event.tool] == [
         StreamEvent(EventKind.TOOL_START, tool="run_check"),
-        StreamEvent(EventKind.TOOL_END, tool="run_check"),
+        StreamEvent(EventKind.TOOL_END, tool="run_check", outcome=ToolOutcome.DONE),
     ]
     assert "vulnerable" not in text(streamed)
     # The verdict comes with the end, as code made it (AGT-03).
     end = streamed[-1]
     assert end.kind is EventKind.END
     assert [r.status for r in end.reports[0].check_results] == [Status.VULNERABLE]
+
+
+def tool_results(sent):
+    return {m.name: (m.content, m.status) for m in sent if isinstance(m, ToolMessage)}
+
+
+def outcomes(streamed):
+    return {e.tool: e.outcome for e in streamed if e.kind is EventKind.TOOL_END}
+
+
+def test_an_empty_result_is_told_apart_from_no_answer(start, add_model):
+    """GPT read an empty list as a tool that does not answer and gave up after five tries."""
+    calls = [
+        {"name": "list_facts", "args": {}, "id": "1"},
+        {"name": "list_servers", "args": {}, "id": "2"},
+    ]
+    model = add_model("a", AIMessage("", tool_calls=calls), AIMessage("No facts yet"))
+    streamed = events(start(model).stream_ask("t", "What can you check?"))
+    assert tool_results(add_model.sent[-1]) == {
+        "list_facts": (EMPTY_RESULT, "success"),
+        "list_servers": ('["web1"]', "success"),
+    }
+    assert outcomes(streamed) == {"list_facts": ToolOutcome.EMPTY, "list_servers": ToolOutcome.DONE}
+    assert text(streamed) == "No facts yet"
+
+
+def test_a_rejected_call_fails_with_its_reason(start, add_model, checks):
+    checks.get.side_effect = CheckError("There is no check named nope")
+    call = {"name": "run_check", "args": {"name": "nope", "server": "web1"}, "id": "1"}
+    model = add_model("a", AIMessage("", tool_calls=[call]), AIMessage("There is no such check"))
+    streamed = events(start(model).stream_ask("t", "Run nope"))
+    assert tool_results(add_model.sent[-1]) == {
+        "run_check": ("Rejected: There is no check named nope", "error")
+    }
+    assert outcomes(streamed) == {"run_check": ToolOutcome.FAILED}
+
+
+def test_an_unexpected_error_fails_the_call_and_not_the_turn(start, add_model, scanner, caplog):
+    """The model hears of it and tells the user; the error's message is not passed on (SEC-04)."""
+    scanner.run_check.side_effect = RuntimeError("could not reach db.internal:5432")
+    call = {"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}
+    model = add_model("a", AIMessage("", tool_calls=[call]), AIMessage("The check failed"))
+    streamed = events(start(model).stream_ask("t", "Run ports"))
+    failed = "Failed: the tool stopped with an error (RuntimeError). Its result is unknown."
+    assert tool_results(add_model.sent[-1]) == {"run_check": (failed, "error")}
+    assert outcomes(streamed) == {"run_check": ToolOutcome.FAILED}
+    assert (text(streamed), streamed[-1].kind) == ("The check failed", EventKind.END)
+    assert "db.internal" not in caplog.text
 
 
 def test_streamed_activation_request_waits_for_the_administrator(start, checks, add_model):
@@ -626,7 +677,9 @@ def test_streamed_activation_request_waits_for_the_administrator(start, checks, 
         "server": "web1",
     }
     resumed = events(assistant.stream_resume("t"))
-    assert resumed[0] == StreamEvent(EventKind.TOOL_END, tool="request_activation")
+    assert resumed[0] == StreamEvent(
+        EventKind.TOOL_END, tool="request_activation", outcome=ToolOutcome.DONE
+    )
     assert text(resumed) == "Still a draft"
     # Resuming is not an activation: the decision is read from the store (SRV-04).
     assert add_model.sent[-1][-1].content == "ports version 2: draft"
