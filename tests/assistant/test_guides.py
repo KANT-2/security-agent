@@ -67,11 +67,16 @@ def test_two_guides_of_one_name_are_refused():
 def test_the_guides_in_the_repository_load():
     book = GuideBook.load()
     assert "server-registration" in book.descriptions()
+    guide = book.get("server-registration")
+    assert guide is not None
+    assert "no CSV import or bulk registration menu" in guide.body
 
 
 def test_prompt_lists_the_guides_without_their_bodies():
     prompt = PromptBuilder([*TOOLS, guide_tool(BOOK)], guides=BOOK.descriptions()).build()
     assert "- read_guide:" in prompt
+    assert "Before answering a product how-to question, call this tool" in prompt
+    assert "without suggesting an unverified menu or feature" in prompt
     assert "  - server-registration: How to register a server." in prompt
     assert "Open the screen." not in prompt
 

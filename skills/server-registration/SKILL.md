@@ -5,6 +5,8 @@ description: Who registers a Linux server, how to prepare it, the steps on the w
 
 # Registering a server
 
+The web form registers one server at a time. There is no CSV import or bulk registration menu.
+
 This guide says where and in what order an administrator registers a server. You cannot register
 servers, read keys or test connections yourself, and this guide gives you no way to. Never ask
 for an address, a private key or a password in the conversation: the administrator types them on
