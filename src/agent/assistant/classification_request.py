@@ -9,7 +9,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from agent.advisories import Advisory
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_instructions import CLASSIFICATION_INSTRUCTIONS
-from agent.assistant.storable_text import storable_text
+from agent.storage import storable_text
 
 
 @dataclass(frozen=True)

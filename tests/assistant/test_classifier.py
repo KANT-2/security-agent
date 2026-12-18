@@ -20,7 +20,7 @@ from agent.assistant import (
     Triage,
 )
 from agent.results import Finding, FixStatus, ServerReport
-from agent.scan import AdvisoryEvent, AdvisoryEventKind
+from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage
 
 NEW = Advisory("CVE-2026-1", "Debian:12", "openssl", summary="Heap overflow in the TLS parser")
 NEWER = Advisory("CVE-2026-2", "Debian:12", "nginx", summary="Only with the mp4 module")
@@ -102,6 +102,16 @@ def test_nothing_about_the_servers_reaches_the_model(add_model, tmp_path):
         is_new=lambda advisory: True,
         in_kev=lambda advisory: False,
     )
+    assert made.affected == (
+        AffectedPackage(
+            "CVE-2026-1",
+            "prod-db-7",
+            "Debian:12",
+            "openssl",
+            "3.0.11-1~deb12u2",
+            "/srv/app/vendor/openssl",
+        ),
+    ), "the event holds them, for the record and the result message"
     classify(add_model("a", answer()), History(), made)
     sent = sent_text(add_model)
     assert "Heap overflow in the TLS parser" in sent
@@ -290,3 +300,72 @@ def _finding(advisory):
     return Finding(
         "web1", advisory.id, advisory.ecosystem, advisory.package, "1.0", FixStatus.AVAILABLE
     )
+
+
+def test_only_check_needed_goes_to_check_writing(add_model):
+    """#67: not another answer, a failure or a MAL- record. Only the record goes (AGT-05 step 4)."""
+    spec = add_model(
+        "a",
+        answer("check_needed"),
+        answer("no_further_check"),
+        AIMessage("I am not sure"),
+        answer("matching_is_enough"),
+    )
+    result = classify(spec, History(), event(NEW, NEWER, OLD, kev=(KEV,), malicious=(MAL,)))
+    assert [attempt.advisory_id for attempt in result.result.classified] == [
+        NEW.id,
+        NEWER.id,
+        KEV.id,
+    ]
+    assert [failed.attempt.advisory_id for failed in result.result.unclassified] == [OLD.id]
+    assert result.for_check_writing() == (NEW,)
+
+
+def test_an_earlier_check_needed_answer_goes_to_check_writing(add_model):
+    """It is not asked again, but still goes, new ones first (proposal: #33 decides whether it
+    leaves out the ones it already wrote)."""
+    result = classify(
+        add_model("a", answer("check_needed")),
+        History(answered(KEV, Triage.CHECK_NEEDED)),
+        event(NEW, kev=(KEV,)),
+    )
+    assert len(add_model.sent) == 1
+    assert result.for_check_writing() == (NEW, KEV)
+
+
+def test_check_writing_gets_only_public_data(add_model, tmp_path):
+    """The records as the vulnerability data has them. No server, version, location or reason
+    the model wrote (AGT-05, SEC-04, SEC-06)."""
+    findings = (
+        Finding(
+            "prod-db-7",
+            NEW.id,
+            NEW.ecosystem,
+            NEW.package,
+            "3.0.11-1~deb12u2",
+            FixStatus.AVAILABLE,
+            location="/srv/app/vendor/openssl",
+        ),
+    )
+    made = AdvisoryEvent.from_reports(
+        KIND,
+        [ServerReport("prod-db-7", findings)],
+        stored(tmp_path, NEW),
+        is_new=lambda advisory: True,
+        in_kev=lambda advisory: False,
+    )
+    result = classify(add_model("a", answer()), History(), made)
+    [record] = result.for_check_writing()
+    assert record is made.new[0]
+    assert isinstance(record, Advisory)
+    for private in ("prod-db-7", "3.0.11", "/srv/app", "Depends on a module"):
+        assert private not in repr(result.for_check_writing())
+
+
+def test_check_writing_finds_a_record_whose_id_was_cleaned(add_model):
+    """The history keeps the ID with NUL replaced; the record goes as the data has it, once."""
+    with_nul = Advisory("GHSA-\x00x", "PyPI", "pkg", summary="one")
+    replaced = Advisory("GHSA-\ufffdx", "PyPI", "pkg", summary="two")
+    result = classify(add_model("a", answer()), History(), event(with_nul, replaced))
+    assert result.answered(Triage.CHECK_NEEDED) == ("GHSA-\ufffdx",)
+    assert result.for_check_writing() == (with_nul,)

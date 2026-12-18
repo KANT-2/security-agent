@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_answer import ClassificationAnswer
-from agent.assistant.storable_text import storable_text
+from agent.storage import storable_text
 
 # How much of an invalid reply is kept for the administrator to read (#66).
 RETURNED_TEXT_LIMIT = 2000

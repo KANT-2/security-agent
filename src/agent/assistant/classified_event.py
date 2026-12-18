@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
 
+from agent.advisories import Advisory
 from agent.assistant.classification_attempt import ClassificationAttempt
 from agent.assistant.classification_round_result import ClassificationRoundResult
 from agent.assistant.triage import Triage
 from agent.scan import AdvisoryEvent
+from agent.storage import storable_text
 
 
 @dataclass(frozen=True)
@@ -31,3 +33,21 @@ class ClassifiedEvent:
             if attempt.answer is not None and attempt.answer.triage is triage
         ]
         return (*coded, *asked)
+
+    def for_check_writing(self) -> tuple[Advisory, ...]:
+        """The records to write checks for: those answered "check needed" (#67, AGT-05 step 4).
+
+        Only the public records go, new ones first, as they were asked, and an earlier answer
+        counts too. MAL- records never do: code answers them. The model's reason does not go,
+        so no text a model wrote becomes another model's input (SEC-06), and nothing about the
+        servers goes either (AGT-05, SEC-04). Whether #33 takes this shape, the reason or only
+        the records it has not written yet, is not decided (proposal).
+        """
+        wanted = {storable_text(advisory_id) for advisory_id in self.answered(Triage.CHECK_NEEDED)}
+        chosen: dict[str, Advisory] = {}
+        for advisory in self.event.advisories:
+            # The history keeps cleaned IDs. Two records sharing one were asked once, as the first.
+            advisory_id = storable_text(advisory.id)
+            if advisory_id in wanted and advisory_id not in chosen:
+                chosen[advisory_id] = advisory
+        return tuple(chosen.values())

@@ -10,6 +10,7 @@ from agent.storage.postgres_checkpointer import PostgresCheckpointer
 from agent.storage.privileges import grant_log, grant_state, partition_monthly
 from agent.storage.retention import ARCHIVE_SCHEMA, MONTHS_KEPT, archive_partitions
 from agent.storage.schema import upgrade
+from agent.storage.storable_text import storable_text
 
 __all__ = [
     "ARCHIVE_SCHEMA",
@@ -21,5 +22,6 @@ __all__ = [
     "grant_log",
     "grant_state",
     "partition_monthly",
+    "storable_text",
     "upgrade",
 ]
