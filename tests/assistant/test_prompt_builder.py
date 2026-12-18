@@ -3,10 +3,10 @@ from unittest.mock import create_autospec
 import pytest
 from langchain_core.tools import tool
 
-from agent.assistant import build_tools
+from agent.assistant import Guide, GuideBook, build_tools
 from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.system_prompt import ROLE, TASK_ROLE, TOOL_RULES
-from agent.assistant.tools import preference_tool
+from agent.assistant.tools import guide_tool, preference_tool
 from agent.checks import CheckStore
 from agent.probes import FactCatalog
 from agent.scan import Scanner
@@ -19,8 +19,12 @@ TOOLS = build_tools(
     create_autospec(CheckStore, instance=True),
     create_autospec(Scanner, instance=True),
 )
-# The assistant adds this one when it remembers answer settings (#47).
-ALL_TOOLS = [*TOOLS, preference_tool(create_autospec(PreferenceStore, instance=True))]
+# The assistant adds these when it remembers answer settings (#47) and has guides (#113).
+ALL_TOOLS = [
+    *TOOLS,
+    preference_tool(create_autospec(PreferenceStore, instance=True)),
+    guide_tool(GuideBook([Guide("a", "A guide.", "Body.\n")])),
+]
 
 
 def test_every_tool_of_the_assistant_has_a_rule():

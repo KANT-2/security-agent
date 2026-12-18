@@ -21,6 +21,7 @@ from agent.assistant.call_timing_middleware import CallTimingMiddleware
 from agent.assistant.compaction_middleware import CompactionMiddleware
 from agent.assistant.conversation_recorder import ConversationRecorder
 from agent.assistant.event_kind import EventKind
+from agent.assistant.guide_book import GuideBook
 from agent.assistant.hook_model import HookModel
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
@@ -40,7 +41,7 @@ from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_start import TaskStart
 from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
-from agent.assistant.tools import preference_tool
+from agent.assistant.tools import guide_tool, preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
 from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
 from agent.storage import DatabaseError
@@ -65,6 +66,9 @@ class Assistant:
 
     With `records`, each turn of a signed-in user is stored with its tool and model calls (#69).
     A turn without a user is not stored.
+
+    With `guides`, the assistant can read the guides to using this product when asked how to do
+    something in it (#113). The system prompt lists their names and descriptions only.
     """
 
     def __init__(
@@ -77,9 +81,13 @@ class Assistant:
         *,
         preferences: PreferenceStore | None = None,
         records: ConversationRecorder | None = None,
+        guides: GuideBook | None = None,
     ) -> None:
         if preferences is not None:
             tools = [*tools, preference_tool(preferences)]
+        listed = guides.descriptions() if guides is not None else {}
+        if listed:
+            tools = [*tools, guide_tool(guides)]
         chat_model = create_model(model)
         chat_effort = chosen_effort_settings(model, chat_model, effort)
         summary_effort = effort_settings(model, chat_model, ModelTask.SUMMARIZE)
@@ -104,7 +112,7 @@ class Assistant:
             # (SEC-04). Tool results are made clear inside it, so their new text is redacted too.
             middleware=[
                 CompactionMiddleware(chat_model, summarizer.summarize),
-                SystemPromptMiddleware(PromptBuilder(tools)),
+                SystemPromptMiddleware(PromptBuilder(tools, guides=listed)),
                 RedactionMiddleware(redactor),
                 ToolResultMiddleware(),
                 ReasoningEffortMiddleware(chat_effort),

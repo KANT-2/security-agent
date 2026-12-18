@@ -234,4 +234,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [조치 설계](docs/design/remediation.md): 취약점별 영향 분석, 다시 시작할 것과 재부팅 대기
+- [제품 안내 설계](docs/design/product-guides.md): 사용법 질문에 필요할 때만 읽는 안내 글
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
