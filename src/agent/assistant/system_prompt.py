@@ -101,8 +101,8 @@ TOOL_RULES = {
         "Before answering a product how-to question, call this tool if a listed guide matches. "
         "For server registration, including questions about importing or registering in bulk, "
         "read server-registration. For instructions on using an already registered server, "
-        "read live-server-usage without starting a scan. Do not call it for unrelated questions, scan results, "
-        "vulnerabilities or writing checks. Use only documented steps. If a requested option "
+        "read live-server-usage without starting a scan. Do not call it for unrelated questions, "
+        "scan results, vulnerabilities or writing checks. Use only documented steps. If an option "
         "is not covered, say so without suggesting an unverified menu or feature."
     ),
     "remember_preference": (
