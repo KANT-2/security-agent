@@ -21,11 +21,10 @@ export function Welcome({ models, choice, onChoice, onStart }: Props) {
   const [failed, setFailed] = useState<string | null>(null)
   const servers = useQuery({ queryKey: ['servers'], queryFn: () => getJson<ServerSummary[]>('/api/servers') })
   const names = servers.data?.map((server) => server.name) ?? []
-  const first = names[0] ?? 'web1'
+  const first = names[0]
   const suggestions = [
-    t('welcome.suggestion.explain', { server: first }),
-    t('welcome.suggestion.scan', { server: names[1] ?? first }),
-    t('welcome.suggestion.telnet'),
+    ...(first ? [t('welcome.suggestion.explain', { server: first })] : []),
+    t(first ? 'welcome.suggestion.liveServer' : 'welcome.suggestion.registration'),
     t('welcome.suggestion.facts'),
   ]
 
