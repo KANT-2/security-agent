@@ -2,6 +2,10 @@ from agent.remediation.simulation import Simulation
 from agent.remediation.upgrade_target import UpgradeTarget
 from agent.remediation.upgrade_tester import UpgradeTester
 
+# Why a conversation shows no new simulation: they run from the command line only (#137).
+NOT_IN_CONVERSATION = (
+    "not simulated in a conversation: run vuln-agent runbook to test the upgrade in a container"
+)
 NO_ENVIRONMENT = (
     "no test environment: set VULN_AGENT_UPGRADE_TEST_RUNTIME to docker or podman to simulate"
     " upgrades in containers"

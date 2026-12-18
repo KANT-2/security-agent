@@ -15,7 +15,7 @@ from agent.assistant import ModelCallLog, RunbookExplainer
 from agent.checks import CheckError
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
-from agent.remediation import format_impact
+from agent.remediation import RemediationError, format_impact
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError, check_key_file
 from agent.settings import (
@@ -413,7 +413,7 @@ def main() -> int:
         DatabaseError,
         UserError,
         ValueError,
-        LookupError,
+        RemediationError,
     ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)
         return 1

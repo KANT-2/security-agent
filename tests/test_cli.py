@@ -524,3 +524,9 @@ def test_unknown_vulnerability_is_said_plainly(app, run, capsys, remediation):
     assert capsys.readouterr().err == (
         "vuln-agent: No registered server has CVE-2000-0001 unresolved\n"
     )
+
+
+def test_a_bug_in_a_lookup_is_not_shown_as_a_refusal(app, run, remediation, monkeypatch):
+    monkeypatch.setattr(app.remediation, "impact", Mock(side_effect=KeyError("x")))
+    with pytest.raises(KeyError):
+        run("impact", "CVE-2024-6387")

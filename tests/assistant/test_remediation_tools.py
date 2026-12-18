@@ -3,7 +3,7 @@
 import asyncio
 import re
 from pathlib import Path
-from unittest.mock import create_autospec
+from unittest.mock import Mock, create_autospec
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -13,6 +13,7 @@ from agent.application import Application
 from agent.assistant import remediation_tools
 from agent.assistant.system_prompt import ROLE
 from agent.remediation import (
+    NOT_IN_CONVERSATION,
     Impact,
     ImpactAnalyzer,
     NoUpgradeTester,
@@ -20,7 +21,11 @@ from agent.remediation import (
     Restart,
     RunbookWriter,
     ServerImpact,
+    Simulation,
+    SimulationOutcome,
     UpgradeAnalyzer,
+    UpgradeTester,
+    UpgradeTestStore,
 )
 from agent.results import FixStatus
 from agent.servers import Server, ServerError, ServerStore
@@ -45,8 +50,24 @@ IMPACT = Impact(
 CHANGES = re.compile(r"install|upgrade|restart|reboot|apply|exec|fix|shell|command|run_(?!check)")
 
 
+class CountingTester(UpgradeTester):
+    """Stands for a container runtime: counts the simulations it is asked for."""
+
+    def __init__(self):
+        self.simulated = 0
+
+    def simulate(self, target):
+        self.simulated += 1
+        return Simulation(SimulationOutcome.PASSED, image="debian:12")
+
+
 @pytest.fixture
-def tools():
+def tester():
+    return CountingTester()
+
+
+@pytest.fixture
+def tools(tester):
     servers = create_autospec(ServerStore, instance=True)
 
     def get(name):
@@ -57,7 +78,12 @@ def tools():
     servers.get.side_effect = get
     impacts = create_autospec(ImpactAnalyzer, instance=True)
     impacts.analyze.return_value = [IMPACT]
-    remediation = Remediation(servers, impacts, RunbookWriter(UpgradeAnalyzer(NoUpgradeTester())))
+    remediation = Remediation(
+        servers,
+        impacts,
+        RunbookWriter(UpgradeAnalyzer(tester)),
+        stored_runbooks=RunbookWriter(UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION))),
+    )
     return {tool.name: tool for tool in remediation_tools(remediation)}
 
 
@@ -100,6 +126,41 @@ def test_runbook_comes_as_code_wrote_it(tools):
     assert "The agent runs none of this." in text
     assert "## Upgrade" not in text or "```sh" in text
     assert ADDRESS not in text
+
+
+def test_conversation_starts_no_upgrade_simulation(tools, tester):
+    text = _call(tools["get_runbook"], advisory_id="CVE-2024-6387", server="web1")
+    assert tester.simulated == 0
+    assert f"- Upgrade test: unknown: {NOT_IN_CONVERSATION}" in text
+
+
+def test_conversation_shows_a_kept_simulation(tester):
+    servers = create_autospec(ServerStore, instance=True)
+    servers.get.side_effect = lambda name: Server(
+        name, ADDRESS, "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"
+    )
+    impacts = create_autospec(ImpactAnalyzer, instance=True)
+    impacts.analyze.return_value = [IMPACT]
+    kept = create_autospec(UpgradeTestStore, instance=True)
+    kept.get.return_value = Simulation(SimulationOutcome.PASSED, image="debian:12")
+    remediation = Remediation(
+        servers,
+        impacts,
+        RunbookWriter(UpgradeAnalyzer(tester, kept)),
+        stored_runbooks=RunbookWriter(UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), kept)),
+    )
+    [get_runbook] = [t for t in remediation_tools(remediation) if t.name == "get_runbook"]
+    text = _call(get_runbook, advisory_id="CVE-2024-6387", server="web1")
+    assert "- Upgrade test: passed in debian:12" in text
+    assert tester.simulated == 0
+
+
+def test_a_bug_is_not_shown_as_a_rejection(tools, monkeypatch):
+    remediation_error = KeyError("x")
+    impacts = tools["explain_impact"]
+    monkeypatch.setattr(Remediation, "impact", Mock(side_effect=remediation_error))
+    with pytest.raises(KeyError):
+        _call(impacts, advisory_id="CVE-2024-6387")
 
 
 def test_runbook_of_an_unregistered_server_is_rejected(tools):

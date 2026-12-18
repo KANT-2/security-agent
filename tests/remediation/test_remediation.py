@@ -11,6 +11,7 @@ from agent.remediation import (
     ImpactAnalyzer,
     NoUpgradeTester,
     Remediation,
+    RemediationError,
     Restart,
     RunbookWriter,
     ServerImpact,
@@ -85,7 +86,7 @@ def test_vulnerability_is_found_by_its_cve_or_record(remediation, advisory):
 
 
 def test_vulnerability_no_server_has_is_not_found(remediation):
-    with pytest.raises(LookupError, match="CVE-2000-0001"):
+    with pytest.raises(RemediationError, match="CVE-2000-0001"):
         remediation.impact("CVE-2000-0001")
 
 
@@ -102,7 +103,7 @@ def test_runbook_of_an_unregistered_server_is_refused(remediation):
 
 
 def test_runbook_of_a_server_it_does_not_affect_is_refused(remediation):
-    with pytest.raises(LookupError, match="mail1"):
+    with pytest.raises(RemediationError, match="mail1"):
         remediation.runbooks_for("CVE-2024-6387", "mail1")
 
 

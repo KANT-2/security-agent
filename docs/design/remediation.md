@@ -213,8 +213,9 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 
 명령줄과 에이전트가 같은 `Remediation`으로 읽는다. 저장된 발견, 스냅숏, 취약점 자료만 읽고 아무것도 바꾸지 않는다.
 
-- 취약점은 CVE로도, OSV 레코드 id(`DEBIAN-CVE-…`, `DSA-…`)로도 찾는다. 해결되지 않은 발견이 없으면 `LookupError`다.
-- 서버 이름은 `ServerStore.get()`으로만 확인한다(SEC-02). 등록되지 않은 이름은 `ServerError`, 그 서버에 영향이 없으면 `LookupError`로 거부한다.
+- 취약점은 CVE로도, OSV 레코드 id(`DEBIAN-CVE-…`, `DSA-…`)로도 찾는다. 해결되지 않은 발견이 없으면 `RemediationError`다.
+- 서버 이름은 `ServerStore.get()`으로만 확인한다(SEC-02). 등록되지 않은 이름은 `ServerError`, 그 서버에 영향이 없으면 `RemediationError`로 거부한다.
+- 거부는 전용 오류인 `RemediationError`로만 낸다. `LookupError`를 잡으면 코드 버그의 `KeyError`, `IndexError`까지 거부처럼 보여 묻히기 때문이다(#137 리뷰).
 - `Application`이 만들고, 업그레이드 시험기는 `VULN_AGENT_UPGRADE_TEST_RUNTIME`로 고른다. 설정을 쓸 수 없으면 다른 명령은 멈추지 않는다. 모의 실행만 그 이유와 함께 `확인 불가`가 된다.
 
 ### 명령줄
@@ -233,6 +234,11 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 |---|---|
 | `explain_impact(advisory_id)` | `vuln-agent impact`와 같은 글을 돌려준다 |
 | `get_runbook(advisory_id, server)` | 그 서버의 지시서를 Markdown으로 돌려준다. 모델 설명은 붙이지 않는다. 대화의 모델이 직접 설명한다 |
+
+- 대화에서는 업그레이드를 모의 실행하지 않는다. 저장된 시험 결과만 보여 주고, 없으면 "`vuln-agent runbook`으로 시험한다"는 이유와 함께 `unknown`이다(#137 리뷰).
+  - 모의 실행은 패키지마다 몇 분씩 걸린다. 이벤트 루프 하나로 도는 웹에서 돌리면 그동안 모든 사용자의 화면이 멈춘다.
+  - 대화의 모델이 에이전트 호스트에 컨테이너를 띄우게 하지 않는다. `unknown`은 저장하지 않으므로, 같은 질문마다 다시 띄우게 되기도 한다.
+  - 그래서 `Remediation`은 지시서 작성기를 둘 갖는다. 명령줄의 것은 모의 실행을 하고, 대화의 것(`stored_runbooks`)은 같은 저장소를 읽기만 한다.
 
 - 둘 다 읽기만 한다. 실행, 설치, 업그레이드, 재시작을 하는 도구는 없다(AGT-02).
 - 결과에는 등록 이름만 있고 주소와 파일 내용은 없다(SEC-04). 결과는 대화의 다른 도구 결과처럼 가려진다.

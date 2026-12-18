@@ -5,6 +5,7 @@ import pytest
 from agent.remediation import (
     ChangeKind,
     Impact,
+    RemediationError,
     Restart,
     RunbookWriter,
     ServerImpact,
@@ -291,7 +292,7 @@ def test_a_runbook_for_each_affected_server():
     impact = Impact("CVE-2024-0001", (_found(server="web1"), _found(server="db1")))
     writer = RunbookWriter(UpgradeAnalyzer(FixedTester()))
     assert [r.server for r in writer.write(impact)] == ["db1", "web1"]
-    with pytest.raises(LookupError):
+    with pytest.raises(RemediationError):
         writer.write_for(impact, "mail1")
 
 

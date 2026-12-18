@@ -6,6 +6,7 @@ from agent.remediation.impact import Impact
 from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
 from agent.remediation.registry import package_manager
+from agent.remediation.remediation_error import RemediationError
 from agent.remediation.restart import Restart
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_step import RunbookStep
@@ -95,10 +96,13 @@ class RunbookWriter:
         return [self.write_for(impact, server) for server in servers]
 
     def write_for(self, impact: Impact, server: str) -> Runbook:
-        """The runbook of one server. Raises LookupError if the vulnerability does not affect it."""
+        """The runbook of one server.
+
+        Raises RemediationError if the vulnerability does not affect it.
+        """
         found = [s for s in impact.servers if s.server == server]
         if not found:
-            raise LookupError(f"{impact.advisory_id} does not affect {server}")
+            raise RemediationError(f"{impact.advisory_id} does not affect {server}")
         advisory = impact.advisory_id if _NAME.fullmatch(impact.advisory_id) else "the advisory"
         name = server if _NAME.fullmatch(server) else "<server>"
         if impact.malicious:

@@ -10,7 +10,7 @@ from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import TaskContext
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
-from agent.remediation import Remediation, format_impact
+from agent.remediation import Remediation, RemediationError, format_impact
 from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
@@ -240,7 +240,7 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
         """
         try:
             return format_impact(remediation.impact(advisory_id))
-        except LookupError as error:
+        except RemediationError as error:
             raise ToolException(f"Rejected: {error}") from None
 
     @tool
@@ -251,8 +251,9 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
         run: the administrator runs them.
         """
         try:
-            [runbook] = remediation.runbooks_for(advisory_id, server)
-        except (LookupError, ServerError) as error:
+            # Kept upgrade tests only: a conversation starts no container (#137).
+            [runbook] = remediation.runbooks_for(advisory_id, server, simulate=False)
+        except (RemediationError, ServerError) as error:
             raise ToolException(f"Rejected: {error}") from None
         return runbook.markdown()
 

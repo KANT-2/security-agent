@@ -24,6 +24,7 @@ from agent.checks import CheckLanguage, CheckStore
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
 from agent.remediation import (
+    NOT_IN_CONVERSATION,
     ImpactAnalyzer,
     NoUpgradeTester,
     Remediation,
@@ -89,12 +90,16 @@ class Application:
             tester = upgrade_tester(upgrade_test_runtime())
         except ValueError as error:
             tester = NoUpgradeTester(str(error))
-        upgrades = UpgradeAnalyzer(tester, UpgradeTestStore(database))
+        tests = UpgradeTestStore(database)
         self.remediation = Remediation(
             self.servers,
             ImpactAnalyzer(reports, self.snapshots, self.facts, self.suppressions, advisories),
-            RunbookWriter(upgrades),
+            RunbookWriter(UpgradeAnalyzer(tester, tests)),
             advisories,
+            # The agent reads kept simulations only, and starts no container (#137).
+            stored_runbooks=RunbookWriter(
+                UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
+            ),
         )
 
     def register(self, server: Server, *, actor: int | None = None) -> None:
