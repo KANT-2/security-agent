@@ -1,15 +1,15 @@
 """Add the record of the events that bring new vulnerabilities to classify (#63).
 
-Revision ID: 0012
-Revises: 0011
+Revision ID: 0013
+Revises: 0012
 """
 
 from alembic import context, op
 
 from agent.storage import grant_log, partition_monthly
 
-revision = "0012"
-down_revision = "0011"
+revision = "0013"
+down_revision = "0012"
 branch_labels = None
 depends_on = None
 
