@@ -1,3 +1,5 @@
+from datetime import date
+
 from psycopg.types.json import Jsonb
 
 from agent.access import OperatingSystem
@@ -9,10 +11,11 @@ from agent.storage import Database
 
 
 class SnapshotStore:
-    """Collected snapshots (CHK-06). How long they are kept is undecided.
+    """Collected snapshots (CHK-06).
 
     Snapshots are only added, split by the month they were collected in. Nothing here deletes
-    them: that waits for the retention period (#38).
+    them. After 12 months (MONTHS_KEPT), `vuln-agent db upgrade` moves a month to the archive,
+    unless it holds a registered server's latest snapshot (#120).
     """
 
     def __init__(self, database: Database) -> None:
@@ -67,6 +70,21 @@ class SnapshotStore:
                         for seq, (fact, u) in enumerate(unknowns)
                     ],
                 )
+
+    def latest_months(self) -> set[date]:
+        """The months, by their first day, that hold a registered server's latest snapshot.
+
+        They stay out of the archive (#120), so a server not collected for a long time can still
+        be judged again on new advisories. The latest snapshot is the one latest() returns.
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT date_trunc('month', latest)::date FROM ("
+                " SELECT max(s.collected_at) AS latest"
+                " FROM snapshots s JOIN servers v ON v.name = s.server"
+                " WHERE s.collected_at >= v.registered_at GROUP BY s.server) l"
+            ).fetchall()
+        return {month for (month,) in rows}
 
     def latest(self, server: str) -> Snapshot | None:
         """Return the newest snapshot of a registered server, or None if there is none.

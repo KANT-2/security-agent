@@ -9,6 +9,7 @@ from agent.packages import Inventory, Package
 from agent.results import Unknown, UnknownReason
 from agent.servers import Server, ServerStore
 from agent.snapshots import Snapshot, SnapshotStore
+from agent.storage import archive_partitions
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 
@@ -135,3 +136,53 @@ def test_snapshots_cannot_be_changed_by_the_agent(database, store, statement):
     store.save(_snapshot(NOW))
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
         connection.execute(statement)
+
+
+SNAPSHOT_TABLES = ("snapshots", "snapshot_packages", "snapshot_facts", "snapshot_unknowns")
+
+
+def test_latest_months_are_those_of_registered_servers_latest_snapshots(store, old_partitions):
+    """Snapshots from before a server was registered, or of a server not registered, count not."""
+    earlier = {}
+    for months_ago in (4, 3):
+        for table in SNAPSHOT_TABLES:
+            earlier[months_ago] = old_partitions(table, months_ago)
+
+    def during(month):
+        return datetime(month.year, month.month, 3, 12, tzinfo=UTC)
+
+    store.save(_snapshot(during(earlier[4])))
+    store.save(_snapshot(NOW))
+    store.save(_snapshot(during(earlier[3]), server="web2"))
+    store.save(_snapshot(during(earlier[4]), server="gone"))
+    assert store.latest_months() == {NOW.date().replace(day=1)}
+
+
+def test_latest_snapshot_not_collected_for_long_stays_out_of_the_archive(
+    store, postgres, old_partitions
+):
+    """The months of older snapshots move, and the server can still be judged again (#120)."""
+    months = {}
+    for months_ago in (15, 14):
+        for table in SNAPSHOT_TABLES:
+            months[months_ago] = old_partitions(table, months_ago)
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        owner.execute("UPDATE servers SET registered_at = %s", (NOW - timedelta(days=700),))
+    older, latest = (
+        _snapshot(datetime(m.year, m.month, 3, 12, tzinfo=UTC)) for m in (months[15], months[14])
+    )
+    store.save(older)
+    store.save(latest)
+
+    moved = archive_partitions(postgres.owner_url, keep={"snapshots": store.latest_months()})
+
+    assert moved == len(SNAPSHOT_TABLES)
+    assert store.latest("web1") == latest
+    with psycopg.connect(postgres.owner_url) as owner:
+        archived = owner.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'archive' ORDER BY 1"
+        ).fetchall()
+    month = months[15]
+    assert [name for (name,) in archived] == sorted(
+        f"{table}_y{month:%Y}m{month:%m}" for table in SNAPSHOT_TABLES
+    )

@@ -130,8 +130,9 @@ class Database:
     def ensure_partitions(self, months_ahead: int = 2) -> int:
         """Create the monthly partitions of every log up to `months_ahead` months from now.
 
-        Rows can only be added to months that have a partition, so this runs when the agent starts
-        and before each scheduled scan. Returns how many partitions were created.
+        Rows can only be added to months that have a partition. `vuln-agent db upgrade` runs this,
+        and the timer runs that before each scheduled scan. Returns how many partitions were
+        created.
         """
         with self.transaction() as connection:
             row = connection.execute(

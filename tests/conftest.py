@@ -13,7 +13,7 @@ import zipfile
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 from unittest.mock import create_autospec
@@ -292,6 +292,67 @@ def database(postgres):
     """The database as the agent sees it: connected as the app role."""
     with Database(postgres.app_url, max_size=2) as database:
         yield database
+
+
+@pytest.fixture
+def old_partitions(postgres):
+    """Make partitions for months before those agent_ensure_partitions makes, and remove them after.
+
+    make(table, months_ago) makes the partition of `table` for the month that many months before
+    this one, in UTC, and returns its first day. Make a table's partitions before those of the
+    tables pointing to it. Afterwards the rows of those tables are truncated and the partitions,
+    attached or archived, are dropped, the last made first.
+    """
+    made: list[tuple[str, str]] = []
+
+    def owner() -> psycopg.Connection:
+        return psycopg.connect(postgres.owner_url, autocommit=True, options="-c TimeZone=UTC")
+
+    def make(table: str, months_ago: int) -> date:
+        with owner() as connection:
+            row = connection.execute(
+                "SELECT date_trunc('month', now()) - make_interval(months => %s)", (months_ago,)
+            ).fetchone()
+            start = row[0]
+            name = f"{table}_y{start:%Y}m{start:%m}"
+            connection.execute(
+                sql.SQL(
+                    "CREATE TABLE {} PARTITION OF {} FOR VALUES FROM ({}) TO ({} + interval '1 month')"
+                ).format(
+                    sql.Identifier(name),
+                    sql.Identifier(table),
+                    sql.Literal(start),
+                    sql.Literal(start),
+                )
+            )
+        made.append((table, name))
+        return start.date()
+
+    yield make
+    with owner() as connection:
+        tables = [
+            table
+            for table in dict.fromkeys(table for table, _ in made)
+            if connection.execute("SELECT to_regclass(%s)", (f"public.{table}",)).fetchone()[0]
+        ]
+        if tables:
+            names = sql.SQL(", ").join(sql.Identifier(table) for table in tables)
+            connection.execute(sql.SQL("TRUNCATE {} CASCADE").format(names))
+        for table, name in reversed(made):
+            attached = connection.execute(
+                "SELECT FROM pg_inherits WHERE inhrelid = to_regclass(%s)", (f"public.{name}",)
+            ).fetchone()
+            if attached is not None:
+                connection.execute(
+                    sql.SQL("ALTER TABLE {} DETACH PARTITION {}").format(
+                        sql.Identifier(table), sql.Identifier(name)
+                    )
+                )
+            connection.execute(
+                sql.SQL("DROP TABLE IF EXISTS {}, {}").format(
+                    sql.Identifier("public", name), sql.Identifier("archive", name)
+                )
+            )
 
 
 @pytest.fixture

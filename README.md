@@ -76,7 +76,13 @@ python scripts/check_env.py
 vuln-agent db upgrade
 ```
 
-`vuln-agent db upgrade`는 다음 두 달 치 월 파티션도 만듭니다. 정기 점검 전에도 실행되게 타이머에 함께 넣습니다.
+`vuln-agent db upgrade`는 다음 두 달 치 월 파티션도 만들고, 12개월이 지난 달의 파티션을 떼어 `archive` 스키마로 옮깁니다. 등록된 서버의 마지막 스냅숏이 든 달은 옮기지 않아서, 오래 점검하지 않은 서버도 새 취약점 자료로 다시 판정할 수 있습니다. 정기 점검 전에도 실행되게 타이머에 함께 넣습니다.
+
+옮긴 파티션은 지우지 않으며, 에이전트의 역할은 `archive` 스키마를 읽을 수 없습니다. 테이블을 소유한 역할로 백업하고, 백업한 테이블은 필요할 때 지웁니다.
+
+```bash
+pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
+```
 
 ## 설정
 
@@ -182,7 +188,7 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 
 | 모듈 | 하는 일 |
 |---|---|
-| `storage` | Postgres 연결, 마이그레이션 실행, 앱 역할의 권한과 월 파티션 |
+| `storage` | Postgres 연결, 마이그레이션 실행, 앱 역할의 권한, 월 파티션과 그 보관 |
 | `users` | 웹 화면의 사용자, 관리자 승인, 세션, 답변 설정 |
 | `models` | 모델 선택 |
 | `notify` | 알림 전송 |

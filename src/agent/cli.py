@@ -17,7 +17,7 @@ from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError, check_key_file
 from agent.settings import data_dir, database_app_role, database_owner_url, database_url
-from agent.storage import Database, DatabaseError, upgrade
+from agent.storage import MONTHS_KEPT, Database, DatabaseError, archive_partitions, upgrade
 from agent.users import UserError
 from agent.web import LOCAL_HOSTS, create_app
 
@@ -133,9 +133,16 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
 
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
-    upgrade(database_owner_url(), database_app_role())
+    owner_url = database_owner_url()
+    upgrade(owner_url, database_app_role())
     created = app.database.ensure_partitions()
-    print(f"The database is up to date. Created {created} monthly partitions.")
+    # As the owner: the app role cannot move records out of its own reach (#120). The months are
+    # read first, which is safe: a server's latest snapshot only ever moves to a later month.
+    archived = archive_partitions(owner_url, keep={"snapshots": app.snapshots.latest_months()})
+    print(
+        f"The database is up to date. Created {created} monthly partitions and moved {archived}"
+        f" older than {MONTHS_KEPT} months to the archive schema."
+    )
 
 
 async def create_admin(app: Application, args: argparse.Namespace) -> None:
@@ -294,7 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
     db = commands.add_parser("db", help="manage the database")
     actions = db.add_subparsers(required=True, metavar="ACTION")
     actions.add_parser(
-        "upgrade", help="apply migrations and create the coming monthly partitions"
+        "upgrade",
+        help="apply migrations, create the coming monthly partitions and archive old ones",
     ).set_defaults(handler=upgrade_database)
 
     user = commands.add_parser("user", help="manage users of the web page")
