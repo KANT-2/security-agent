@@ -1,4 +1,4 @@
-"""What it takes to fix what was found: impact, upgrade tests, and later runbooks (#34).
+"""What it takes to fix what was found: impact, upgrade tests and runbooks (#34).
 
 Everything here is made by code from stored findings and snapshots. Nothing connects to a server
 or runs a fix: the administrator does (AGT-02, SEC-01).
@@ -10,9 +10,13 @@ from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
 from agent.remediation.no_upgrade_tester import NoUpgradeTester
+from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
-from agent.remediation.registry import upgrade_tester
+from agent.remediation.registry import package_manager, upgrade_tester
 from agent.remediation.restart import Restart
+from agent.remediation.runbook import Runbook
+from agent.remediation.runbook_step import RunbookStep
+from agent.remediation.runbook_writer import RunbookWriter
 from agent.remediation.server_impact import ServerImpact
 from agent.remediation.service_state import ServiceState
 from agent.remediation.simulation import Simulation
@@ -30,7 +34,11 @@ __all__ = [
     "Impact",
     "ImpactAnalyzer",
     "NoUpgradeTester",
+    "PackageManager",
     "Restart",
+    "Runbook",
+    "RunbookStep",
+    "RunbookWriter",
     "ServerImpact",
     "ServiceState",
     "Simulation",
@@ -41,5 +49,6 @@ __all__ = [
     "UpgradeTestStore",
     "UpgradeTester",
     "is_safe_package",
+    "package_manager",
     "upgrade_tester",
 ]
