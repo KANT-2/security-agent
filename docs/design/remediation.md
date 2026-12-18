@@ -1,10 +1,10 @@
-# 조치 설계: 영향 분석
+# 조치 설계: 영향 분석과 업그레이드 시험
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-17. 영향 분석(#59)을 만들었다. 업그레이드 시험(#60), 작업 지시서(#61), CLI와 에이전트 연결(#62)은 남았다 |
-| 관련 이슈 | #34의 설계 코멘트, #59 |
-| 관련 요구사항 | [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md) |
+| 상태 | 2026-12-18. 영향 분석(#59)과 업그레이드 시험(#60)을 만들었다. 작업 지시서(#61), CLI와 에이전트 연결(#62)은 남았다 |
+| 관련 이슈 | #34의 설계 코멘트와 결정, #59, #60 |
+| 관련 요구사항 | [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [SEC-01](../requirements/SEC-01-read-only.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md) |
 
 ## 정한 것
 
@@ -69,3 +69,68 @@
 | apk | `linux-<종류>` | `6.6.32-0-lts` |
 
 비교는 rpmvercmp처럼 한다. 구분자는 무시하고 숫자는 숫자로, 글자는 글자로 비교하며, 숫자가 글자보다 새것이다. 그래서 `4.18.0-305.3.1.el8_4`가 `4.18.0-305.el8`보다 새것이다. 실행 중인 커널과 종류가 같은 커널끼리만 비교한다. 종류는 릴리스에서 숫자를 뺀 글자들이다(`amd64`와 `rt-amd64`는 다르다). 재부팅해도 다른 종류의 커널로 바뀌지는 않기 때문이다.
+
+## 업그레이드 시험 (`UpgradeAnalyzer`)
+
+고친 버전으로 올렸을 때 무엇이 바뀌는지를 서버가 아닌 곳에서 본다. 대상 서버에서는 아무것도 실행하지 않는다(SEC-01). #34에서 정한 대로, 정적 분석은 항상 하고 컨테이너 모의 실행은 설정했을 때만 한다.
+
+### 정적 분석 (항상)
+
+두 버전만 보고 `ChangeKind`를 정한다(`version_change.py`).
+
+| 종류 | 뜻 | 예 |
+|---|---|---|
+| `patch` | 배포판의 수정 번호만 바뀌었다. 같은 상위 버전에 수정을 옮겨 넣은 것이다 | `3.0.2-0ubuntu1.12` → `3.0.2-0ubuntu1.15` |
+| `upstream` | 상위 버전이 같은 주 버전 안에서 바뀌었다 | `3.0.11-1~deb12u2` → `3.0.13-1~deb12u1` |
+| `major` | 주 버전이 바뀌었다. 0.x에서는 부 버전이 바뀌어도 그렇다(semver). 배포판의 epoch가 바뀐 것도 여기다 | `3.2.25` → `4.2.2`, `0.21.1` → `0.28.0` |
+| `unknown` | 고친 버전이 없거나 버전을 읽지 못했다 | |
+
+- 배포판 패키지는 마지막 하이픈 뒤를 수정 번호로 본다. Debian의 revision, RPM의 release, Alpine의 `-rN`이다.
+- 주 버전은 상위 버전의 첫 숫자다.
+
+### 모의 실행 (설정했을 때만)
+
+`VULN_AGENT_UPGRADE_TEST_RUNTIME`에 `docker`나 `podman`을 적으면 켜진다. 비어 있으면 `NoUpgradeTester`가 쓰이고, 모의 실행은 `확인 불가`이며 이유로 설정 방법을 알려 준다(CHK-04).
+
+- 에이전트가 도는 호스트에서, 서버의 배포판·릴리스와 같은 공식 이미지로 새 컨테이너를 띄운다. 컨테이너는 끝나면 지운다.
+  - 메모리 1 GB, 프로세스 512개로 제한한다.
+  - 10분을 넘기면 멈추고 지운다.
+- 패키지 관리자의 모의 실행으로 함께 설치, 업그레이드, 삭제될 패키지를 읽는다.
+
+| 생태계 | 이미지 | 명령 |
+|---|---|---|
+| Debian, Ubuntu | `debian:<릴리스>`, `ubuntu:<릴리스>` | `apt-get update` 뒤 `apt-get install -s <패키지>=<버전>` |
+| Red Hat | `registry.access.redhat.com/ubi<주 버전>/ubi` | `dnf install --assumeno <패키지>-<버전>` |
+| Rocky Linux, AlmaLinux | `rockylinux/rockylinux:<주 버전>`, `almalinux:<주 버전>` | 같음 |
+| openSUSE | `opensuse/leap:<릴리스>`, `opensuse/tumbleweed` | `zypper install --dry-run <패키지>=<버전>` |
+| Alpine | `alpine:<릴리스>` | `apk update` 뒤 `apk add --simulate <패키지>=<버전>` |
+| PyPI | `python:3-slim` | `pip install --dry-run --only-binary :all: --report - <패키지>==<버전>` |
+| npm | `node:lts-slim` | `npm install --dry-run --ignore-scripts <패키지>@<버전>` |
+
+- 컨테이너에서 패키지의 코드는 돌리지 않는다. pip는 모의 실행에서도 소스 배포판(sdist)을 빌드해 의존성을 읽고, 빌드하면 패키지의 코드가 돈다. 그래서 wheel만 쓰고, wheel이 없는 버전은 저장소에 없는 것과 같이 `확인 불가`다. npm은 설치 스크립트를 끈다.
+- Ubuntu Pro와 SUSE Linux Enterprise는 구독이 있어야 저장소를 쓸 수 있어 이미지가 없다. `확인 불가`다.
+- 결과는 세 가지다(`SimulationOutcome`).
+  - `passed`: 패키지 관리자가 설치할 수 있다고 했다.
+  - `failed`: 오류를 냈다. 오류 첫 줄을 200자까지 남긴다.
+  - `unknown`: 이미지가 없다, 런타임을 실행하지 못했다, 시간을 넘겼다, 이미지의 저장소에 그 패키지나 버전이 없다, 출력을 읽지 못했다.
+    - 저장소에 없는 것은 실패가 아니다. 서버가 다른 저장소를 쓸 수 있고, 발견의 패키지 이름이 소스 패키지 이름일 수도 있기 때문이다.
+- 새 시스템에서 시험하므로 서버의 다른 패키지, 설정, 데이터는 없다. `passed`는 "그 릴리스의 새 시스템에서 패키지 관리자 수준으로 문제가 없다"까지만 말한다. 서비스가 다시 잘 뜨는지는 모른다.
+- 시험 환경을 쓰려면 런타임과 배포판 저장소에 닿는 인터넷이 필요하다.
+
+### 서버에서 온 값 (SEC-06)
+
+패키지 이름과 버전은 서버에서 온 외부 입력이다.
+
+- 생태계마다 쓰는 글자만 통과시킨다(`is_safe_package`). 하이픈으로 시작하면 옵션으로 읽히므로 막는다.
+- 통과하지 못하면 시험하지 않고 `확인 불가`로 둔다. 이유는 "허용하지 않는 글자가 있다"이다.
+- 명령은 인자 목록으로 넘긴다. 이 호스트의 셸을 거치지 않는다.
+- 컨테이너 안에서 `sh -c`가 필요한 배포판(apt, dnf, apk)은 정해진 스크립트를 쓴다. 패키지는 스크립트 글이 아니라 `"$1"` 인자로만 들어간다.
+
+### 시험 결과 저장 (`UpgradeTestStore`)
+
+- 마이그레이션 `0015`의 `upgrade_tests`에 생태계(릴리스 포함), 패키지, 고친 버전마다 하나를 남긴다. 같은 것이 다른 서버에 있으면 다시 시험하지 않는다.
+- `passed`와 `failed`만 남긴다. `unknown`은 나중에 시험 환경을 갖추면 다시 시험할 수 있게 남기지 않는다.
+- 앱 역할은 읽기와 추가만 한다(`grant_log`). 이미 있으면 처음 것이 남는다.
+- 시간이 아니라 고친 버전 수만큼 늘어나서 파티션을 나누지 않는다.
+- 남기지 못해도 결과는 돌려준다. 다음에 다시 시험할 뿐이다. 로그에는 오류 종류만 남긴다.
+- 저장소의 내용은 시간이 지나며 바뀌지만, 결과를 다시 시험하는 기간은 아직 정하지 않았다.
