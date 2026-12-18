@@ -18,6 +18,7 @@ from agent.servers import ServerError
 from agent.storage import DatabaseError
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
+from agent.web.content_security_policy import ContentSecurityPolicy
 from agent.web.model_routes import model_router
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
@@ -46,6 +47,7 @@ def create_app(
     availability = ModelAvailability()
     app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None, lifespan=availability.lifespan)
     app.add_middleware(RequestGuard, hosts=hosts)
+    app.add_middleware(ContentSecurityPolicy)
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)

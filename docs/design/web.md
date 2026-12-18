@@ -14,7 +14,7 @@
 | 대화 스트리밍, 결과 알림 | SSE (Server-Sent Events) |
 | API 타입 | FastAPI가 만든 OpenAPI에서 `openapi-typescript`로 생성 |
 | 서버 데이터 조회 | TanStack Query |
-| 모델 답 표시 | `react-markdown`과 `remark-gfm`(표), HTML 해석은 끈다 |
+| 모델 답 표시 | `react-markdown`과 `remark-gfm`(표), HTML 해석은 끄고 이미지는 글자로 보여 준다 |
 | 아이콘 | `lucide-react`, 제공사 표시는 `@lobehub/icons-static-svg` |
 | 글꼴 | IBM Plex Sans KR, 코드에는 IBM Plex Mono |
 | 화면 문구 | `i18next`, `react-i18next`. 언어마다 JSON 파일 하나 |
@@ -119,6 +119,8 @@ Claude와 ChatGPT의 대화 화면을 참고했다.
 
 - API 키와 SSH 키는 브라우저로 보내지 않는다 (WEB-01).
 - 모델이 쓴 글은 HTML로 해석하지 않는다 (SEC-06).
+- 모델이 쓴 이미지는 불러오지 않고 `![글](주소)` 모양 그대로 보여 준다. 불러오면 모델이 정한 주소로 요청이 나가고, 주소에 모델이 아는 것을 실을 수 있다 (#133).
+- 모든 응답에 Content-Security-Policy를 붙여, 화면이 이 앱 밖의 주소에서 아무것도 불러오지 않게 한다. 빌드가 아이콘과 작은 글꼴을 `data:` 주소로 넣으므로 이미지와 글꼴에는 `data:`도 허용한다 (#133).
 - 상태를 바꾸는 요청은 `X-Vuln-Agent` 헤더가 있어야 받는다. 다른 사이트는 이 헤더를 보낼 수 없다 (CSRF).
 - 요청의 호스트 이름은 `127.0.0.1`과 `localhost`만 받는다. VS Code 포트 포워딩처럼 믿는 프록시가 다른 이름을 쓰면 `vuln-agent web --allow-host 이름`으로 더한다.
 - 활성화 같은 결정은 관리자 API로만 저장소에 쓴다. 대화의 재개 값은 결정으로 쓰지 않는다 (SRV-04).

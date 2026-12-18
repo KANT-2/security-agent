@@ -20,4 +20,6 @@ class SlackChannel(NotificationChannel):
         text = f"*{notification.title}*\n{notification.body}"
         # Scanned servers control parts of the text, so show <!channel> and fake links literally.
         text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        await post_json(self.label, os.environ["SLACK_WEBHOOK_URL"], {"text": text})
+        # Slack fetches the addresses in a message to preview them, before anyone reads it (#133).
+        payload = {"text": text, "unfurl_links": False, "unfurl_media": False}
+        await post_json(self.label, os.environ["SLACK_WEBHOOK_URL"], payload)
