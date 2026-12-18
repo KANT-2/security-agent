@@ -67,11 +67,16 @@ def test_two_guides_of_one_name_are_refused():
 def test_the_guides_in_the_repository_load():
     book = GuideBook.load()
     assert "server-registration" in book.descriptions()
+    guide = book.get("server-registration")
+    assert guide is not None
+    assert "no CSV import or bulk registration menu" in guide.body
 
 
 def test_prompt_lists_the_guides_without_their_bodies():
     prompt = PromptBuilder([*TOOLS, guide_tool(BOOK)], guides=BOOK.descriptions()).build()
     assert "- read_guide:" in prompt
+    assert "Before answering a product how-to question, call this tool" in prompt
+    assert "without suggesting an unverified menu or feature" in prompt
     assert "  - server-registration: How to register a server." in prompt
     assert "Open the screen." not in prompt
 
@@ -102,18 +107,25 @@ def test_guide_body_reaches_the_model_only_when_read(start, add_model):
     call = AIMessage(
         "", tool_calls=[{"name": "read_guide", "args": {"name": "server-registration"}, "id": "1"}]
     )
-    model = add_model("a", AIMessage("Scanned."), call, AIMessage("Open the screen."))
+    model = add_model(
+        "a", AIMessage("Scanned."), call, AIMessage("Open the screen."), AIMessage("5")
+    )
     assistant = start(model, BOOK)
     asyncio.run(assistant.ask("t", "Scan web1"))
     asyncio.run(assistant.ask("t", "How do I add a server?"))
-    first, *_, last = add_model.sent
+    asyncio.run(assistant.ask("t", "What is 2 + 3?"))
+    first, before_read, after_read, next_turn = add_model.sent
     assert "read_guide" in add_model.tools[0]
     assert not any("Open the screen." in str(m.content) for m in first)
     [system, *_] = first
     assert isinstance(system, SystemMessage)
     assert "server-registration" in system.content
-    [read] = [m for m in last if isinstance(m, ToolMessage)]
+    [read] = [m for m in after_read if isinstance(m, ToolMessage)]
     assert read.content == "Open the screen.\n"
+    rule = "Use the product guide returned in this turn to answer"
+    assert rule in after_read[0].text
+    assert rule not in before_read[0].text
+    assert rule not in next_turn[0].text
 
 
 def test_without_guides_there_is_no_guide_tool(start, add_model):
