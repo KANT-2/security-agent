@@ -16,6 +16,7 @@ export interface ListedConversation {
 
 interface Props {
   conversations: ListedConversation[]
+  loading?: boolean
   current: string | null
   /** Whether the servers page is open. */
   serversOpen: boolean
@@ -97,7 +98,9 @@ export function Sidebar(props: Props) {
           </section>
         ))}
         {more && <div ref={end} className="conversations-more" aria-hidden="true" />}
-        {conversations.length === 0 && <p className="conversations-empty">{t('sidebar.empty')}</p>}
+        {conversations.length === 0 && !failed && !props.loading && (
+          <p className="conversations-empty">{t('sidebar.empty')}</p>
+        )}
         {failed && <p className="conversations-empty">{t('sidebar.failed', { reason: failed })}</p>}
       </nav>
       <p className="sidebar-note">{t('sidebar.note')}</p>

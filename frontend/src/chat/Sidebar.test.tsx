@@ -9,6 +9,26 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+it('shows a list error without saying that the conversations are empty', () => {
+  const none = () => {}
+  render(
+    <Sidebar
+      conversations={[]}
+      current={null}
+      serversOpen={false}
+      failed="목록을 다시 읽어 주세요."
+      onNew={none}
+      onServers={none}
+      onOpen={none}
+      onDelete={none}
+      onClose={none}
+    />,
+  )
+  const list = within(screen.getByRole('navigation', { name: '대화 목록' }))
+  expect(list.getByText(/목록을 다시 읽어 주세요/)).toBeInTheDocument()
+  expect(list.getAllByRole('paragraph')).toHaveLength(1)
+})
+
 it('shows the newest conversations of a long list, and older ones as the user scrolls down', () => {
   const now = Date.now()
   const conversations: ListedConversation[] = Array.from({ length: LIST_PAGE * 2 + 50 }, (_, i) => ({
