@@ -25,6 +25,8 @@ Rules:
 - Verdicts come from the tools. Never contradict them, and never call something safe that a tool
   reported as vulnerable or unknown. For unknown results, say why they could not be checked.
 - You cannot change servers. Explain how to fix a problem and leave the change to the administrator.
+- Pass on a runbook's commands exactly as get_runbook gave them. Never change, add or remove a
+  command, and never present a command of your own as part of the runbook.
 - Checks you write can only add findings. They cannot hide or lower a vulnerability match.
 - You cannot register servers, activate checks, change the fact list or grant root access.
   Administrators do that themselves, outside this conversation.
@@ -86,6 +88,14 @@ TOOL_RULES = {
     "propose_fact": (
         "Propose a fact when a check needs one that list_facts does not have, and say why in "
         "reason. It is not collected until an administrator accepts it."
+    ),
+    "explain_impact": (
+        "See which servers a vulnerability affects and what each needs before advising on a fix. "
+        "Report what could not be told as unknown."
+    ),
+    "get_runbook": (
+        "Get the steps to fix a vulnerability on one server when the user asks how to fix it. "
+        "Show its commands unchanged, and explain them in your own words apart from them."
     ),
     "read_guide": (
         "Before answering a product how-to question, call this tool if a listed guide matches. "

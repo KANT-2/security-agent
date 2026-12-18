@@ -124,6 +124,15 @@ vuln-agent server test web1
 # /opt와 /usr/local의 프로그램, 컨테이너는 대조하지 않고 "Not checked"에 보입니다.
 vuln-agent scan web1
 
+# 취약점이 어느 서버에 영향을 주는지, 서버마다 무엇이 필요한지 봅니다. 저장된 결과만 읽습니다.
+vuln-agent impact CVE-2024-6387
+
+# 고치는 작업 지시서를 출력합니다. 에이전트는 아무것도 실행하지 않고, 관리자가 검토해 실행합니다.
+# 서버를 생략하면 영향받는 모든 서버의 지시서가 나옵니다. --explain은 VULN_AGENT_TASK_MODEL의
+# 모델이 쓴 설명을 명령과 따로 붙입니다. VULN_AGENT_UPGRADE_TEST_RUNTIME을 docker나 podman으로
+# 두면 고친 버전으로의 업그레이드를 컨테이너에서 미리 모의 실행합니다.
+vuln-agent runbook CVE-2024-6387 web1
+
 # LLM이 작성한 점검을 활성화합니다. 모든 서버에 적용하거나, 한 서버에만 적용하거나, 넘깁니다.
 vuln-agent check list
 vuln-agent check show ports 2

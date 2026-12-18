@@ -18,13 +18,24 @@ from agent.assistant import (
     TaskBudget,
     ToolCallLog,
     build_tools,
+    remediation_tools,
 )
 from agent.checks import CheckLanguage, CheckStore
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
+from agent.remediation import (
+    NOT_IN_CONVERSATION,
+    ImpactAnalyzer,
+    NoUpgradeTester,
+    Remediation,
+    RunbookWriter,
+    UpgradeAnalyzer,
+    UpgradeTestStore,
+    upgrade_tester,
+)
 from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan, SuppressionStore
 from agent.servers import Server, ServerError, ServerStore, check_key_file
-from agent.settings import task_model, task_timeout
+from agent.settings import task_model, task_timeout, upgrade_test_runtime
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import PreferenceStore, UserStore
@@ -65,12 +76,30 @@ class Application:
             AdvisoryUpdater(OsvClient(), advisories),
             Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
+        reports = ReportStore(database)
         self.scheduled_scan = ScheduledScan(
             self.servers,
             self.scanner,
-            ReportStore(database),
+            reports,
             NotificationLog(database),
             self.suppressions,
+        )
+        # What fixing a vulnerability takes, read from stored findings (#34). A runtime setting
+        # that cannot be used leaves simulations unknown with its reason, and stops nothing else.
+        try:
+            tester = upgrade_tester(upgrade_test_runtime())
+        except ValueError as error:
+            tester = NoUpgradeTester(str(error))
+        tests = UpgradeTestStore(database)
+        self.remediation = Remediation(
+            self.servers,
+            ImpactAnalyzer(reports, self.snapshots, self.facts, self.suppressions, advisories),
+            RunbookWriter(UpgradeAnalyzer(tester, tests)),
+            advisories,
+            # The agent reads kept simulations only, and starts no container (#137).
+            stored_runbooks=RunbookWriter(
+                UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
+            ),
         )
 
     def register(self, server: Server, *, actor: int | None = None) -> None:
@@ -136,7 +165,10 @@ class Application:
         self, model: str, checkpointer: BaseCheckpointSaver[Any], effort: str | None = None
     ) -> Assistant:
         """effort is the reasoning effort the user picked; None keeps the model's default."""
-        tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
+        tools = [
+            *build_tools(self.servers, self.facts, self.checks, self.scanner),
+            *remediation_tools(self.remediation),
+        ]
         return Assistant(
             model,
             tools,

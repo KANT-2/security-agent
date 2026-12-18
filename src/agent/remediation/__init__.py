@@ -9,10 +9,13 @@ from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
-from agent.remediation.no_upgrade_tester import NoUpgradeTester
+from agent.remediation.impact_text import format_impact
+from agent.remediation.no_upgrade_tester import NOT_IN_CONVERSATION, NoUpgradeTester
 from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
 from agent.remediation.registry import package_manager, upgrade_tester
+from agent.remediation.remediation import Remediation
+from agent.remediation.remediation_error import RemediationError
 from agent.remediation.restart import Restart
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_step import RunbookStep
@@ -28,6 +31,7 @@ from agent.remediation.upgrade_test_store import UpgradeTestStore
 from agent.remediation.upgrade_tester import UpgradeTester
 
 __all__ = [
+    "NOT_IN_CONVERSATION",
     "ChangeKind",
     "ContainerRuntime",
     "ContainerUpgradeTester",
@@ -35,6 +39,8 @@ __all__ = [
     "ImpactAnalyzer",
     "NoUpgradeTester",
     "PackageManager",
+    "Remediation",
+    "RemediationError",
     "Restart",
     "Runbook",
     "RunbookStep",
@@ -48,6 +54,7 @@ __all__ = [
     "UpgradeTest",
     "UpgradeTestStore",
     "UpgradeTester",
+    "format_impact",
     "is_safe_package",
     "package_manager",
     "upgrade_tester",

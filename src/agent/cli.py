@@ -11,12 +11,20 @@ from dotenv import find_dotenv, load_dotenv
 
 from agent.access import HostKey, render_root_helper
 from agent.application import Application
+from agent.assistant import ModelCallLog, RunbookExplainer
 from agent.checks import CheckError
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
+from agent.remediation import RemediationError, format_impact
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError, check_key_file
-from agent.settings import data_dir, database_app_role, database_owner_url, database_url
+from agent.settings import (
+    data_dir,
+    database_app_role,
+    database_owner_url,
+    database_url,
+    task_model,
+)
 from agent.storage import MONTHS_KEPT, Database, DatabaseError, archive_partitions, upgrade
 from agent.users import UserError
 from agent.web import LOCAL_HOSTS, create_app
@@ -114,6 +122,25 @@ async def scan(app: Application, args: argparse.Namespace) -> None:
     names = args.names or [server.name for server in app.servers.all()]
     for report in await app.scanner.scan(names):
         print(format_report(report))
+
+
+async def show_impact(app: Application, args: argparse.Namespace) -> None:
+    """The servers a vulnerability affects and what each needs (#59, #62)."""
+    print(_shown_lines(format_impact(app.remediation.impact(args.advisory))))
+
+
+async def show_runbook(app: Application, args: argparse.Namespace) -> None:
+    """The runbook of each affected server, or of one (#61, #62). It is printed, never run.
+
+    With --explain, the model of VULN_AGENT_TASK_MODEL adds an explanation apart from the
+    commands. Without it, no model is called.
+    """
+    runbooks = app.remediation.runbooks_for(args.advisory, args.server)
+    explainer = RunbookExplainer(task_model(), ModelCallLog(app.database)) if args.explain else None
+    for runbook in runbooks:
+        if explainer is not None:
+            runbook = await explainer.explain(runbook, app.remediation.summary(runbook))
+        print(_shown_lines(runbook.markdown()))
 
 
 async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
@@ -223,6 +250,11 @@ def _describe_fact(spec: FactSpec) -> str:
     return "  ".join(_shown(part) for part in parts if not part.endswith("="))
 
 
+def _shown_lines(text: str) -> str:
+    """Like _shown, line by line: the text may hold data from servers or a model (SEC-06)."""
+    return "\n".join(_shown(line) for line in text.splitlines())
+
+
 def _shown(text: str) -> str:
     """Escape control characters in text the model may have written (SEC-06)."""
     return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
@@ -290,6 +322,23 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser = commands.add_parser("scan", help="collect servers and report vulnerabilities")
     scan_parser.add_argument("names", nargs="*", metavar="NAME", help="default: all servers")
     scan_parser.set_defaults(handler=scan)
+
+    impact = commands.add_parser(
+        "impact", help="show the servers a vulnerability affects and what each needs"
+    )
+    impact.add_argument("advisory", metavar="ADVISORY", help="a CVE or OSV id")
+    impact.set_defaults(handler=show_impact)
+    runbook = commands.add_parser(
+        "runbook", help="print what to run to fix a vulnerability; nothing is run"
+    )
+    runbook.add_argument("advisory", metavar="ADVISORY", help="a CVE or OSV id")
+    runbook.add_argument("server", nargs="?", metavar="SERVER", help="default: every one affected")
+    runbook.add_argument(
+        "--explain",
+        action="store_true",
+        help="add an explanation by the model of VULN_AGENT_TASK_MODEL",
+    )
+    runbook.set_defaults(handler=show_runbook)
 
     scheduled = commands.add_parser(
         "scheduled-scan", help="scan all servers and report new results"
@@ -364,6 +413,7 @@ def main() -> int:
         DatabaseError,
         UserError,
         ValueError,
+        RemediationError,
     ) as error:
         print(f"vuln-agent: {error}", file=sys.stderr)
         return 1
