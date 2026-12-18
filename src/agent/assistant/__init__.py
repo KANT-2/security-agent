@@ -5,6 +5,7 @@ from agent.assistant.attempt_history import AttemptHistory
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_attempt import ClassificationAttempt
+from agent.assistant.classification_decision import ClassificationDecision
 from agent.assistant.classification_message import classification_message
 from agent.assistant.classification_request import ClassificationRequest
 from agent.assistant.classification_round import ClassificationRound
@@ -54,6 +55,7 @@ __all__ = [
     "AttemptKind",
     "ClassificationAnswer",
     "ClassificationAttempt",
+    "ClassificationDecision",
     "ClassificationRequest",
     "ClassificationRound",
     "ClassificationRoundResult",

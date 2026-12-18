@@ -14,7 +14,7 @@ _WHY = {
 
 # Each answer's title, and what follows its count. The #67 design also tells, for "no further
 # check needed", that the answer can be changed. That waits until an administrator has a way to
-# change it (#65, #29; proposal).
+# change it: the store can keep it (#65), but no screen or API calls it yet (#29; proposal).
 _ANSWERS = (
     (Triage.CHECK_NEEDED, "Check needed", ""),
     (Triage.MATCHING_IS_ENOUGH, "Matching is enough", ""),
@@ -47,11 +47,12 @@ def classification_message(classified: ClassifiedEvent) -> str:
 
     Everything in it comes from code: the kind of the event, the advisory IDs of each answer
     with the registered names of the servers they were found on, the packages and installed
-    versions, and for a failure only its kind and how many there were in a row. No text a model
-    wrote is in it, neither the reason nor an invalid reply nor a refusal's reason (proposal,
-    #67 question 4): the classification history keeps those. Nor is an address, or where a
-    package was found, which can hold one: the message may reach a model in a conversation that
-    follows it (WEB-02, SEC-04).
+    versions, the login of the administrator who set an answer (proposal), and for a failure
+    only its kind and how many there were in a row. No text a model wrote is in it, neither the
+    reason nor an invalid reply nor a refusal's reason (proposal, #67 question 4): the
+    classification history keeps those. Nor is an administrator's note, which may name a server
+    or an address (#67 design). Nor is an address, or where a package was found, which can hold
+    one: the message may reach a model in a conversation that follows it (WEB-02, SEC-04).
 
     It is plain text, to be shown exactly as it is: IDs and package names come from outside
     (SEC-06), and Markdown or HTML in them is not escaped. Characters that do not print in them,
@@ -64,11 +65,16 @@ def classification_message(classified: ClassifiedEvent) -> str:
     why = _WHY.get(event.kind, _line(str(event.kind)))
     groups = [f"Classification after {why}: {_count(count, 'vulnerability', 'vulnerabilities')}."]
     by_code = {storable_text(advisory_id) for advisory_id in classified.by_code}
+    by_admin = {storable_text(decision.advisory_id): decision for decision in classified.decided}
     for triage, title, after in _ANSWERS:
-        items = [
-            _item(event, advisory_id, _CODE if storable_text(advisory_id) in by_code else "")
-            for advisory_id in classified.answered(triage)
-        ]
+        items = []
+        for advisory_id in classified.answered(triage):
+            cleaned = storable_text(advisory_id)
+            decision = by_admin.get(cleaned)
+            if decision is not None and decision.triage is triage:
+                items.append(_item(event, advisory_id, by=decision.actor))
+            else:
+                items.append(_item(event, advisory_id, _CODE if cleaned in by_code else ""))
         groups.append(_group(f"{title} ({len(items)}){after}:", items))
     result = classified.result
     groups.append(
@@ -99,9 +105,13 @@ def _group(title: str, items: list[str]) -> str:
     return "\n".join((title, *items)) if items else ""
 
 
-def _item(event: AdvisoryEvent, advisory_id: str, note: str = "") -> str:
-    """One vulnerability on one line: its ID, a note, then where it was found."""
-    text = f"- {_line(advisory_id)}" + (f", {note}" if note else "")
+def _item(event: AdvisoryEvent, advisory_id: str, note: str = "", *, by: str = "") -> str:
+    """One vulnerability on one line: its ID, who decided it, a note, then where it was found."""
+    text = f"- {_line(advisory_id)}"
+    if by:
+        text += f" (decided by {_line(by)})"
+    if note:
+        text += f", {note}"
     # The location is left out: a path can hold an address (SEC-04).
     places = dict.fromkeys(
         f"{_line(package.server)} ({_line(package.ecosystem)} {_line(package.package)}"

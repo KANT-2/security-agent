@@ -2,6 +2,7 @@ from collections.abc import Sequence
 
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_attempt import ClassificationAttempt
+from agent.assistant.classification_decision import ClassificationDecision
 from agent.assistant.classification_request import ClassificationRequest
 from agent.assistant.classification_round import ClassificationRound
 from agent.assistant.classified_event import ClassifiedEvent
@@ -15,8 +16,12 @@ ONLY_IN_KEV = 1
 class Classifier:
     """Classifies the vulnerabilities of one event (#32, AGT-05 step 3).
 
-    Code answers MAL- records. A vulnerability answered before with the same fingerprint is not
-    asked again (AGT-05); one that only failed before is, until it needs a person (#66). The rest
+    An answer an administrator set comes first: that vulnerability is not asked, whatever its
+    fingerprint, so the model cannot overwrite it (#65), and it is never counted towards needing
+    a person (#66). Code answers every MAL- record, one an administrator set an answer for too
+    (AGT-05, 12/16 decision 9 on #49): whether an administrator's answer should count for them
+    is not decided. A vulnerability answered before with the same fingerprint is not asked
+    again (AGT-05); one that only failed before is, until it needs a person (#66). The rest
     go to one classification round, new ones before those only in KEV: the round asks group 0
     before group 1 even when some new ones failed with errors before, so a round's limit leaves
     KEV ones for later first (12/16 decision on #49). Only public vulnerability data reaches the
@@ -27,6 +32,8 @@ class Classifier:
         self.round = round
 
     async def classify(self, event: AdvisoryEvent) -> ClassifiedEvent:
+        history = self.round.history
+        decided: list[ClassificationDecision] = []
         earlier: list[ClassificationAttempt] = []
         to_ask: list[ClassificationRequest] = []
         groups = [(advisory, NEW) for advisory in event.new]
@@ -38,14 +45,17 @@ class Classifier:
             if request.advisory_id in asked:
                 continue
             asked.add(request.advisory_id)
-            attempts = self.round.history.attempts(request.advisory_id, request.fingerprint)
+            if (decision := history.decision(request.advisory_id)) is not None:
+                decided.append(decision)
+                continue
+            attempts = history.attempts(request.advisory_id, request.fingerprint)
             if (answer := _latest_answer(attempts)) is not None:
                 earlier.append(answer)
             else:
                 to_ask.append(request)
         result = await self.round.run(to_ask)
         by_code = tuple(advisory.id for advisory in event.malicious)
-        return ClassifiedEvent(event, by_code, tuple(earlier), result)
+        return ClassifiedEvent(event, by_code, tuple(earlier), result, tuple(decided))
 
 
 def _latest_answer(attempts: Sequence[ClassificationAttempt]) -> ClassificationAttempt | None:
