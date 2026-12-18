@@ -57,10 +57,14 @@ def _zypper(package: str, version: str) -> list[str]:
 
 
 def _pip(package: str, version: str) -> list[str]:
+    # Even a dry run builds a source distribution to read its dependencies, which runs code from
+    # the package. Wheels only: a version without one is reported as not found, and so unknown.
     return [
         "pip",
         "install",
         "--dry-run",
+        "--only-binary",
+        ":all:",
         "--quiet",
         "--no-input",
         "--disable-pip-version-check",
@@ -71,7 +75,16 @@ def _pip(package: str, version: str) -> list[str]:
 
 
 def _npm(package: str, version: str) -> list[str]:
-    return ["npm", "install", "--dry-run", "--no-audit", "--no-fund", f"{package}@{version}"]
+    # No install scripts: nothing from the package runs.
+    return [
+        "npm",
+        "install",
+        "--dry-run",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        f"{package}@{version}",
+    ]
 
 
 # The command and the reading of its output, by the ecosystem without its release.

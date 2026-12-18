@@ -104,9 +104,10 @@
 | Rocky Linux, AlmaLinux | `rockylinux/rockylinux:<주 버전>`, `almalinux:<주 버전>` | 같음 |
 | openSUSE | `opensuse/leap:<릴리스>`, `opensuse/tumbleweed` | `zypper install --dry-run <패키지>=<버전>` |
 | Alpine | `alpine:<릴리스>` | `apk update` 뒤 `apk add --simulate <패키지>=<버전>` |
-| PyPI | `python:3-slim` | `pip install --dry-run --report - <패키지>==<버전>` |
-| npm | `node:lts-slim` | `npm install --dry-run <패키지>@<버전>` |
+| PyPI | `python:3-slim` | `pip install --dry-run --only-binary :all: --report - <패키지>==<버전>` |
+| npm | `node:lts-slim` | `npm install --dry-run --ignore-scripts <패키지>@<버전>` |
 
+- 컨테이너에서 패키지의 코드는 돌리지 않는다. pip는 모의 실행에서도 소스 배포판(sdist)을 빌드해 의존성을 읽고, 빌드하면 패키지의 코드가 돈다. 그래서 wheel만 쓰고, wheel이 없는 버전은 저장소에 없는 것과 같이 `확인 불가`다. npm은 설치 스크립트를 끈다.
 - Ubuntu Pro와 SUSE Linux Enterprise는 구독이 있어야 저장소를 쓸 수 있어 이미지가 없다. `확인 불가`다.
 - 결과는 세 가지다(`SimulationOutcome`).
   - `passed`: 패키지 관리자가 설치할 수 있다고 했다.

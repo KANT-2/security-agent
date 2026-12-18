@@ -289,6 +289,21 @@ def test_apk_zypper_pip_and_npm_plans_are_read():
         assert (simulation.outcome, changes) == (SimulationOutcome.PASSED, expected), ecosystem
 
 
+def test_language_packages_are_resolved_without_running_their_code():
+    # A source distribution runs its build code even in pip's dry run.
+    runtime = FakeRuntime(
+        ContainerRun(1, "", "ERROR: Could not find a version that satisfies the requirement"),
+        ContainerRun(0, "add left-pad 1.3.0\n"),
+    )
+    tester = ContainerUpgradeTester(runtime)
+    pip = tester.simulate(UpgradeTarget("PyPI", "sdist-only", "1.0"))
+    tester.simulate(UpgradeTarget("npm", "left-pad", "1.3.0"))
+    [(_, pip_command), (_, npm_command)] = runtime.calls
+    assert pip_command[pip_command.index("--only-binary") + 1] == ":all:"
+    assert "--ignore-scripts" in npm_command
+    assert pip.outcome is SimulationOutcome.UNKNOWN
+
+
 def test_container_runtime_passes_arguments_without_a_shell(monkeypatch):
     seen = {}
 
