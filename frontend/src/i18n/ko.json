@@ -45,10 +45,10 @@
     "startFailed": "대화를 시작하지 못했습니다. {{reason}}",
     "suggestions": "질문 예시",
     "suggestion": {
-      "explain": "{{server}}의 최근 점검 결과를 설명해 줘",
+      "explain": "{{server}}의 최근 점검 결과를 설명해 주세요",
       "liveServer": "등록한 실서버를 점검하고 결과를 확인하는 방법을 알려 주세요",
       "registration": "리눅스 서버를 안전하게 등록하는 방법을 알려 주세요",
-      "facts": "사실 목록에 어떤 항목이 있는지 알려 줘"
+      "facts": "사실 목록에 어떤 항목이 있는지 알려 주세요"
     }
   },
   "composer": {
