@@ -1,6 +1,7 @@
 import re
 from dataclasses import replace
 
+from agent.remediation.change_kind import ChangeKind
 from agent.remediation.impact import Impact
 from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
@@ -9,15 +10,22 @@ from agent.remediation.restart import Restart
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_step import RunbookStep
 from agent.remediation.server_impact import ServerImpact
+from agent.remediation.simulation import Simulation
 from agent.remediation.upgrade_analyzer import UpgradeAnalyzer
+from agent.remediation.upgrade_test import UpgradeTest
 from agent.results import FixStatus
 
-# What stands in a command for a value from the server that may not go into one (SEC-06).
-PACKAGE_PLACEHOLDER = "<check the package name>"
-VERSION_PLACEHOLDER = "<check the version>"
+# What a runbook's text shows for a value from a server that may not be shown as it is (SEC-06).
+# Never in a command: a value that may not go into one leaves the command out instead.
+PACKAGE_PLACEHOLDER = "[check the package name]"
+VERSION_PLACEHOLDER = "[check the version]"
 UNSAFE = (
-    "The package name or a version from the server has characters a command may not hold, so a"
-    " placeholder stands in its place: check it on the server."
+    "The package name or the fixed version has characters a command may not hold, so no command"
+    " was made: check the package on the server, and upgrade it yourself."
+)
+UNSAFE_PREVIOUS = (
+    "The installed version has characters a command may not hold, so no rollback command was"
+    " made: note the installed version on the server before upgrading."
 )
 NO_FIX = (
     "No fixed version is available yet, so there is nothing to upgrade to. Look for a"
@@ -29,8 +37,41 @@ PRO_ONLY = (
     " it, or look for a mitigation."
 )
 NO_MANAGER = "No commands are known for {ecosystem}: upgrade it to {version} as it was installed."
+# A malicious package is removed, never upgraded or rolled back to (#136).
+MALICIOUS_NOT_TESTED = "not tested: a malicious package is removed, not upgraded"
+REMOVE_NOTES = (
+    (
+        "Remove it wherever it is declared too: requirements, package.json, lock files and images."
+        " Otherwise the next install or deploy brings it back."
+    ),
+    "The verify command should list nothing once it is removed.",
+)
+UNSAFE_REMOVE = (
+    "The package name has characters a command may not hold, so no command was made: find the"
+    " package on the server, and remove it yourself."
+)
+NO_REMOVER = "No commands are known for {ecosystem}: remove it as it was installed."
+RESPONSE = (
+    (
+        "Treat the server as compromised: the package's code may already have run with the rights of"
+        " what installed or loaded it."
+    ),
+    (
+        "Rotate every secret that code could read: API keys, tokens, passwords and keys in the"
+        " application's environment and files, and the credentials of whoever installed it."
+    ),
+    (
+        "Look for what it may have left: unknown processes, cron jobs, systemd units, SSH"
+        " authorized_keys, and connections to unknown hosts."
+    ),
+    "If anything is found, or it cannot be ruled out, rebuild the server from a known good image.",
+    "Find how it came in, such as a dependency or a mistyped name, so it is not installed again.",
+)
 # Names that may stand in Markdown and commands as they are: registered names, ids and services.
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@:+-]*")
+# A package or version from a server that may be shown in text: one word, without Markdown code.
+_SHOWN = re.compile(r"[A-Za-z0-9@~_][A-Za-z0-9._@:+/~^!-]*")
+_ECOSYSTEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:+-]*")
 # A location of a language package that may be shown as it is: a plain absolute path.
 _PATH = re.compile(r"/[A-Za-z0-9._@+/-]*")
 
@@ -40,7 +81,9 @@ class RunbookWriter:
 
     Code makes every command from the impact (#59) and the upgrade test (#60). No model takes
     part, and the agent runs none of it (AGT-02, AGT-03). Values from servers go into commands
-    only if they pass is_safe_package; otherwise a placeholder stands in their place (SEC-06).
+    only if they pass is_safe_package, or the command is left out; in text, a value that is not
+    one plain word shows as a placeholder (SEC-06). A malicious package gets commands that remove
+    it and steps for a compromised server, never an upgrade.
     """
 
     def __init__(self, upgrades: UpgradeAnalyzer) -> None:
@@ -56,56 +99,119 @@ class RunbookWriter:
         found = [s for s in impact.servers if s.server == server]
         if not found:
             raise LookupError(f"{impact.advisory_id} does not affect {server}")
-        steps = tuple(self._step(s) for s in found)
-        restart, notes = _restart(found)
         advisory = impact.advisory_id if _NAME.fullmatch(impact.advisory_id) else "the advisory"
         name = server if _NAME.fullmatch(server) else "<server>"
+        if impact.malicious:
+            steps = tuple(_removal(s) for s in found)
+            restart: tuple[str, ...] = ()
+            notes = tuple(
+                f"Restart or stop what loaded {_package(s)}: its code runs until then."
+                for s in found
+            )
+            done = "After removing it"
+        else:
+            steps = tuple(self._step(s) for s in found)
+            restart, notes = _restart(found)
+            done = "After the upgrade and restart"
         check = (
-            f"After the upgrade and restart, run `vuln-agent scan {name}` and check that"
-            f" {advisory} is no longer listed for {name}."
+            f"{done}, run `vuln-agent scan {name}` and check that {advisory} is no longer listed"
+            f" for {name}."
         )
-        return Runbook(impact.advisory_id, server, steps, restart, notes, check)
+        response = RESPONSE if impact.malicious else ()
+        return Runbook(
+            impact.advisory_id,
+            server,
+            steps,
+            restart,
+            notes,
+            check,
+            malicious=impact.malicious,
+            response=response,
+        )
 
     def _step(self, found: ServerImpact) -> RunbookStep:
-        test = self.upgrades.test(found)
-        base = RunbookStep(
-            found.package,
-            found.ecosystem,
-            found.version,
-            found.fixed_version,
-            found.fix,
-            test,
-        )
+        base = _shown(found, self.upgrades.test(found))
         if found.fix is FixStatus.UBUNTU_PRO_ONLY:
             return _with(base, notes=(PRO_ONLY,))
         if found.fix is not FixStatus.AVAILABLE or not found.fixed_version:
             return _with(base, notes=(NO_FIX,))
         manager = package_manager(found.ecosystem)
         if manager is None:
-            note = NO_MANAGER.format(ecosystem=found.ecosystem, version=found.fixed_version)
+            note = NO_MANAGER.format(ecosystem=base.ecosystem, version=base.fixed_version)
             return _with(base, notes=(note,))
         return _commands(base, manager, found)
 
 
+def _shown(found: ServerImpact, test: UpgradeTest) -> RunbookStep:
+    """A step whose package, versions and ecosystem may be shown in Markdown as they are."""
+    fixed = found.fixed_version
+    return RunbookStep(
+        _package(found),
+        found.ecosystem if _ECOSYSTEM.fullmatch(found.ecosystem) else "[check the ecosystem]",
+        _version(found.version),
+        _version(fixed) if fixed else None,
+        found.fix,
+        test,
+    )
+
+
+def _package(found: ServerImpact) -> str:
+    return found.package if _SHOWN.fullmatch(found.package) else PACKAGE_PLACEHOLDER
+
+
+def _version(version: str) -> str:
+    return version if _SHOWN.fullmatch(version) else VERSION_PLACEHOLDER
+
+
 def _commands(base: RunbookStep, manager: PackageManager, found: ServerImpact) -> RunbookStep:
-    ecosystem, fixed = found.ecosystem, found.fixed_version or ""
-    package = found.package
-    safe = is_safe_package(ecosystem, package, fixed)
-    previous_safe = is_safe_package(ecosystem, package, found.version)
-    name = package if safe else PACKAGE_PLACEHOLDER
-    version = fixed if safe else VERSION_PLACEHOLDER
-    previous = found.version if previous_safe else VERSION_PLACEHOLDER
-    notes = tuple(n.format(package=name, version=version, previous=previous) for n in manager.notes)
-    if not (safe and previous_safe):
-        notes = (UNSAFE, *notes)
+    ecosystem, package, fixed = found.ecosystem, found.package, found.fixed_version or ""
+    notes = tuple(
+        n.format(package=base.package, version=base.fixed_version, previous=base.installed_version)
+        for n in manager.notes
+    )
     if found.location and _PATH.fullmatch(found.location):
         notes = (f"Installed at {found.location}.", *notes)
+    if not is_safe_package(ecosystem, package, fixed):
+        return _with(base, notes=(UNSAFE, *notes))
+    previous = found.version
+    rollback = manager.commands(manager.rollback, package, fixed, previous)
+    if not is_safe_package(ecosystem, package, previous):
+        rollback, notes = (), (UNSAFE_PREVIOUS, *notes)
     return _with(
         base,
-        upgrade=manager.commands(manager.upgrade, name, version, previous),
-        verify=manager.commands(manager.verify, name, version, previous),
-        rollback=manager.commands(manager.rollback, name, version, previous),
+        upgrade=manager.commands(manager.upgrade, package, fixed, previous),
+        verify=manager.commands(manager.verify, package, fixed, previous),
+        rollback=rollback,
         notes=notes,
+    )
+
+
+def _removal(found: ServerImpact) -> RunbookStep:
+    """The step that removes a malicious package. Nothing is simulated: there is no upgrade."""
+    test = UpgradeTest(
+        found.server,
+        found.ecosystem,
+        found.package,
+        found.version,
+        None,
+        ChangeKind.UNKNOWN,
+        Simulation.unknown(MALICIOUS_NOT_TESTED),
+    )
+    base = _shown(found, test)
+    notes: tuple[str, ...] = ()
+    if found.location and _PATH.fullmatch(found.location):
+        notes = (f"Installed at {found.location}.",)
+    manager = package_manager(found.ecosystem)
+    if manager is None:
+        return _with(base, notes=(*notes, NO_REMOVER.format(ecosystem=base.ecosystem)))
+    # The version is not in the remove commands, but must still be one a command could hold.
+    if not is_safe_package(found.ecosystem, found.package, "0"):
+        return _with(base, notes=(*notes, UNSAFE_REMOVE))
+    return _with(
+        base,
+        remove=manager.commands(manager.remove, found.package, "", ""),
+        verify=manager.commands(manager.verify, found.package, "", ""),
+        notes=(*notes, *REMOVE_NOTES),
     )
 
 
@@ -119,6 +225,7 @@ def _restart(found: list[ServerImpact]) -> tuple[tuple[str, ...], tuple[str, ...
             items.append(item)
 
     for impact in found:
+        package = _package(impact)
         match impact.restart:
             case Restart.REBOOT:
                 add(notes, "Reboot in a maintenance window: the new kernel runs only after it.")
@@ -130,16 +237,16 @@ def _restart(found: list[ServerImpact]) -> tuple[tuple[str, ...], tuple[str, ...
                     add(commands, f"sudo systemctl restart {service}")
                     add(commands, f"systemctl is-active {service}")
                 if not services:
-                    add(notes, f"Restart the services of {impact.package}: none could be read.")
+                    add(notes, f"Restart the services of {package}: none could be read.")
             case Restart.LIBRARY_USERS:
                 manager = package_manager(impact.ecosystem)
-                add(notes, f"Restart every service that loaded the old {impact.package}.")
+                add(notes, f"Restart every service that loaded the old {package}.")
                 if manager is not None and manager.restart_check:
                     add(notes, f"`{manager.restart_check}` lists them.")
             case Restart.APPLICATION:
-                add(notes, f"Restart the application that uses {impact.package}.")
+                add(notes, f"Restart the application that uses {package}.")
             case _:
-                add(notes, f"Check which services use {impact.package}, and restart them.")
+                add(notes, f"Check which services use {package}, and restart them.")
     return tuple(commands), tuple(notes)
 
 

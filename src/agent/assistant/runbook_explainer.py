@@ -90,6 +90,7 @@ def _data(runbook: Runbook, summary: str) -> str:
     """What the model may know: no server name, address, location, service or command."""
     data: dict[str, Any] = {
         "vulnerability": runbook.advisory_id,
+        "malicious_package": runbook.malicious,
         "summary": summary,
         "packages": [
             {

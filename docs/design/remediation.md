@@ -155,22 +155,43 @@
 
 Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이다. 그래서 명령이 그 소스에서 만들어진 설치된 패키지들을 찾아 올린다.
 
-| 생태계 | 업그레이드 | 확인 | 되돌리기 |
-|---|---|---|---|
-| Debian, Ubuntu | `apt-get update` 뒤, `dpkg-query`로 그 소스의 바이너리를 찾아 `apt-get install --only-upgrade` | `dpkg-query`로 바이너리와 버전 | `apt-get install --allow-downgrades <바이너리>=<이전 버전>` |
-| Red Hat 계열 | `dnf upgrade -y '<패키지>-<버전>'` | `rpm -q` | `dnf downgrade` |
-| SUSE, openSUSE | `zypper refresh` 뒤, `rpm -qa`로 그 소스의 바이너리를 찾아 `zypper update` | `rpm -qa`와 소스 RPM | `zypper install --oldpackage` |
-| Alpine | `apk update` 뒤, 그 origin의 패키지를 찾아 `apk upgrade` | `apk list --installed` | `apk add '<바이너리>=<이전 버전>'` |
-| PyPI | `python3 -m pip install '<패키지>==<버전>'` | `pip show` | 이전 버전으로 설치 |
-| npm | `npm install '<패키지>@<버전>'` | `npm ls` | 이전 버전으로 설치 |
+| 생태계 | 업그레이드 | 확인 | 되돌리기 | 지우기(악성) |
+|---|---|---|---|---|
+| Debian, Ubuntu | `apt-get update` 뒤, `dpkg-query`로 그 소스의 바이너리를 찾아 `apt-get install --only-upgrade` | `dpkg-query`로 바이너리와 버전 | `apt-get install --allow-downgrades BINARY_PACKAGE=<이전 버전>` | 같은 바이너리를 `apt-get purge` |
+| Red Hat 계열 | `dnf upgrade '<패키지>-<버전>'` | `rpm -q` | `dnf downgrade` | `dnf remove` |
+| SUSE, openSUSE | `zypper refresh` 뒤, `rpm -qa`로 그 소스의 바이너리를 찾아 `zypper update` | `rpm -qa`와 소스 RPM | `zypper install --oldpackage` | 같은 바이너리를 `zypper remove` |
+| Alpine | `apk update` 뒤, 그 origin의 패키지를 찾아 `apk upgrade` | `apk list --installed` | `apk add 'BINARY_PACKAGE=<이전 버전>'` | 같은 패키지를 `apk del` |
+| PyPI | `python3 -m pip install '<패키지>==<버전>'` | `pip show` | 이전 버전으로 설치 | `pip uninstall` |
+| npm | `npm install '<패키지>@<버전>'` | `npm ls` | 이전 버전으로 설치 | `npm uninstall` |
+
+- 어느 명령도 `-y`를 붙이지 않는다. 관리자가 함께 바뀌는 패키지를 보고 고른다.
+- 소스 이름과 origin은 정규식이 아니라 `awk`의 칸 비교로 찾는다. `libstdc++`의 `+`가 정규식 문자로 읽히지 않게 하기 위해서다.
+- 되돌리기의 `BINARY_PACKAGE`는 확인 명령이 보여 주는 패키지마다 바꿔 쓴다. 셸 문법이 아닌 낱말이라, 그대로 복사해 실행해도 파일을 읽거나 만들지 않고 패키지를 찾지 못해 끝난다.
 
 - 고친 버전이 없으면(`none`) 명령을 넣지 않고 완화 방법을 찾아보라고 안내한다.
 - Ubuntu Pro에서만 있으면(`ubuntu pro only`) `pro attach`로 받거나 완화 방법을 찾으라고 안내한다.
 - 재시작할 서비스를 찾는 명령: `needrestart -r l`(apt), `dnf needs-restarting -s`, `zypper ps -s`.
 
+### 악성 패키지 (`MAL-`)
+
+악성 패키지는 고친 버전을 기다릴 버그가 아니다. 지시서는 업그레이드 대신 이렇게 쓴다.
+
+1. 지우는 명령과, 지워졌는지 보는 확인 명령. 되돌리기는 없다. 업그레이드 시험도 하지 않는다.
+2. requirements, package.json, 잠금 파일, 이미지에서도 빼라는 안내. 그러지 않으면 다음 배포에 돌아온다.
+3. `## Respond`: 서버가 침해되었다고 본다.
+   - 그 코드가 읽을 수 있던 비밀 값을 바꾼다.
+   - 남긴 흔적(프로세스, 예약 작업, systemd 유닛, `authorized_keys`, 낯선 연결)을 찾는다.
+   - 찾았거나 배제할 수 없으면 서버를 다시 만든다.
+   - 어떻게 들어왔는지 찾는다.
+4. 재시작 대신, 그 코드를 불러 쓰던 것을 재시작하거나 멈추라는 안내.
+
+모델 설명에도 `malicious_package`를 보내, 지우고 침해된 것으로 다루라고 설명하게 한다.
+
 ### 서버에서 온 값 (SEC-06)
 
-- 패키지 이름과 버전은 `is_safe_package`를 통과해야 명령에 들어간다. 통과하지 못하면 `<check the package name>`, `<check the version>`이 대신 들어가고, 서버에서 확인하라는 안내가 붙는다.
+- 패키지 이름과 버전은 `is_safe_package`를 통과해야 명령에 들어간다. 통과하지 못하면 자리 표시를 넣지 않고 명령을 빼며, 서버에서 확인하라는 안내만 붙는다. 이전 버전만 통과하지 못하면 되돌리기 명령만 뺀다.
+  - 명령 안에 `<이름>` 같은 자리 표시를 두면 셸이 리다이렉션으로 읽어 파일을 읽거나 만든다(#136 리뷰).
+- 제목과 재시작 안내 같은 글에도 서버의 패키지 이름과 버전은 한 낱말일 때만 그대로 넣는다. 아니면 `[check the package name]`, `[check the version]`이 대신 들어간다. 줄바꿈이 든 이름이 가짜 코드 블록을 만들지 못하게 하기 위해서다.
 - 서비스 이름, 서버 이름, 취약점 번호도 정해진 글자만 넣는다.
 - 언어별 패키지의 위치는 평범한 절대 경로일 때만 보여 준다.
 - 패키지 관리자의 오류 문장은 한 줄로 줄이고 백틱을 바꿔, 코드 블록을 열지 못하게 한다.

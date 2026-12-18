@@ -80,6 +80,7 @@ def test_request_to_the_model_holds_no_server(add_model):
         assert secret not in text
     for needed in ("CVE-2024-6387", "openssh", "1:9.2p1-2+deb12u3", "Remote code execution"):
         assert needed in text
+    assert '"malicious_package": false' in text
 
 
 def test_summary_is_data_and_cannot_close_its_tag(add_model):

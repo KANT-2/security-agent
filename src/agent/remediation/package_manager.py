@@ -10,6 +10,7 @@ class PackageManager:
     one), each checked with is_safe_package before it is put in.
 
     - `upgrade`, `verify`, `rollback`: commands, in order.
+    - `remove`: commands that remove a malicious package and what was built from it.
     - `notes`: what the administrator should know about these commands.
     - `restart_check`: a command that lists services still using an old library, if there is one.
     """
@@ -18,6 +19,7 @@ class PackageManager:
     upgrade: tuple[str, ...]
     verify: tuple[str, ...]
     rollback: tuple[str, ...]
+    remove: tuple[str, ...]
     notes: tuple[str, ...] = ()
     restart_check: str = ""
 

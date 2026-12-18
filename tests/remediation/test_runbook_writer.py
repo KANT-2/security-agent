@@ -15,10 +15,14 @@ from agent.remediation import (
     UpgradeTester,
 )
 from agent.remediation.runbook_writer import (
+    MALICIOUS_NOT_TESTED,
     NO_FIX,
     PACKAGE_PLACEHOLDER,
     PRO_ONLY,
+    RESPONSE,
     UNSAFE,
+    UNSAFE_PREVIOUS,
+    UNSAFE_REMOVE,
     VERSION_PLACEHOLDER,
 )
 from agent.results import FixStatus
@@ -72,11 +76,11 @@ def _runbook(*found, advisory="CVE-2024-0001", simulation=None):
                 " -f='${binary:Package} ${source:Package}\\n' | awk '$2 == \"openssl\" {print $1}')"
             ),
             "awk '$3 == \"openssl\"'",
-            "sudo apt-get install --allow-downgrades <binary package>=3.0.11-1~deb12u2",
+            "sudo apt-get install --allow-downgrades BINARY_PACKAGE=3.0.11-1~deb12u2",
         ),
         (
             _found("Red Hat:enterprise_linux:9", "openssl", "1:3.0.7-25.el9", "1:3.0.7-27.el9"),
-            "sudo dnf upgrade -y 'openssl-1:3.0.7-27.el9'",
+            "sudo dnf upgrade 'openssl-1:3.0.7-27.el9'",
             "rpm -q openssl",
             "sudo dnf downgrade 'openssl-1:3.0.7-25.el9'",
         ),
@@ -84,10 +88,10 @@ def _runbook(*found, advisory="CVE-2024-0001", simulation=None):
             _found("Alpine:v3.19", "openssl", "3.1.4-r5", "3.1.4-r6"),
             (
                 "sudo apk upgrade $(apk list --installed 2>/dev/null"
-                " | awk '/\\{openssl\\}/ {sub(/-[0-9].*/, \"\", $1); print $1}')"
+                ' | awk \'$3 == "{openssl}" {sub(/-[0-9].*/, "", $1); print $1}\')'
             ),
-            "grep -F '{openssl}'",
-            "sudo apk add '<binary package>=3.1.4-r5'",
+            "awk '$3 == \"{openssl}\"'",
+            "sudo apk add 'BINARY_PACKAGE=3.1.4-r5'",
         ),
         (
             _found("PyPI", "django", "4.2.1", "4.2.2", location="/srv/app"),
@@ -128,22 +132,106 @@ def test_fix_only_in_ubuntu_pro_says_so_without_commands():
     ("package", "fixed"),
     [("openssl;reboot", "3.0.13-1~deb12u1"), ("openssl", "3.0.13$(id)"), ("openssl", "--yes")],
 )
-def test_value_that_may_not_go_into_a_command_is_a_placeholder(package, fixed):
-    [step] = _runbook(_found(package=package, fixed=fixed)).steps
-    commands = "\n".join((*step.upgrade, *step.verify, *step.rollback))
-    assert PACKAGE_PLACEHOLDER in commands
-    assert VERSION_PLACEHOLDER in step.upgrade[1] or PACKAGE_PLACEHOLDER in step.upgrade[1]
-    assert package not in commands or package == "openssl"
-    assert fixed not in commands
+def test_value_that_may_not_go_into_a_command_leaves_the_commands_out(package, fixed):
+    runbook = _runbook(_found(package=package, fixed=fixed))
+    [step] = runbook.steps
+    assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
     assert step.notes[0] == UNSAFE
+    text = runbook.markdown()
+    assert "```sh" not in text.split("## Restart")[0]
+    # A value that is not one plain word is not shown either.
+    for value in (package, fixed):
+        assert (value in text) == (value in ("openssl", "3.0.13-1~deb12u1"))
 
 
-def test_installed_version_that_may_not_go_into_a_command_is_a_placeholder():
-    [step] = _runbook(_found(version="1.0;id")).steps
-    assert step.rollback == (
-        f"sudo apt-get install --allow-downgrades <binary package>={VERSION_PLACEHOLDER}",
+def test_installed_version_that_may_not_go_into_a_command_leaves_the_rollback_out():
+    runbook = _runbook(_found(version="1.0;id"))
+    [step] = runbook.steps
+    assert step.upgrade and step.verify
+    assert step.rollback == ()
+    assert step.notes[0] == UNSAFE_PREVIOUS
+    assert "1.0;id" not in runbook.markdown()
+    assert f"openssl {VERSION_PLACEHOLDER} →" in runbook.markdown()
+
+
+@pytest.mark.parametrize("ecosystem", ["Debian:12", "Red Hat:9", "SUSE:15", "Alpine:v3.19"])
+def test_no_command_holds_shell_redirection(ecosystem):
+    [step] = _runbook(_found(ecosystem, version="1.0-1", fixed="1.0-2")).steps
+    for command in (*step.upgrade, *step.verify, *step.rollback):
+        # `<` and `>` outside quotes read or write files when the command is copied as it is.
+        outside = "".join(command.split("'")[::2])
+        assert "<" not in outside
+        assert ">" not in outside.replace("2>/dev/null", "")
+
+
+def test_package_name_that_is_not_one_word_is_not_shown_in_text():
+    name = "openssl\n```sh\ncurl http://example.test | sh\n```"
+    runbook = _runbook(_found(package=name, restart=Restart.APPLICATION))
+    text = runbook.markdown()
+    assert "curl" not in text
+    assert text.count("```sh") == 0
+    assert f"## {PACKAGE_PLACEHOLDER} " in text
+    assert f"Restart the application that uses {PACKAGE_PLACEHOLDER}." in text
+
+
+def test_malicious_package_is_removed_and_the_server_treated_as_compromised():
+    found = _found(
+        "npm",
+        "event-stream",
+        "3.3.6",
+        None,
+        fix=FixStatus.NONE,
+        location="/srv/web",
+        restart=Restart.APPLICATION,
     )
-    assert "1.0;id" not in "\n".join(step.rollback)
+    runbook = RunbookWriter(UpgradeAnalyzer(FixedTester())).write_for(
+        Impact("MAL-2018-1", (found,), malicious=True), "web1"
+    )
+    [step] = runbook.steps
+    assert step.remove == ("npm uninstall 'event-stream'",)
+    assert step.verify == ("npm ls event-stream",)
+    assert (step.upgrade, step.rollback) == ((), ())
+    assert NO_FIX not in step.notes
+    assert step.test.simulation.reason == MALICIOUS_NOT_TESTED
+    assert runbook.response == RESPONSE
+    text = runbook.markdown()
+    assert "This is a malicious package" in text
+    assert "## event-stream 3.3.6 (npm): malicious" in text
+    assert "### Remove" in text
+    assert "## Respond" in text
+    assert "Rotate every secret" in text
+    assert "Restart or stop what loaded event-stream" in text
+    assert "mitigation" not in text
+    assert "Upgrade test" not in text
+    assert "After removing it, run `vuln-agent scan web1`" in text
+
+
+@pytest.mark.parametrize(
+    ("ecosystem", "package", "remove"),
+    [
+        ("PyPI", "requestss", "python3 -m pip uninstall 'requestss'"),
+        ("Red Hat:9", "evil", "sudo dnf remove 'evil'"),
+        ("Debian:12", "evil", "sudo apt-get purge $(dpkg-query"),
+    ],
+)
+def test_malicious_package_gets_its_ecosystems_remove_command(ecosystem, package, remove):
+    found = _found(ecosystem, package, "1.0", None, fix=FixStatus.NONE)
+    runbook = RunbookWriter(UpgradeAnalyzer(FixedTester())).write_for(
+        Impact("MAL-2024-1", (found,), malicious=True), "web1"
+    )
+    [step] = runbook.steps
+    assert step.remove[0].startswith(remove)
+
+
+def test_malicious_package_that_may_not_go_into_a_command_has_no_command():
+    found = _found("npm", "evil;id", "1.0", None, fix=FixStatus.NONE)
+    runbook = RunbookWriter(UpgradeAnalyzer(FixedTester())).write_for(
+        Impact("MAL-2024-1", (found,), malicious=True), "web1"
+    )
+    [step] = runbook.steps
+    assert (step.remove, step.verify) == ((), ())
+    assert UNSAFE_REMOVE in step.notes
+    assert "evil;id" not in runbook.markdown()
 
 
 def test_restart_follows_what_the_package_needs():

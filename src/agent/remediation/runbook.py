@@ -18,7 +18,8 @@ class Runbook:
 
     It is guidance: the agent never runs it (AGT-02, SEC-01). Every command and step is made by
     code. `explanation` is what a model wrote about it, kept apart and never changing a command
-    (AGT-03); `explanation_note` says why there is none.
+    (AGT-03); `explanation_note` says why there is none. A `malicious` package is removed rather
+    than upgraded, and `response` says how to handle a server that may be compromised.
     """
 
     advisory_id: str
@@ -27,6 +28,8 @@ class Runbook:
     restart: tuple[str, ...] = ()
     restart_notes: tuple[str, ...] = ()
     check: str = ""
+    malicious: bool = False
+    response: tuple[str, ...] = ()
     explanation: str = ""
     explanation_note: str = ""
 
@@ -41,8 +44,19 @@ class Runbook:
             "",
             "The agent runs none of this. Review each command, then run it yourself.",
         ]
+        if self.malicious:
+            lines += [
+                "",
+                (
+                    "This is a malicious package, not a bug to wait for a fix of: remove it, and treat"
+                    " the server as compromised."
+                ),
+            ]
         for step in self.steps:
-            lines += ["", *_step(step)]
+            lines += ["", *(_removal(step) if self.malicious else _step(step))]
+        if self.response:
+            lines += ["", "## Respond", ""]
+            lines += [f"- {note}" for note in self.response]
         if self.restart or self.restart_notes:
             lines += ["", "## Restart", ""]
             lines += [f"- {note}" for note in self.restart_notes]
@@ -79,6 +93,15 @@ def _step(step: RunbookStep) -> list[str]:
         ("Verify", step.verify),
         ("Roll back", step.rollback),
     ):
+        if commands:
+            lines += ["", f"### {title}", "", *_commands(commands)]
+    return lines
+
+
+def _removal(step: RunbookStep) -> list[str]:
+    lines = [f"## {step.package} {step.installed_version} ({step.ecosystem}): malicious", ""]
+    lines += [f"- {note}" for note in step.notes]
+    for title, commands in (("Remove", step.remove), ("Verify", step.verify)):
         if commands:
             lines += ["", f"### {title}", "", *_commands(commands)]
     return lines
