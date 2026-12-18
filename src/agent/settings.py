@@ -70,6 +70,17 @@ def task_timeout() -> float | None:
     return seconds
 
 
+def upgrade_test_runtime() -> str | None:
+    """The container runtime that simulates upgrades (#60): docker or podman, or None if unset.
+
+    Without one, upgrades are only told from their versions and their simulation is unknown.
+    """
+    runtime = os.getenv("VULN_AGENT_UPGRADE_TEST_RUNTIME") or None
+    if runtime not in (None, "docker", "podman"):
+        raise ValueError("VULN_AGENT_UPGRADE_TEST_RUNTIME must be docker or podman")
+    return runtime
+
+
 def _required(name: str, what: str) -> str:
     value = os.getenv(name, "")
     if not value:

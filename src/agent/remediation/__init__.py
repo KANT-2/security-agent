@@ -1,13 +1,45 @@
-"""What it takes to fix what was found: impact, and later upgrade tests and runbooks (#34).
+"""What it takes to fix what was found: impact, upgrade tests, and later runbooks (#34).
 
 Everything here is made by code from stored findings and snapshots. Nothing connects to a server
 or runs a fix: the administrator does (AGT-02, SEC-01).
 """
 
+from agent.remediation.change_kind import ChangeKind
+from agent.remediation.container_runtime import ContainerRuntime
+from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
+from agent.remediation.no_upgrade_tester import NoUpgradeTester
+from agent.remediation.package_spec import is_safe_package
+from agent.remediation.registry import upgrade_tester
 from agent.remediation.restart import Restart
 from agent.remediation.server_impact import ServerImpact
 from agent.remediation.service_state import ServiceState
+from agent.remediation.simulation import Simulation
+from agent.remediation.simulation_outcome import SimulationOutcome
+from agent.remediation.upgrade_analyzer import UpgradeAnalyzer
+from agent.remediation.upgrade_target import UpgradeTarget
+from agent.remediation.upgrade_test import UpgradeTest
+from agent.remediation.upgrade_test_store import UpgradeTestStore
+from agent.remediation.upgrade_tester import UpgradeTester
 
-__all__ = ["Impact", "ImpactAnalyzer", "Restart", "ServerImpact", "ServiceState"]
+__all__ = [
+    "ChangeKind",
+    "ContainerRuntime",
+    "ContainerUpgradeTester",
+    "Impact",
+    "ImpactAnalyzer",
+    "NoUpgradeTester",
+    "Restart",
+    "ServerImpact",
+    "ServiceState",
+    "Simulation",
+    "SimulationOutcome",
+    "UpgradeAnalyzer",
+    "UpgradeTarget",
+    "UpgradeTest",
+    "UpgradeTestStore",
+    "UpgradeTester",
+    "is_safe_package",
+    "upgrade_tester",
+]
