@@ -1,9 +1,9 @@
-# 조치 설계: 영향 분석, 업그레이드 시험, 작업 지시서
+# 조치 설계: 영향 분석, 업그레이드 시험, 작업 지시서, 연결
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-18. 영향 분석(#59), 업그레이드 시험(#60), 작업 지시서(#61)를 만들었다. CLI와 에이전트 연결(#62)은 남았다 |
-| 관련 이슈 | #34의 설계 코멘트와 결정, #59, #60, #61 |
+| 상태 | 2026-12-18. 영향 분석(#59), 업그레이드 시험(#60), 작업 지시서(#61), CLI와 에이전트 연결(#62)을 만들었다 |
+| 관련 이슈 | #34의 설계 코멘트와 결정, #59, #60, #61, #62 |
 | 관련 요구사항 | [AGT-02](../requirements/AGT-02-explain-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [MDL-04](../requirements/MDL-04-no-automatic-fallback.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [SEC-01](../requirements/SEC-01-read-only.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md) |
 
 ## 정한 것
@@ -208,3 +208,34 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 - 모델의 답은 `explanation`에 글로만 남는다. 명령과 판정은 바꾸지 않는다. Markdown에서는 "Explanation written by a model" 아래 인용으로 넣는다.
 - 모델이 없거나 거부하거나 실패하면 설명 없이 지시서가 나온다. `explanation_note`가 이유를 말하고, 다른 모델은 쓰지 않는다(MDL-04). 오류는 종류만 남긴다.
 - `ModelCallLog`를 주면 호출의 사용량을 본문 없이 남긴다(#69).
+
+## CLI와 에이전트 연결 (`Remediation`)
+
+명령줄과 에이전트가 같은 `Remediation`으로 읽는다. 저장된 발견, 스냅숏, 취약점 자료만 읽고 아무것도 바꾸지 않는다.
+
+- 취약점은 CVE로도, OSV 레코드 id(`DEBIAN-CVE-…`, `DSA-…`)로도 찾는다. 해결되지 않은 발견이 없으면 `LookupError`다.
+- 서버 이름은 `ServerStore.get()`으로만 확인한다(SEC-02). 등록되지 않은 이름은 `ServerError`, 그 서버에 영향이 없으면 `LookupError`로 거부한다.
+- `Application`이 만들고, 업그레이드 시험기는 `VULN_AGENT_UPGRADE_TEST_RUNTIME`로 고른다. 설정을 쓸 수 없으면 다른 명령은 멈추지 않는다. 모의 실행만 그 이유와 함께 `확인 불가`가 된다.
+
+### 명령줄
+
+| 명령 | 하는 일 |
+|---|---|
+| `vuln-agent impact <취약점>` | 영향받는 서버마다 패키지, 버전, 수정 상태, 재시작, 확인 불가를 보여 준다 |
+| `vuln-agent runbook <취약점> [서버]` | 서버마다 작업 지시서를 Markdown으로 출력한다. 서버를 생략하면 영향받는 모든 서버 |
+| `vuln-agent runbook … --explain` | `VULN_AGENT_TASK_MODEL`의 모델이 쓴 설명을 붙인다. 이 옵션이 없으면 모델을 부르지 않는다(CHK-05) |
+
+출력은 제어 문자를 이스케이프한다. 서버와 모델에서 온 글이 섞여 있기 때문이다(SEC-06).
+
+### 에이전트 도구
+
+| 도구 | 하는 일 |
+|---|---|
+| `explain_impact(advisory_id)` | `vuln-agent impact`와 같은 글을 돌려준다 |
+| `get_runbook(advisory_id, server)` | 그 서버의 지시서를 Markdown으로 돌려준다. 모델 설명은 붙이지 않는다. 대화의 모델이 직접 설명한다 |
+
+- 둘 다 읽기만 한다. 실행, 설치, 업그레이드, 재시작을 하는 도구는 없다(AGT-02).
+- 결과에는 등록 이름만 있고 주소와 파일 내용은 없다(SEC-04). 결과는 대화의 다른 도구 결과처럼 가려진다.
+- 거부는 `Rejected: …`로 끝나는 실패한 도구 호출이다.
+- 시스템 프롬프트에 "지시서의 명령을 get_runbook이 준 그대로 전하고, 바꾸거나 더하거나 빼지 않는다"를 더했다.
+- 자동 작업(`TaskAgent`)에는 이 도구들을 주지 않는다.

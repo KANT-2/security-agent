@@ -10,6 +10,7 @@ from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import TaskContext
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
+from agent.remediation import Remediation, format_impact
 from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
@@ -218,6 +219,44 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
 
     [saving] = _failing([remember_preference])
     return saving
+
+
+def remediation_tools(remediation: Remediation) -> list[BaseTool]:
+    """The tools that read what fixing a vulnerability takes (#62).
+
+    They only read stored findings and snapshots, and make text: none runs, installs, upgrades
+    or restarts anything (AGT-02, SEC-01). A server is named by its registered name and checked
+    with ServerStore.get (SEC-02). Results hold registered names, never addresses or file
+    contents (SEC-04). The runbook's commands are made by code; the model passes them on as they
+    are and explains them itself, so no other model is called here.
+    """
+
+    @tool
+    async def explain_impact(advisory_id: str) -> str:
+        """Show which registered servers a vulnerability affects and what each needs: package,
+        versions, fix status, restart or reboot, and what could not be told.
+
+        Takes a CVE or an OSV id. This reads stored results and changes nothing.
+        """
+        try:
+            return format_impact(remediation.impact(advisory_id))
+        except LookupError as error:
+            raise ToolException(f"Rejected: {error}") from None
+
+    @tool
+    async def get_runbook(advisory_id: str, server: str) -> str:
+        """Get the runbook an administrator follows to fix a vulnerability on a registered server.
+
+        It holds the commands to upgrade, restart, verify and roll back, as Markdown. Nothing is
+        run: the administrator runs them.
+        """
+        try:
+            [runbook] = remediation.runbooks_for(advisory_id, server)
+        except (LookupError, ServerError) as error:
+            raise ToolException(f"Rejected: {error}") from None
+        return runbook.markdown()
+
+    return _failing([explain_impact, get_runbook])
 
 
 def guide_tool(guides: GuideBook) -> BaseTool:

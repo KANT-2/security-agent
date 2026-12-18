@@ -9,7 +9,13 @@ NO_ENVIRONMENT = (
 
 
 class NoUpgradeTester(UpgradeTester):
-    """The default: upgrades are only told from their versions, and simulations are unknown."""
+    """The default: upgrades are only told from their versions, and simulations are unknown.
+
+    `reason` says why there is no test environment, such as a setting that cannot be used.
+    """
+
+    def __init__(self, reason: str = NO_ENVIRONMENT) -> None:
+        self.reason = reason
 
     def simulate(self, target: UpgradeTarget) -> Simulation:
-        return Simulation.unknown(NO_ENVIRONMENT)
+        return Simulation.unknown(self.reason)

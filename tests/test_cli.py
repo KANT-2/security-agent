@@ -18,8 +18,9 @@ from agent.advisories import OsvClient
 from agent.application import Application
 from agent.checks import Activation, Author, Check, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactSpec, FactType
-from agent.results import Status, UnknownError, UnknownReason
-from agent.servers import Server
+from agent.remediation import Impact, Restart, ServerImpact
+from agent.results import FixStatus, Status, UnknownError, UnknownReason
+from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
 from agent.storage import PostgresCheckpointer
 
@@ -461,3 +462,65 @@ def test_remembered_settings_are_listed_and_cleared(app, run, capsys):
     assert app.preferences.get(kim.id) == {}
     assert run("memory", "list", "--user", "nobody") == 1
     assert "There is no user 'nobody'" in capsys.readouterr().err
+
+
+@pytest.fixture
+def remediation(app, monkeypatch):
+    """One unresolved vulnerability on web1, the only registered server."""
+    impact = Impact(
+        "CVE-2024-6387",
+        (
+            ServerImpact(
+                "web1",
+                "Debian:12",
+                "openssh",
+                "1:9.2p1-2+deb12u2",
+                FixStatus.AVAILABLE,
+                "1:9.2p1-2+deb12u3",
+                None,
+                Restart.SERVICES,
+            ),
+        ),
+    )
+    monkeypatch.setattr(app.remediation.impacts, "analyze", lambda server=None: [impact])
+
+    def get(name):
+        if name != "web1":
+            raise ServerError(f"No server is registered as {name}")
+        return Server(name, "10.0.0.5", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA")
+
+    monkeypatch.setattr(app.servers, "get", get)
+    return impact
+
+
+def test_impact_and_runbook_are_printed(app, run, capsys, remediation, monkeypatch):
+    monkeypatch.delenv("VULN_AGENT_TASK_MODEL", raising=False)
+    assert run("impact", "CVE-2024-6387") == 0
+    impact = capsys.readouterr().out
+    assert impact.startswith("CVE-2024-6387 (vulnerability): 1 server(s)")
+    assert "- web1: Debian:12 openssh 1:9.2p1-2+deb12u2 -> 1:9.2p1-2+deb12u3" in impact
+
+    assert run("runbook", "CVE-2024-6387", "web1") == 0
+    runbook = capsys.readouterr().out
+    assert runbook.startswith("# CVE-2024-6387 on web1\n")
+    assert "sudo apt-get install --only-upgrade" in runbook
+    assert "None: not asked for." in runbook
+    assert "10.0.0.5" not in impact + runbook
+
+
+def test_runbook_is_explained_only_when_asked(app, run, capsys, remediation, monkeypatch):
+    monkeypatch.delenv("VULN_AGENT_TASK_MODEL", raising=False)
+    assert run("runbook", "CVE-2024-6387", "--explain") == 0
+    assert "None: no model is set for explanations" in capsys.readouterr().out
+
+
+def test_runbook_of_an_unregistered_server_is_refused(app, run, capsys, remediation):
+    assert run("runbook", "CVE-2024-6387", "10.0.0.9") == 1
+    assert capsys.readouterr().err == "vuln-agent: No server is registered as 10.0.0.9\n"
+
+
+def test_unknown_vulnerability_is_said_plainly(app, run, capsys, remediation):
+    assert run("impact", "CVE-2000-0001") == 1
+    assert capsys.readouterr().err == (
+        "vuln-agent: No registered server has CVE-2000-0001 unresolved\n"
+    )
