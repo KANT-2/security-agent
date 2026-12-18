@@ -235,6 +235,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
+- [분류 답 정하기 API 설계](docs/design/classification-admin-api.md): 관리자가 분류의 답을 정하고 다시 묻게 하기 (12/18 초안)
 - [조치 설계](docs/design/remediation.md): 취약점별 영향 분석, 다시 시작할 것과 재부팅 대기
 - [제품 안내 설계](docs/design/product-guides.md): 사용법 질문에 필요할 때만 읽는 안내 글
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
