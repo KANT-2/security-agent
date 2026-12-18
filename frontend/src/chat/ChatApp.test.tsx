@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChatApp } from './ChatApp'
+import { redirectWarning } from './useRoute'
 
 const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open', server: 'web1' }
 const END: [string, object] = ['end', { reports: [], stop_reason: '' }]
@@ -497,6 +498,20 @@ it('opens the servers from the sidebar and keeps them in the address', async () 
   await user.click(screen.getByRole('button', { name: '새 대화' }))
   expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
   expect(window.location.hash).toBe('')
+})
+
+it('opens the warning before leaving from its address, and goes back to a new conversation', async () => {
+  // #133: a link in an answer opens this page in a new tab.
+  serve(() => undefined)
+  window.history.replaceState(null, '', `/${redirectWarning('https://example.com/a?b=1')}`)
+  const user = userEvent.setup()
+  show()
+  expect(screen.getByRole('heading', { level: 1, name: '다른 사이트로 이동합니다' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '이동' })).toHaveAttribute('href', 'https://example.com/a?b=1')
+  expect(screen.queryByLabelText('메시지')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: '돌아가기' }))
+  expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
 })
 
 it('points to the servers when none is registered', async () => {

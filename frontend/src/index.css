@@ -1302,6 +1302,47 @@ textarea {
   color: var(--alarm);
 }
 
+/* The warning before going to an address a model wrote (#133). */
+.redirect-warning h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.redirect-warning h1 svg {
+  color: var(--unsure);
+}
+
+.redirect-host {
+  margin-top: 1.5rem;
+  font-size: var(--step-1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.redirect-address {
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.redirect-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.redirect-actions a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .server-list {
   display: grid;
   gap: 0.5rem;
