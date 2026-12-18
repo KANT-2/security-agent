@@ -3,7 +3,7 @@ from html import escape
 
 from langchain_core.tools import BaseTool
 
-from agent.assistant.system_prompt import ROLE, TASK_ROLE, TOOL_RULES
+from agent.assistant.system_prompt import GUIDE_TOOL, ROLE, TASK_ROLE, TOOL_RULES
 
 
 class PromptBuilder:
@@ -18,15 +18,27 @@ class PromptBuilder:
     4. memory: the user's saved answer settings (#47)
     5. summary: the earlier part of a compacted conversation (#51)
 
+    With the read_guide tool come the names and descriptions of the guides it reads (#113), at
+    the end of section 2. They change only when the code is deployed.
+
     Memory and summary are data, wrapped in tags the model is told not to obey (SEC-06). The
     tools share their rules with the conversation; a task without tools has no tool section.
     """
 
-    def __init__(self, tools: Sequence[BaseTool], instructions: str | None = None) -> None:
+    def __init__(
+        self,
+        tools: Sequence[BaseTool],
+        instructions: str | None = None,
+        *,
+        guides: Mapping[str, str] | None = None,
+    ) -> None:
         if missing := [tool.name for tool in tools if tool.name not in TOOL_RULES]:
             raise ValueError(f"No usage rule for tools: {', '.join(missing)}")
         self._rules = {tool.name: TOOL_RULES[tool.name] for tool in tools}
+        if (GUIDE_TOOL in self._rules) != bool(guides):
+            raise ValueError(f"{GUIDE_TOOL} and the list of guides go together")
         self._instructions = instructions
+        self._guides = dict(guides or {})
 
     def build(
         self,
@@ -38,6 +50,10 @@ class PromptBuilder:
         rules = "\n".join(
             f"- {name}: {rule}" for name, rule in self._rules.items() if name != hidden_tool
         )
+        if self._guides:
+            # Names and descriptions only: a body is read with the tool when needed (#113).
+            listed = "\n".join(f"  - {name}: {text}" for name, text in self._guides.items())
+            rules = f"{rules}\n- The guides {GUIDE_TOOL} can read:\n{listed}"
         if self._instructions is None:
             sections = [f"{ROLE}\nWhen to use the tools:\n{rules}\n"]
         else:

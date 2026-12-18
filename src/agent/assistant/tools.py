@@ -6,6 +6,7 @@ from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, ToolException
 from langgraph.types import interrupt
 
+from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import TaskContext
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
@@ -217,6 +218,26 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
 
     [saving] = _failing([remember_preference])
     return saving
+
+
+def guide_tool(guides: GuideBook) -> BaseTool:
+    """The tool that reads a guide to using this product (#113).
+
+    It only reads text deployed with the code, chosen by name from the guides in the system
+    prompt; a name is never a path. It registers nothing and reads no key (SRV-04, AGT-04).
+    """
+
+    @tool
+    async def read_guide(name: str) -> str:
+        """Read a guide to how administrators do something in this product, by its name."""
+        guide = guides.get(name)
+        if guide is None:
+            known = ", ".join(guides.descriptions()) or "none"
+            raise ToolException(f"Rejected: No guide is named {name!r}. The guides: {known}")
+        return guide.body
+
+    [reading] = _failing([read_guide])
+    return reading
 
 
 def _describe(spec: FactSpec) -> dict[str, Any]:

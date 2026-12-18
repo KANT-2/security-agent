@@ -118,6 +118,7 @@
     "list_facts": "사실 목록 확인",
     "scan_server": "서버 수집과 판정",
     "remember_preference": "답변 설정 저장",
+    "read_guide": "사용 안내 읽기",
     "write_check": "점검 작성과 예시 검증",
     "run_check": "점검 시험 판정",
     "request_activation": "활성화 요청",

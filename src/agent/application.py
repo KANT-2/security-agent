@@ -11,6 +11,7 @@ from agent.assistant import (
     ConversationRecorder,
     Conversations,
     ConversationStore,
+    GuideBook,
     ModelCallLog,
     Redactor,
     TaskAgent,
@@ -48,6 +49,8 @@ class Application:
         self.checks = CheckStore(database)
         self.snapshots = SnapshotStore(database)
         self.suppressions = SuppressionStore(database)
+        # The guides to using this product, deployed with the code (#113).
+        self.guides = GuideBook.load()
         redactor = Redactor(self.servers)
         # What users said and what the agent did, kept for the screen and audits (#69).
         self.conversation_records = ConversationStore(database, redactor)
@@ -142,6 +145,7 @@ class Application:
             effort,
             preferences=self.preferences,
             records=self.records,
+            guides=self.guides,
         )
 
     def archive_conversation(self, thread_id: str) -> None:

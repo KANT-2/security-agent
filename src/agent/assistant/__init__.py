@@ -19,6 +19,8 @@ from agent.assistant.conversation_summary import ConversationSummary
 from agent.assistant.conversations import Conversations
 from agent.assistant.event_kind import EventKind
 from agent.assistant.failure_kind import FailureKind
+from agent.assistant.guide import Guide
+from agent.assistant.guide_book import GuideBook
 from agent.assistant.logged_conversation import LoggedConversation
 from agent.assistant.logged_message import LoggedMessage
 from agent.assistant.message_role import MessageRole
@@ -67,6 +69,8 @@ __all__ = [
     "Conversations",
     "EventKind",
     "FailureKind",
+    "Guide",
+    "GuideBook",
     "LoggedConversation",
     "LoggedMessage",
     "MessageRole",
