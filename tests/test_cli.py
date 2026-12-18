@@ -1,9 +1,9 @@
 import asyncio
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import asyncssh
 import httpx
@@ -401,7 +401,24 @@ def test_database_is_upgraded_with_the_owner_and_partitions_made_as_the_app(
     monkeypatch.setenv("DATABASE_URL", postgres.app_url)
     monkeypatch.setenv("DATABASE_APP_ROLE", postgres.app_role)
     assert run("db", "upgrade") == 0
-    assert "The database is up to date" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert shown.startswith("The database is up to date. Created ")
+    assert "moved 0 older than 12 months to the archive schema" in shown
+
+
+def test_database_upgrade_archives_old_months_as_the_owner_keeping_latest_snapshots(
+    app, run, monkeypatch, capsys, postgres
+):
+    """The months of servers' latest snapshots stay, so they can be judged again (#120)."""
+    monkeypatch.setenv("DATABASE_OWNER_URL", postgres.owner_url)
+    monkeypatch.setenv("DATABASE_APP_ROLE", postgres.app_role)
+    month = date(2025, 1, 1)
+    monkeypatch.setattr(app.snapshots, "latest_months", lambda: {month})
+    archive = Mock(return_value=3)
+    monkeypatch.setattr(cli, "archive_partitions", archive)
+    assert run("db", "upgrade") == 0
+    archive.assert_called_once_with(postgres.owner_url, keep={"snapshots": {month}})
+    assert "moved 3 older than 12 months to the archive schema" in capsys.readouterr().out
 
 
 def test_unset_database_settings_are_named(app, run, capsys):
