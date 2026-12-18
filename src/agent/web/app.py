@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
@@ -19,6 +19,7 @@ from agent.storage import DatabaseError
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
 from agent.web.content_security_policy import ContentSecurityPolicy
+from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.model_routes import model_router
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
@@ -60,8 +61,23 @@ def create_app(
     app.include_router(server_router(application))
     app.include_router(model_router(availability))
     if frontend is not None and frontend.is_dir():
+        page = frontend / "index.html"
+
+        # /go/<address> is the page that warns before leaving for an address a model wrote. The
+        # page reads the address from its own location: nothing here repeats it (#133).
+        @app.get(GO + "{address:path}", include_in_schema=False)
+        async def go(address: str) -> FileResponse:
+            return FileResponse(page)
+
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+    _hide_go_addresses()
     return app
+
+
+def _hide_go_addresses() -> None:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(known, GoAddressFilter) for known in access.filters):
+        access.addFilter(GoAddressFilter())
 
 
 async def _rejected(request: Request, error: Exception) -> JSONResponse:

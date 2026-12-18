@@ -12,13 +12,12 @@ it('shows HTML the model wrote as text and never runs it', () => {
   expect(container.textContent).toContain('<script>alert(1)</script>')
 })
 
-/** Where a link in an answer leads: the address the warning page will offer. */
+/** Where a link in an answer leads: the address the warning page at /go/ will offer. */
 function leadsTo(link: HTMLElement) {
   const href = link.getAttribute('href') ?? ''
-  expect(href.startsWith('#/redirect-warning?')).toBe(true)
-  expect(link).toHaveAttribute('target', '_blank')
-  expect(link.getAttribute('rel')).toContain('noopener')
-  return new URLSearchParams(href.slice(href.indexOf('?'))).get('q')
+  expect(href.startsWith('/go/')).toBe(true)
+  expect(link).not.toHaveAttribute('target')
+  return href.slice('/go/'.length)
 }
 
 it('never loads images: each becomes a link through the warning page', () => {

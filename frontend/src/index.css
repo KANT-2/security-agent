@@ -1302,7 +1302,21 @@ textarea {
   color: var(--alarm);
 }
 
-/* The warning before going to an address a model wrote (#133). */
+/* The warning before going to an address a model wrote, a page on its own (#133). */
+.redirect-page {
+  min-height: 100vh;
+  padding-top: 12vh;
+  background: var(--paper);
+}
+
+.redirect-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.5rem;
+  font-weight: 600;
+}
+
 .redirect-warning h1 {
   display: flex;
   align-items: center;

@@ -7,7 +7,6 @@ import { ServersPage } from '../servers/ServersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
-import { RedirectWarning } from './RedirectWarning'
 import { type ListedConversation, Sidebar } from './Sidebar'
 import { ThreadView } from './ThreadView'
 import { useConversations } from './useConversations'
@@ -103,8 +102,6 @@ export function ChatApp() {
         <div className="scroll">
           {route.page === 'servers' ? (
             <ServersPage />
-          ) : route.page === 'redirect' ? (
-            <RedirectWarning to={route.to} onBack={() => open(null)} />
           ) : thread ? (
             <ThreadView
               key={thread.id}

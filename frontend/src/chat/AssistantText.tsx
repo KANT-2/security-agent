@@ -2,8 +2,8 @@ import { memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import i18n from '../i18n/i18n'
+import { goLink } from './goLink'
 import { markdownBlocks } from './markdownBlocks'
-import { redirectWarning } from './useRoute'
 
 interface MarkdownNode {
   type: string
@@ -53,17 +53,13 @@ function imagesAsLinks() {
 const plugins = [remarkGfm, htmlAsText, imagesAsLinks]
 
 const components: Components = {
-  // A link leaves through the warning page, in a new tab so the conversation stays (#133). Links
-  // within the answer, such as to its footnotes, stay as they are.
+  // A link leaves through the warning page at /go/ (#133). Links within the answer, such as to its
+  // footnotes, stay as they are.
   a: ({ href, children, ...link }) => {
     if (!href) return <span>{children}</span>
     delete link.node
     if (href.startsWith('#')) return <a {...link} href={href}>{children}</a>
-    return (
-      <a href={redirectWarning(href)} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    )
+    return <a href={goLink(href)}>{children}</a>
   },
   // Images became links above. Should anything else draw one, show its words and load nothing.
   img: ({ alt }) => <span>{alt}</span>,

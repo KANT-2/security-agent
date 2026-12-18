@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from unittest.mock import create_autospec
 from uuid import uuid4
@@ -21,6 +22,7 @@ from agent.snapshots import Snapshot
 from agent.storage import DatabaseError
 from agent.users import UserStore
 from agent.web import create_app
+from agent.web.go_address_filter import GoAddressFilter
 
 GUARD = {"X-Vuln-Agent": "1"}
 END = ("end", {"reports": [], "stop_reason": ""})
@@ -428,6 +430,25 @@ def test_built_frontend_is_served(application, tmp_path):
     (built / "index.html").write_text("<title>vuln-agent</title>")
     client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
     assert "vuln-agent" in client.get("/").text
+
+
+def test_go_serves_the_page_without_repeating_the_address(application, tmp_path):
+    # #133: links in answers lead to /go/<address>, a page that warns before leaving.
+    built = tmp_path / "dist"
+    built.mkdir()
+    (built / "index.html").write_text("<title>vuln-agent</title>")
+    client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
+    response = client.get("/go/https://attacker.example/c.png?d=web1")
+    assert response.status_code == 200
+    assert response.text == "<title>vuln-agent</title>"
+    assert "content-security-policy" in response.headers
+
+
+def test_web_app_hides_go_addresses_in_the_access_log_once(application):
+    access = logging.getLogger("uvicorn.access")
+    create_app(application)
+    create_app(application)
+    assert sum(isinstance(known, GoAddressFilter) for known in access.filters) == 1
 
 
 def test_pages_load_nothing_from_other_addresses(application, tmp_path):
