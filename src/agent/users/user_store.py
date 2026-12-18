@@ -93,6 +93,15 @@ class UserStore:
             ).fetchall()
         return [user_from_row(row) for row in rows]
 
+    def first_admin(self) -> User | None:
+        """The approved administrator made first, or None while there is none."""
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                f"SELECT {COLUMNS} FROM users WHERE role = 'admin' AND status = 'approved'"
+                " ORDER BY created_at, id LIMIT 1"
+            ).fetchone()
+        return user_from_row(row) if row else None
+
     def approve(self, user_id: int, actor: int) -> User:
         """Let a pending or disabled user sign in. Raises UserError unless `actor` is an admin."""
         with self.database.transaction() as connection:

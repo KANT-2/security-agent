@@ -34,6 +34,21 @@ def test_only_the_first_administrator_comes_from_the_command_line(users, admin):
         users.create_admin("second")
 
 
+def test_first_administrator_is_the_earliest_still_approved(users):
+    """The web page stands for this administrator until sign-in is decided (WEB-01)."""
+    assert users.first_admin() is None
+    users.sign_up("kim")
+    assert users.first_admin() is None
+    first = users.create_admin("admin")
+    assert users.first_admin() == first
+
+    lee = users.approve(users.sign_up("lee").id, actor=first.id)
+    second = users.set_role(lee.id, Role.ADMIN, actor=first.id)
+    assert users.first_admin() == first
+    users.disable(first.id, actor=second.id)
+    assert users.first_admin() == second
+
+
 def test_administrator_approves_and_it_is_recorded(users, admin):
     user = users.approve(users.sign_up("kim").id, actor=admin.id)
     assert (user.status, user.approved_by) == (UserStatus.APPROVED, admin.id)

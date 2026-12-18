@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from starlette.concurrency import run_in_threadpool
 
 from agent.application import Application
 from agent.assistant import (
@@ -92,7 +93,9 @@ def chat_router(
         try:
             if not availability.available(choice.model):
                 raise ValueError("The selected model is unavailable. Please choose another model.")
-            turn = conversations.start(choice.model, thread_id, choice.effort)
+            # Until sign-in is decided, the page stands for the first administrator (WEB-01).
+            user = await run_in_threadpool(application.page_user)
+            turn = conversations.start(choice.model, thread_id, choice.effort, user=user)
             # Closing the stream, as when the browser goes away, stops the turn (#48).
             async with aclosing(run(turn)) as stream:
                 async for event in stream:

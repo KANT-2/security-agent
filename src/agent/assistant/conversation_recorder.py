@@ -27,8 +27,9 @@ class ConversationRecorder:
     """Stores what a turn added to a user's conversation: its messages, tool calls and model
     calls (#69).
 
-    Only turns of a signed-in user are stored: a conversation belongs to a user, and who else may
-    read it is undecided (#38). A record is only a record, so failing to store it never stops the
+    Only turns with a user are stored: a conversation belongs to a user, and who else may read it
+    is undecided (#120). Until sign-in is decided, the web page's turns are the first
+    administrator's (Application.page_user). A record is only a record, so failing to store it never stops the
     answer: the failure is logged with its type alone, as its message can hold connection details.
     Everything is redacted by the stores before it is kept (SEC-04).
     """

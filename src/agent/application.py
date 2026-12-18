@@ -148,6 +148,17 @@ class Application:
             guides=self.guides,
         )
 
+    def page_user(self) -> int | None:
+        """Who the web page stands for until sign-in is decided (WEB-01): the first administrator.
+
+        The page opens only on this computer, and whoever opens it already makes the
+        administrator's decisions there, such as registering servers. So their turns are recorded
+        and their answer settings kept as this administrator's (#69, #47). None until one is made
+        with `vuln-agent user create-admin`: turns are then neither recorded nor remembered.
+        """
+        admin = self.users.first_admin()
+        return admin.id if admin else None
+
     def archive_conversation(self, thread_id: str) -> None:
         """Hide a deleted conversation's record from its user. Its messages are kept (#69)."""
         record = self.conversation_records.get(thread_id)

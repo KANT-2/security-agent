@@ -14,7 +14,7 @@ class TaskContext:
 
     `reports` collects the verdicts of the tools as objects. The model sees only their text.
     The token counts are of model calls outside the conversation, by hooks and for summaries.
-    `user` is the signed-in user of the turn, or None, and `preferences` their saved answer
+    `user` is the user of the turn, or None, and `preferences` their saved answer
     settings (#47). The model can read the settings in the prompt but never choose the user.
     `model_calls` and `tool_calls` measure every call of the turn, by tool call id for the tools,
     so the turn can be stored when it ends (#69).
