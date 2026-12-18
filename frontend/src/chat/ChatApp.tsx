@@ -30,7 +30,13 @@ export function ChatApp() {
   })
   const choice = usableChoice(stored, models.data)
   const chat = useConversations(choice)
-  const listed = useQuery({ queryKey: ['conversations'], queryFn: () => getJson<ConversationSummary[]>('/api/chat') })
+  const listed = useQuery({
+    queryKey: ['conversations'],
+    queryFn: () => getJson<ConversationSummary[]>('/api/chat'),
+    // A different tab can save a conversation without invalidating this tab's query.
+    enabled: sidebar,
+    refetchInterval: 15_000,
+  })
 
   const { load } = chat
   useEffect(() => {
@@ -76,6 +82,7 @@ export function ChatApp() {
             current={current}
             serversOpen={route.page === 'servers'}
             failed={listed.isError ? listed.error.message : null}
+            loading={listed.isPending}
             onNew={() => navigate(null)}
             onServers={showServers}
             onOpen={navigate}
