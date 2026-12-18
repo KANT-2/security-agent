@@ -22,7 +22,8 @@ interface Props {
 
 /**
  * Where the user writes and picks the model and its reasoning effort. Enter sends; Shift+Enter, or
- * Enter mid-Hangul, does not.
+ * Enter mid-Hangul, does not. The note below it says where messages go, and that the AI can be
+ * wrong.
  */
 export function Composer({ models, choice, onChoice, onSend, blocked, busy, draft, onDraft, centered = false }: Props) {
   const { t } = useTranslation()
@@ -68,7 +69,8 @@ export function Composer({ models, choice, onChoice, onSend, blocked, busy, draf
         </div>
       </form>
       <p className="composer-note">
-        {chosen ? t('composer.destination', { destination: chosen.destination }) : t('composer.noModel')}
+        <span>{chosen ? t('composer.destination', { destination: chosen.destination }) : t('composer.noModel')}</span>{' '}
+        <span>{t('composer.mistakes')}</span>
       </p>
     </div>
   )

@@ -233,6 +233,17 @@ it('shows why a hook stopped the turn', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Stopped as a duplicate')
 })
 
+it('says under the message box that the AI can be wrong, before and after a model is picked', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  expect(screen.getByText('AI는 실수할 수 있습니다.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '모델 선택' }))
+  await user.click(await screen.findByRole('menuitemradio', { name: /Gemini 4 Carbon/ }))
+  expect(screen.getByText('메시지와 점검 결과를 Google에 보냅니다.')).toBeInTheDocument()
+  expect(screen.getByText('AI는 실수할 수 있습니다.')).toBeInTheDocument()
+})
+
 it('tells what to set when no model is configured', async () => {
   serve(() => undefined, { models: [] })
   const user = userEvent.setup()
