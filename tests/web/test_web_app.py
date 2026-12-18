@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.access import RootDecision, RootGrantStore, RootRequest
 from agent.application import Application
+from agent.assistant import MessageRole
 from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
 from agent.models import PROVIDERS
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
@@ -282,6 +283,41 @@ def test_deleting_a_conversation_archives_its_record(client, application, add_mo
     assert client.delete(f"/api/chat/{thread}").status_code == 204
     archived = application.conversation_records.get(thread)
     assert (archived.id, archived.archived_at is not None) == (record.id, True)
+
+
+def test_turns_are_kept_for_the_first_administrator(application, add_model, empty_database):
+    """#69, #47: until sign-in is decided, the page stands for the first administrator (WEB-01)."""
+    admin = application.users.create_admin("admin")
+    application.preferences.set(admin.id, "language", "ko")
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    model = add_model("a", AIMessage("Hello there"))
+    thread = uuid4().hex
+    client.post(f"/api/chat/{thread}/messages", json={"model": model, "text": "Is web1 safe?"})
+
+    record = application.conversation_records.get(thread)
+    assert (record.user_id, record.title) == (admin.id, "Is web1 safe?")
+    stored = application.conversation_records.messages(record.id)
+    assert [(m.role, m.content) for m in stored] == [
+        (MessageRole.USER, "Is web1 safe?"),
+        (MessageRole.ASSISTANT, "Hello there"),
+    ]
+    # The administrator's answer settings reach the model, as a signed-in user's would.
+    [first_call] = add_model.sent
+    assert any("language=ko" in str(message.content) for message in first_call)
+
+
+def test_without_an_administrator_turns_are_kept_but_not_recorded(
+    client, application, add_model, empty_database
+):
+    """#46, #69: the conversation stays for the page, with no record and no answer settings."""
+    model = add_model("a", AIMessage("Hello there"))
+    thread = uuid4().hex
+    sent = client.post(f"/api/chat/{thread}/messages", json={"model": model, "text": "Hi"})
+    assert events(sent)[-1] == END
+    assert application.conversation_records.get(thread) is None
+    assert [s["thread_id"] for s in client.get("/api/chat").json()] == [thread]
+    [first_call] = add_model.sent
+    assert not any("<memory>\n" in str(message.content) for message in first_call)
 
 
 @pytest.fixture

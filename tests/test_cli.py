@@ -277,6 +277,20 @@ def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
     assert response.status_code == 200
 
 
+@pytest.mark.parametrize("admin", [False, True])
+def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, capsys, admin):
+    """#69, #47: the page keeps records and answer settings as the first administrator's."""
+    if admin:
+        app.users.create_admin("admin")
+
+    async def serve(server):
+        pass
+
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web") == 0
+    assert ("vuln-agent user create-admin LOGIN" in capsys.readouterr().out) is not admin
+
+
 def test_web_interface_keeps_conversations_in_the_database(app, run, monkeypatch):
     """#46: they survive a restart. The checkpointer is open while the server runs, then closed.
 

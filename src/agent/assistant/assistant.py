@@ -60,11 +60,11 @@ class Assistant:
     own default. Summaries keep the effort of their own task.
 
     With `preferences`, the assistant remembers how each user wants answers (#47). `user` is the
-    signed-in user of a turn, given by the web server and never chosen by the model: their saved
+    user of a turn, given by the web server and never chosen by the model: their saved
     settings go into the prompt, and the remember_preference tool saves for them. A turn without
     a user remembers nothing.
 
-    With `records`, each turn of a signed-in user is stored with its tool and model calls (#69).
+    With `records`, each turn of a user is stored with its tool and model calls (#69).
     A turn without a user is not stored.
 
     With `guides`, the assistant can read the guides to using this product when asked how to do

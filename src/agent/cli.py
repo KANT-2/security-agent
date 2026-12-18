@@ -128,6 +128,12 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     # Conversations are kept in the database, so they survive a restart (#46).
     async with app.database.checkpointer() as checkpointer:
         web = create_app(app, frontend=FRONTEND, hosts=hosts, checkpointer=checkpointer)
+        # Until sign-in is decided, the page stands for the first administrator (WEB-01).
+        if app.page_user() is None:
+            print(
+                "There is no administrator yet: conversations are kept, but not their records or"
+                " answer settings. Make one with: vuln-agent user create-admin LOGIN"
+            )
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
         await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
 

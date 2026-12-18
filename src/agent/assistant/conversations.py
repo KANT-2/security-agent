@@ -32,7 +32,9 @@ class Conversations:
     ) -> Turn:
         """Reserve the conversation for one turn with `model` at `effort`, for `user`.
 
-        `user` is the signed-in user, whose saved answer settings the turn uses (#47).
+        `user` is who the turn is for, whose saved answer settings it uses (#47) and whose
+        record it is (#69): the signed-in user, or until sign-in is decided the first
+        administrator the web page stands for.
 
         Raises ConversationBusyError at once if a turn of it is still running, for example from
         another browser tab. The check and the reservation happen without a pause, so two
