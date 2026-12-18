@@ -33,6 +33,7 @@ from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
 from agent.assistant.round_stop import RoundStop
+from agent.assistant.runbook_explainer import RunbookExplainer
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.task_agent import TaskAgent
 from agent.assistant.task_budget import TaskBudget
@@ -84,6 +85,7 @@ __all__ = [
     "Redactor",
     "Reply",
     "RoundStop",
+    "RunbookExplainer",
     "StreamEvent",
     "TaskAgent",
     "TaskBudget",
