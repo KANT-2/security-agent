@@ -9,6 +9,7 @@ from agent.advisories import Advisory
 from agent.assistant import (
     ClassificationAnswer,
     ClassificationAttempt,
+    ClassificationDecision,
     ClassificationRoundResult,
     ClassifiedEvent,
     RoundStop,
@@ -309,3 +310,35 @@ def test_the_message_is_the_same_for_the_same_result():
         )
 
     assert classification_message(made()) == classification_message(made())
+
+
+def test_the_message_says_who_decided():
+    """#65: an answer an administrator set says so, by login, among the others of its group:
+    code first, then administrators, then earlier answers, then this round (proposal). The note
+    is not a field of a decision, so it cannot be in the message (#67 design)."""
+    decisions = (
+        ClassificationDecision(NEWER.id, Triage.CHECK_NEEDED, 1, "admin", COLLECTED),
+        ClassificationDecision(FAILED.id, Triage.MATCHING_IS_ENOUGH, 2, "ops.lead", COLLECTED),
+    )
+    message = classification_message(
+        ClassifiedEvent(
+            EVENT,
+            (MAL.id,),
+            (answered(KEV, Triage.CHECK_NEEDED),),
+            ClassificationRoundResult(classified=(answered(NEW, Triage.CHECK_NEEDED),)),
+            decisions,
+        )
+    )
+    found = groups(message)
+    assert found["Check needed (3):"] == [
+        "- CVE-2026-2 (decided by admin): web1 (Debian:12 nginx 1.22.1-9)",
+        "- CVE-2020-1: db1 (Debian:12 bash 5.2.15)",
+        (
+            "- CVE-2026-1: db1 (Debian:12 openssl 3.0.9-1),"
+            " web1 (Debian:12 openssl 3.0.11-1~deb12u2)"
+        ),
+    ]
+    assert found["Matching is enough (2):"] == [
+        "- MAL-2026-1, malicious package, answered by code: web1 (npm evil 1.0.0)",
+        "- CVE-2026-3 (decided by ops.lead): db1 (Debian:12 zlib 1.2.13)",
+    ]

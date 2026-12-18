@@ -9,15 +9,17 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.messages.tool import tool_call
 
 from agent.assistant import (
+    AttemptHistory,
     ClassificationAnswer,
     ClassificationAttempt,
+    ClassificationDecision,
     ClassificationRequest,
     ClassificationRound,
     ClassificationStore,
     Triage,
 )
 from agent.assistant.classification_attempt import RETURNED_TEXT_LIMIT
-from agent.users import UserStore
+from agent.users import Role, UserStore
 
 F1, F2 = "1" * 64, "2" * 64
 
@@ -249,3 +251,202 @@ def test_a_reply_with_nul_is_kept_and_the_round_goes_on(add_model, store):
     assert [u.attempt.advisory_id for u in result.unclassified] == ["GHSA-2", "GHSA-3"]
     assert store.attempts("GHSA-1", F1)[0].answer.reason == "a\ufffdb"
     assert store.attempts("GHSA-2", F1)[0].returned_text == "\ufffd"
+
+
+@pytest.fixture
+def admin(database, store):
+    return UserStore(database).create_admin("admin")
+
+
+def test_a_decision_keeps_the_answer_who_and_when(store, admin):
+    """#65: an administrator's answer is kept with who set it and when."""
+    made = store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id, note="Uses mod_proxy")
+    assert (made.advisory_id, made.triage, made.actor_id, made.actor) == (
+        "GHSA-1",
+        Triage.CHECK_NEEDED,
+        admin.id,
+        "admin",
+    )
+    assert made.at is not None
+    assert store.decision("GHSA-1") == made
+    assert store.decision("GHSA-2") is None
+
+
+def test_a_history_without_administrators_has_no_decision():
+    class Attempts(AttemptHistory):
+        def attempts(self, advisory_id, fingerprint):
+            return []
+
+        def add(self, attempt):
+            pass
+
+    assert Attempts().decision("GHSA-1") is None
+
+
+def _user(database, admin):
+    users = UserStore(database)
+    user = users.sign_up("user")
+    users.approve(user.id, admin.id)
+    return user.id
+
+
+def _pending_admin(database, admin):
+    users = UserStore(database)
+    user = users.sign_up("waiting")
+    return users.set_role(user.id, Role.ADMIN, admin.id).id
+
+
+def _disabled_admin(database, admin):
+    users = UserStore(database)
+    user = users.sign_up("former")
+    users.approve(user.id, admin.id)
+    users.set_role(user.id, Role.ADMIN, admin.id)
+    return users.disable(user.id, admin.id).id
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [_user, _pending_admin, _disabled_admin, lambda database, admin: 999],
+    ids=["user", "pending administrator", "disabled administrator", "unknown"],
+)
+def test_only_an_approved_administrator_decides(store, database, admin, actor):
+    """#64: the decision is the administrator's, never a model's or another user's (SEC-06)."""
+    with pytest.raises(PermissionError):
+        store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=actor(database, admin))
+    assert store.decision("GHSA-1") is None
+    with database.transaction() as connection:
+        assert connection.execute("SELECT count(*) FROM classification_decisions").fetchone() == (
+            0,
+        )
+
+
+def test_the_latest_decision_counts(store, admin):
+    store.decide("GHSA-1", Triage.NO_FURTHER_CHECK, actor=admin.id)
+    later = store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
+    store.decide("GHSA-2", Triage.MATCHING_IS_ENOUGH, actor=admin.id)
+    assert store.decision("GHSA-1") == later
+
+
+def test_asking_again_withdraws_a_decision(store, admin):
+    """12/16 decision on #90, item 4: after asking again only what comes after counts. The
+    decision stays in the table (proposal)."""
+    store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
+    kept = store.decide("GHSA-2", Triage.CHECK_NEEDED, actor=admin.id)
+    store.ask_again("GHSA-1", admin.id)
+    assert store.decision("GHSA-1") is None
+    assert store.decision("GHSA-2") == kept, "others keep theirs"
+    with store.database.transaction() as connection:
+        assert connection.execute("SELECT count(*) FROM classification_decisions").fetchone() == (
+            2,
+        )
+
+
+def test_a_decision_after_asking_again_counts(store, admin):
+    store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
+    store.ask_again("GHSA-1")
+    later = store.decide("GHSA-1", Triage.NO_FURTHER_CHECK, actor=admin.id)
+    assert store.decision("GHSA-1") == later
+
+
+def test_a_decision_needs_one_of_the_three_answers(store, admin, database):
+    with pytest.raises(ValueError):
+        store.decide("GHSA-1", "probably_fine", actor=admin.id)
+    with pytest.raises(psycopg.errors.CheckViolation), database.transaction() as c:
+        c.execute(
+            "INSERT INTO classification_decisions (advisory_id, triage, actor_id)"
+            " VALUES ('GHSA-1', 'probably_fine', %s)",
+            (admin.id,),
+        )
+
+
+@pytest.mark.parametrize(
+    ("advisory_id", "note"),
+    [
+        ("", None),
+        ("   ", None),
+        ("\u200b", None),
+        ("GHSA-1", " \n"),
+        ("GHSA-1", ""),
+        ("GHSA-1", "\x00"),
+        ("GHSA-1", "\u200b"),
+    ],
+    ids=[
+        "no id",
+        "spaces for an id",
+        "zero-width space for an id",
+        "spaces for a note",
+        "empty note",
+        "NUL for a note",
+        "zero-width space for a note",
+    ],
+)
+def test_a_decision_needs_an_id_and_a_note_with_words(store, admin, advisory_id, note):
+    with pytest.raises(ValueError):
+        store.decide(advisory_id, Triage.CHECK_NEEDED, actor=admin.id, note=note)
+    assert store.decision(advisory_id) is None
+
+
+@pytest.mark.parametrize(
+    ("values", "error"),
+    [
+        ("('', 'check_needed', NULL, %s)", psycopg.errors.CheckViolation),
+        ("('GHSA-1', 'check_needed', '   ', %s)", psycopg.errors.CheckViolation),
+        ("('GHSA-1', 'check_needed', NULL, NULL)", psycopg.errors.NotNullViolation),
+        ("('GHSA-1', 'check_needed', NULL, 999)", psycopg.errors.ForeignKeyViolation),
+    ],
+    ids=["no id", "blank note", "no administrator", "unknown administrator"],
+)
+def test_the_table_takes_no_decision_without_its_parts(store, admin, database, values, error):
+    statement = "INSERT INTO classification_decisions (advisory_id, triage, note, actor_id) VALUES "
+    with pytest.raises(error), database.transaction() as c:
+        c.execute(statement + values, (admin.id,) if "%s" in values else ())
+
+
+def test_the_note_is_kept_but_not_read_back(store, admin, database):
+    """#65 keeps the administrator's note in the history; #67 never passes it on, so nothing
+    that reads a decision has it."""
+    note = "Only on db1.internal behind the VPN"
+    made = store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id, note=note)
+    with database.transaction() as connection:
+        assert connection.execute("SELECT note FROM classification_decisions").fetchall() == [
+            (note,)
+        ]
+    found = store.decision("GHSA-1")
+    assert found == made
+    assert "note" not in {name for name in ClassificationDecision.__dataclass_fields__}
+    assert "db1.internal" not in repr(found)
+
+
+def test_an_id_postgres_cannot_hold_is_kept_as_the_history_keeps_it(store, admin):
+    """The classifier asks with the ID cleaned for storing; the record may still have NUL."""
+    made = store.decide("GHSA-\x00x", Triage.CHECK_NEEDED, actor=admin.id, note="a\x00b")
+    assert made.advisory_id == "GHSA-\ufffdx"
+    assert store.decision("GHSA-\ufffdx") == made
+    assert store.decision("GHSA-\x00x") == made
+
+
+@pytest.mark.parametrize(
+    ("raw", "cleaned"), [("GHSA-\x00x", "GHSA-\ufffdx"), ("GHSA-\ud800y", "GHSA-\ufffdy")]
+)
+def test_asking_again_with_the_id_that_decided_withdraws_it(store, admin, raw, cleaned):
+    """The ID that set an answer also withdraws it: asking again cleans it as deciding does,
+    and hides the attempts the classifier kept under the cleaned ID too."""
+    store.decide(raw, Triage.CHECK_NEEDED, actor=admin.id)
+    store.add(ClassificationAttempt.refused(cleaned, F1, "no"))
+    store.ask_again(raw, admin.id)
+    assert store.decision(raw) is None
+    assert store.decision(cleaned) is None
+    assert store.attempts(cleaned, F1) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE classification_decisions SET triage = 'no_further_check'",
+        "DELETE FROM classification_decisions",
+    ],
+)
+def test_app_cannot_change_or_delete_decisions(store, admin, database, statement):
+    store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
+        c.execute(statement)

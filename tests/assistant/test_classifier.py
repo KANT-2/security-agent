@@ -11,6 +11,7 @@ from agent.assistant import (
     AttemptHistory,
     ClassificationAnswer,
     ClassificationAttempt,
+    ClassificationDecision,
     ClassificationRequest,
     ClassificationRound,
     ClassificationStore,
@@ -18,9 +19,11 @@ from agent.assistant import (
     Classifier,
     RoundStop,
     Triage,
+    classification_message,
 )
 from agent.results import Finding, FixStatus, ServerReport
 from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage
+from agent.users import UserStore
 
 NEW = Advisory("CVE-2026-1", "Debian:12", "openssl", summary="Heap overflow in the TLS parser")
 NEWER = Advisory("CVE-2026-2", "Debian:12", "nginx", summary="Only with the mp4 module")
@@ -369,3 +372,158 @@ def test_check_writing_finds_a_record_whose_id_was_cleaned(add_model):
     result = classify(add_model("a", answer()), History(), event(with_nul, replaced))
     assert result.answered(Triage.CHECK_NEEDED) == ("GHSA-\ufffdx",)
     assert result.for_check_writing() == (with_nul,)
+
+
+DECIDED_AT = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+
+
+class Decided(History):
+    """A history with answers an administrator set."""
+
+    def __init__(self, *attempts, decisions=()):
+        super().__init__(*attempts)
+        self.decisions = {decision.advisory_id: decision for decision in decisions}
+
+    def decision(self, advisory_id):
+        return self.decisions.get(advisory_id)
+
+
+def decided(advisory, triage=Triage.CHECK_NEEDED):
+    return ClassificationDecision(advisory.id, triage, 1, "admin", DECIDED_AT)
+
+
+def test_an_administrators_answer_is_not_asked(add_model):
+    """#65: a vulnerability an administrator answered never reaches the model."""
+    decision = decided(NEW, Triage.NO_FURTHER_CHECK)
+    result = classify(add_model("a", answer()), Decided(decisions=[decision]), event(NEW, NEWER))
+    assert len(add_model.sent) == 1
+    assert "CVE-2026-1" not in sent_text(add_model)
+    assert result.decided == (decision,)
+    assert result.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
+    assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-2",)
+
+
+def test_an_administrators_answer_replaces_the_models_answer(add_model):
+    """#65: the model's earlier answer with the same question does not count once decided."""
+    history = Decided(
+        answered(NEW, Triage.CHECK_NEEDED), decisions=[decided(NEW, "no_further_check")]
+    )
+    result = classify(add_model("a"), history, event(NEW))
+    assert add_model.sent == []
+    assert result.earlier == ()
+    assert result.answered(Triage.CHECK_NEEDED) == ()
+    assert result.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
+
+
+def test_a_decision_settles_a_vulnerability_that_needs_a_person(add_model):
+    """#66: one that failed too often is not counted or listed once an administrator answered."""
+    request = ClassificationRequest.about(NEW)
+    refusals = [ClassificationAttempt.refused(NEW.id, request.fingerprint, "cyber")] * 3
+    assert classify(add_model("a"), History(*refusals), event(NEW)).result.needs_person
+    result = classify(add_model("a"), Decided(*refusals, decisions=[decided(NEW)]), event(NEW))
+    assert add_model.sent == []
+    assert result.result.needs_person == ()
+    assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
+
+
+def test_without_a_model_a_decision_still_counts():
+    result = classify(None, Decided(decisions=[decided(NEW)]), event(NEW, kev=(KEV,)))
+    assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
+    assert result.for_check_writing() == (NEW,)
+    assert result.result.not_asked == ("CVE-2020-1",)
+    assert result.result.stopped is RoundStop.NO_MODEL
+
+
+def test_a_decision_does_not_use_up_the_limit(add_model):
+    result = classify(
+        add_model("a", answer()),
+        Decided(decisions=[decided(NEW)]),
+        event(NEW, kev=(KEV,)),
+        max_asked=1,
+    )
+    assert "CVE-2020-1" in sent_text(add_model)
+    assert result.result.not_asked == ()
+
+
+def test_code_answers_a_malicious_record_an_administrator_decided(add_model):
+    """AGT-05 and the 12/16 decision 9 on #49: MAL- records are not classified and stay
+    "matching is enough". Whether an administrator's answer should count for them is not
+    decided, so it does not: the record neither reaches a model nor goes to check writing."""
+    malicious = (MAL, Advisory("MAL-2026-2", "npm", "worse", malicious=True))
+    history = Decided(decisions=[decided(MAL, Triage.CHECK_NEEDED), decided(NEW)])
+    result = classify(add_model("a"), history, event(NEW, malicious=malicious))
+    assert add_model.sent == []
+    assert result.by_code == ("MAL-2026-1", "MAL-2026-2")
+    assert [decision.advisory_id for decision in result.decided] == ["CVE-2026-1"]
+    assert result.answered(Triage.MATCHING_IS_ENOUGH) == ("MAL-2026-1", "MAL-2026-2")
+    assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
+    assert result.for_check_writing() == (NEW,)
+
+
+def test_an_administrators_answer_stays_when_the_summary_changes(
+    add_model, database, empty_database
+):
+    """#65: an answer an administrator set stays when the model would classify again. A changed
+    summary would ask again (test_a_changed_summary_is_asked_again), but not this one."""
+    store = ClassificationStore(database)
+    admin = UserStore(database).create_admin("admin")
+    spec = add_model("a", answer("no_further_check"), answer("no_further_check"))
+    first = classify(spec, store, event(NEW))
+    assert first.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
+    store.decide(NEW.id, Triage.CHECK_NEEDED, actor=admin.id)
+    changed = Advisory(NEW.id, NEW.ecosystem, NEW.package, summary="Heap overflow, now in QUIC")
+    for again in (event(changed), event(NEW)):
+        result = classify(spec, store, again)
+        assert len(add_model.sent) == 1, "the model was not asked again"
+        assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
+        assert result.answered(Triage.NO_FURTHER_CHECK) == ()
+        assert [(d.advisory_id, d.actor) for d in result.decided] == [("CVE-2026-1", "admin")]
+    assert store.attempts(NEW.id, ClassificationRequest.about(changed).fingerprint) == []
+
+
+def test_asking_again_after_a_decision_asks_the_model(add_model, database, empty_database):
+    """Proposal, after the 12/16 decision on #90: asking again withdraws the decision too."""
+    store = ClassificationStore(database)
+    admin = UserStore(database).create_admin("admin")
+    store.decide(NEW.id, Triage.CHECK_NEEDED, actor=admin.id)
+    spec = add_model("a", answer("no_further_check"))
+    assert classify(spec, store, event(NEW)).decided != ()
+    store.ask_again(NEW.id, admin.id)
+    result = classify(spec, store, event(NEW))
+    assert len(add_model.sent) == 1
+    assert result.decided == ()
+    assert result.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
+
+
+def test_an_answer_changed_to_check_needed_goes_to_check_writing(
+    add_model, database, empty_database
+):
+    """#64: an administrator changes "no further check needed" to "check needed", and the
+    vulnerability goes to check writing (AGT-05 step 4), over the history in the database."""
+    store = ClassificationStore(database)
+    admin = UserStore(database).create_admin("admin")
+    spec = add_model("a", answer("no_further_check"), answer("matching_is_enough"))
+    first = classify(spec, store, event(NEW, NEWER))
+    assert first.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
+    assert first.for_check_writing() == ()
+    store.decide(NEW.id, Triage.CHECK_NEEDED, actor=admin.id)
+    second = classify(spec, store, event(NEW, NEWER))
+    assert len(add_model.sent) == 2, "neither is asked again"
+    assert second.for_check_writing() == (NEW,)
+    assert second.answered(Triage.MATCHING_IS_ENOUGH) == ("CVE-2026-2",)
+
+
+def test_the_administrators_note_does_not_go_to_check_writing(add_model, database, empty_database):
+    """#67 design: the note can name a server or an address, so it goes neither to check
+    writing nor into the result message. The history keeps it."""
+    store = ClassificationStore(database)
+    admin = UserStore(database).create_admin("admin")
+    note = "Only on db1.internal (10.0.0.5), see ticket 42"
+    store.decide(NEW.id, Triage.CHECK_NEEDED, actor=admin.id, note=note)
+    result = classify(add_model("a"), store, event(NEW))
+    assert result.for_check_writing() == (NEW,)
+    for shown in (repr(result), repr(result.for_check_writing()), classification_message(result)):
+        for written in ("db1.internal", "10.0.0.5", "ticket 42"):
+            assert written not in shown
+    with database.transaction() as connection:
+        assert connection.execute("SELECT note FROM classification_decisions").fetchone() == (note,)
