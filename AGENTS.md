@@ -16,7 +16,7 @@ source .venv/bin/activate
 python scripts/check_env.py                # 설정 확인
 vuln-agent db upgrade                      # DB 마이그레이션, 다음 달 파티션, 12개월 지난 파티션 보관
 grep -rn "raise NotImplementedError" src   # 채울 곳
-pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준. DB 테스트는 Postgres가 필요하다
+pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준. DB 테스트는 Postgres, SSH 테스트 일부는 OpenSSH sshd가 필요하다
 ruff check . && ruff format .
 ```
 
