@@ -5,8 +5,10 @@ from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
 from agent.probes.fact_type import FactType
 from agent.probes.file_probe import FILE_ATTRIBUTES, FILE_KINDS
+from agent.probes.http_probe import HEADER, HEADER_SHAPES, HTTP_SUBJECT, SECRET_HEADERS
 from agent.probes.registry import get_probe
 from agent.probes.service_probe import SERVICE_STATES
+from agent.probes.tcp_probe import PORT, TCP_STATES
 from agent.storage import Database
 
 COLUMNS = "name, probe, subject, type, key, parser, choices, many, reason, root"
@@ -154,6 +156,28 @@ def _validate(spec: FactSpec) -> None:
         _validate_shape(spec, SERVICE_STATES, "a service state")
         if not SERVICE_NAME.fullmatch(spec.subject):
             raise FactError(f"{spec.subject!r} is not a service name")
+    if spec.probe == "tcp":
+        _validate_shape(spec, TCP_STATES, "a port")
+        if not PORT.fullmatch(spec.subject) or int(spec.subject) > 65535:
+            raise FactError("A TCP fact is named by its port alone: the address is the server's")
+    if spec.probe == "http":
+        _validate_http(spec)
+
+
+def _validate_http(spec: FactSpec) -> None:
+    """A scheme, port and path with no host, and the status or a header that holds no secret."""
+    match = HTTP_SUBJECT.fullmatch(spec.subject)
+    if match is None or int(match["port"]) > 65535:
+        raise FactError(
+            "An HTTP fact is named by scheme, port and path, such as https:443/status:"
+            " the address is the server's"
+        )
+    if spec.key == "status":
+        _validate_shape(spec, {"status": FactType.NUMBER}, "a response")
+    elif not HEADER.fullmatch(spec.key) or spec.key.lower() in SECRET_HEADERS:
+        raise FactError(f"{spec.key!r} is not a header that can be read")
+    elif spec.type not in HEADER_SHAPES or spec.many:
+        raise FactError("A header is read as its presence (boolean) or its value (text, version)")
 
 
 def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
