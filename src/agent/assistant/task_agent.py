@@ -1,6 +1,6 @@
-import json
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from html import escape
 from typing import Any
 from uuid import uuid4
@@ -12,11 +12,18 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ValidationError
 
+from agent.assistant.answer_check_middleware import AnswerCheckMiddleware
 from agent.assistant.failure_kind import FailureKind
 from agent.assistant.hook_error import HookError
 from agent.assistant.hook_model import HookModel
+from agent.assistant.model_errors import (
+    arguments_not_an_object,
+    caused_by_request,
+    retries_setting,
+)
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
+from agent.assistant.model_reply import one_call, returned
 from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddleware
 from agent.assistant.redaction_middleware import RedactionMiddleware
@@ -27,6 +34,7 @@ from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
 from agent.assistant.task_budget import TaskBudget
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
 from agent.assistant.task_end import TaskEnd
+from agent.assistant.task_error_cause import TaskErrorCause
 from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_result import TaskResult
 from agent.assistant.task_result_kind import TaskResultKind
@@ -70,16 +78,20 @@ class TaskAgent:
     `spec` is the model for automatic jobs, as '<provider>:<model ID>'. Without one every run is
     NO_MODEL and nothing is called; no other model is tried (MDL-01, MDL-04). A model that cannot
     be created, such as one whose provider has no API key, makes every run ERROR with the type of
-    the error, so automatic work that needs no model goes on (AGT-05). So does `setup_error`, why
-    the settings for the model cannot be used, which is then the detail. `timeout` (seconds) goes to
-    the provider, which keeps its own retries. `tools` may hold only TASK_TOOLS, as AGT-04 allows
-    no more, and a spec can use only these.
+    the error and the cause SETUP, so automatic work that needs no model goes on (AGT-05). So does
+    `setup_error`, why the settings for the model cannot be used, which is then the detail.
+    `has_model` tells the owner before any run whether there is a model to ask (#124 (a)).
+    `timeout` (seconds) and `max_retries` (calls after the first) go to the provider; without
+    them it keeps its own. `tools` may hold only TASK_TOOLS, as AGT-04 allows no more, and a spec
+    can use only these.
 
     The answer is checked by code. A model whose LangChain profile has structured output answers
     in that form. Any other model gets an answer tool it may call, not one it must call: some
     providers refuse a forced tool together with a reasoning effort. Then exactly one call with
-    valid arguments is the answer, and anything else is INVALID. An invalid answer is not asked
-    again.
+    valid arguments is the answer, and anything else is INVALID. The model is not asked again
+    after a reply that cannot lead to an answer: a broken tool call, a tool the run was not
+    given, or the answer together with another call (#124 G6). Arguments that are JSON but not
+    an object are INVALID too (G2). An ERROR says whether the request itself was refused (G1).
     """
 
     def __init__(
@@ -89,6 +101,7 @@ class TaskAgent:
         redactor: Redactor,
         *,
         timeout: float | None = None,
+        max_retries: int | None = None,
         budget: TaskBudget | None = None,
         setup_error: str | None = None,
     ) -> None:
@@ -96,6 +109,8 @@ class TaskAgent:
             raise ValueError(f"A task cannot have the tools: {', '.join(other)}")
         if timeout is not None and timeout <= 0:
             raise ValueError("The timeout must be more than 0 seconds")
+        if max_retries is not None and max_retries < 0:
+            raise ValueError("The retries cannot be fewer than 0")
         self.spec = spec
         self._tools = {tool.name: tool for tool in tools}
         self._redactor = redactor.replacing_with(TASK_SERVER)
@@ -104,14 +119,28 @@ class TaskAgent:
         # Why the model could not be created, given as the result of every run.
         self._setup_error: TaskResult | None = None
         if setup_error is not None:
-            self._setup_error = TaskResult(TaskResultKind.ERROR, detail=setup_error)
+            self._setup_error = _setup(setup_error)
         elif spec is not None:
+            settings: dict[str, Any] = {}
+            if timeout:
+                settings["timeout"] = timeout
+            if max_retries is not None:
+                settings["max_retries"] = retries_setting(spec, max_retries)
             try:
-                self._model = create_model(spec, **({"timeout": timeout} if timeout else {}))
+                self._model = create_model(spec, **settings)
             except Exception as error:  # noqa: BLE001 - told by each run, not raised here.
                 kind = type(error).__name__
                 logger.warning("The task model could not be created (%s)", kind)
-                self._setup_error = TaskResult(TaskResultKind.ERROR, detail=kind)
+                self._setup_error = _setup(kind)
+
+    @property
+    def has_model(self) -> bool:
+        """Whether runs can ask a model. False when none is set, or it cannot be made or used.
+
+        The owner of a task checks this before running, and tells that there is no model rather
+        than counting each run's NO_MODEL or ERROR against its input (#124 (a)).
+        """
+        return self._model is not None
 
     async def run(self, spec: TaskSpec, input: str) -> TaskResult:
         """Run the task once on `input`.
@@ -145,16 +174,20 @@ class TaskAgent:
             return seen
 
         async def finish(done: dict[str, Any] | None, error: Exception | None) -> TaskEnd:
-            result = _failed(error) if error is not None else _read(spec, done or {})
-            outcome.append(result)
             replies = [m for m in seen.get("messages", []) if isinstance(m, AIMessage)]
             usage = [m.usage_metadata for m in replies if m.usage_metadata]
+            result = replace(
+                _failed(error) if error is not None else _read(spec, done or {}),
+                input_tokens=sum(u["input_tokens"] for u in usage) + context.input_tokens,
+                output_tokens=sum(u["output_tokens"] for u in usage) + context.output_tokens,
+            )
+            outcome.append(result)
             return TaskEnd(
                 start,
                 _OUTCOMES[result.kind],
                 tools=tuple(call["name"] for m in replies for call in m.tool_calls),
-                input_tokens=sum(u["input_tokens"] for u in usage) + context.input_tokens,
-                output_tokens=sum(u["output_tokens"] for u in usage) + context.output_tokens,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
                 failure=error.kind if isinstance(error, ModelFailureError) else None,
                 error=result.detail if result.kind is TaskResultKind.ERROR else "",
             )
@@ -169,8 +202,14 @@ class TaskAgent:
         try:
             end, done = await runner.run(start, work, finish)
         except HookError as error:
-            # A required posthook failed, after the run was recorded.
-            return TaskResult(TaskResultKind.ERROR, detail=type(error).__name__)
+            # A required posthook failed, after the run was recorded with its tokens.
+            used = outcome[-1] if outcome else TaskResult(TaskResultKind.ERROR)
+            return TaskResult(
+                TaskResultKind.ERROR,
+                detail=type(error).__name__,
+                input_tokens=used.input_tokens,
+                output_tokens=used.output_tokens,
+            )
         except Exception as error:  # noqa: BLE001 - a run ends as a result, never as an error.
             # The work raised, and finish has turned its error into the result.
             return (
@@ -195,6 +234,8 @@ class TaskAgent:
         else:
             offered.append(_answer_tool(spec.answer))
             instructions = f"{instructions}\n\n{ANSWER_RULE}"
+        answer_tool = None if response_format is not None else ANSWER_TOOL
+        names = frozenset(tool.name for tool in offered)
         return create_agent(
             self._model,
             offered,
@@ -204,6 +245,7 @@ class TaskAgent:
                 ToolResultMiddleware(),
                 ReasoningEffortMiddleware(effort),
                 ModelFailureMiddleware(),
+                AnswerCheckMiddleware(names, answer_tool),
             ],
             response_format=response_format,
             context_schema=TaskContext,
@@ -230,27 +272,41 @@ def _read(spec: TaskSpec, state: dict[str, Any]) -> TaskResult:
     if (structured := state.get("structured_response")) is not None:
         return TaskResult(TaskResultKind.ANSWER, answer=structured)
     replies = [m for m in state.get("messages", []) if isinstance(m, AIMessage)]
-    calls = [call for m in replies for call in m.tool_calls if call["name"] == ANSWER_TOOL]
-    given = replies[-1].text if replies else ""
-    if len(calls) != 1:
-        return TaskResult(TaskResultKind.INVALID, detail=given)
+    if not replies:
+        return TaskResult(TaskResultKind.INVALID)
+    # The answer tool ends the run, so an answer is always in the last reply.
+    last = replies[-1]
+    if not one_call(last) or last.tool_calls[0]["name"] != ANSWER_TOOL:
+        return TaskResult(TaskResultKind.INVALID, detail=returned(last))
     try:
-        answer = spec.answer.model_validate(calls[0]["args"])
+        answer = spec.answer.model_validate(last.tool_calls[0]["args"])
     except ValidationError:
-        return TaskResult(TaskResultKind.INVALID, detail=given or json.dumps(calls[0]["args"]))
+        return TaskResult(TaskResultKind.INVALID, detail=returned(last))
     return TaskResult(TaskResultKind.ANSWER, answer=answer)
 
 
 def _failed(error: Exception) -> TaskResult:
-    if isinstance(error, ModelFailureError):
-        cause = error.__cause__
-        if isinstance(cause, StructuredOutputError):
-            # The provider answered, but its structured output did not fit the answer model.
-            return TaskResult(TaskResultKind.INVALID, detail=cause.ai_message.text)
-        if error.kind is FailureKind.REFUSAL:
-            return TaskResult(TaskResultKind.REFUSAL, detail=error.reason)
-        return TaskResult(TaskResultKind.ERROR, detail=type(cause or error).__name__)
-    return TaskResult(TaskResultKind.ERROR, detail=type(error).__name__)
+    if not isinstance(error, ModelFailureError):
+        # Not the model call: the cause is not known.
+        return TaskResult(TaskResultKind.ERROR, detail=type(error).__name__)
+    cause = error.__cause__
+    if isinstance(cause, StructuredOutputError):
+        # The provider answered, but its structured output did not fit the answer model.
+        return TaskResult(TaskResultKind.INVALID, detail=cause.ai_message.text)
+    if error.kind is FailureKind.REFUSAL:
+        return TaskResult(TaskResultKind.REFUSAL, detail=error.reason)
+    if (arguments := arguments_not_an_object(cause)) is not None:
+        # The model answered with arguments that are not an object (#124 G2).
+        return TaskResult(TaskResultKind.INVALID, detail=arguments)
+    return TaskResult(
+        TaskResultKind.ERROR,
+        detail=type(cause or error).__name__,
+        cause=TaskErrorCause.REQUEST if caused_by_request(cause) else TaskErrorCause.MODEL,
+    )
+
+
+def _setup(detail: str) -> TaskResult:
+    return TaskResult(TaskResultKind.ERROR, detail=detail, cause=TaskErrorCause.SETUP)
 
 
 def _data(text: str) -> str:

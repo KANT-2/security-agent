@@ -240,6 +240,15 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
 | G7 | 지침이 `ClassificationAnswer` 도구를 부르라고 한다 (`classification_instructions.py:25-26`) | 구조화 출력이 있는 모델은 제공사의 구조화 출력으로 답한다. 없는 모델은 `give_answer` 도구와 `ANSWER_RULE`로 답한다 (`task_agent.py:43-47`, `:193-197`). 시스템 프롬프트 앞에는 `TASK_ROLE`이 붙고 (`prompt_builder.py:44`), 입력은 `<input>`으로 감싸 이스케이프한다 (`task_agent.py:256-258`). 지침의 도구 문단을 빼야 하므로 **모든 지문이 바뀐다** |
 | G8 | 취약점 자료를 그대로 보낸다 | 입력에 든 등록된 주소를 `a registered server`로 바꾼다 (`task_agent.py:129`). 요약에 등록된 주소와 같은 글이 있으면 모델이 보는 글이 지문을 만든 글과 달라진다. 드문 일이다 |
 
+12/19 `TaskAgent` 보완 PR에서 (a)와 G1~G6을 고쳤다. 위 표의 오른쪽 칸은 고치기 전 코드의 것이다.
+
+- (a): `TaskAgent.has_model`로 실행 전에 모델이 있는지 알 수 있다. 모델을 만들 수 없거나 설정을 쓸 수 없으면 `False`다. 그래도 실행하면 지금처럼 `ERROR`이고, 원인은 `setup`이다.
+- G1: `ERROR`에는 원인(`TaskErrorCause`)이 붙는다. `request`는 요청이 원인인 오류, `model`은 계정, 키, 시간 초과, 연결 같은 그 밖의 호출 오류, `setup`은 모델을 만들지 못한 것이다. 훅이 실패하면 원인이 없다. 가르는 법은 `ClassificationRound`와 같은 함수(`model_errors.py`)를 쓴다.
+- G2: 인자가 객체가 아닌 JSON이면 `INVALID`이고, 인자를 JSON으로 남긴다.
+- G4: `TaskResult`에 그 실행의 입력, 출력 토큰이 있다. 실행 기록(`TaskEnd`)의 값과 같다. 응답이 오지 않은 실패(거부 포함)는 0이다. 거부의 토큰은 (c)에서 kyeju 님이 다룬다.
+- G5: `max_retries`를 받는다. Google에는 1을 더해 넘긴다.
+- G6: 깨진 호출, 주지 않은 도구, 답과 다른 호출이 함께 있는 응답에서 모델을 다시 부르지 않고 끝낸다(`AnswerCheckMiddleware`). 형식 밖의 답에는 글과 모든 도구 호출을 남긴다(`model_reply.py`). 준 도구만 부른 응답은 지금처럼 이어 간다.
+
 이 밖의 위험:
 
 - **지문이 남의 코드에 묶인다.** 지문에 `TASK_ROLE`이나 `PromptBuilder`가 만든 글을 넣으면, 그 코드를 고칠 때마다 모든 취약점의 지문이 바뀐다. 그러면 모든 취약점을 한 번씩 다시 묻고, "사람 확인 필요" 횟수도 0부터 센다. `TASK_ROLE`과 `PromptBuilder`의 작업 부분은 #114에서 pang789789 님이 만들었다. 점검 작성 같은 다른 작업 때문에도 바뀔 수 있다. 빼면 지문이 모델이 보는 글 전체가 아니게 된다.
@@ -249,7 +258,7 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
   - 누가 `classify`에 prehook을 등록하면 분류도 그 훅을 거친다.
 - **모델은 옮기는 것과 따로 정한다.** `TaskAgent`는 모델을 인자(`spec`)로 받는다 (`task_agent.py:85-87`). 설정에서 모델을 읽는 것은 `Application.task_agent()`다. 이 함수는 `VULN_AGENT_TASK_MODEL` 하나로 `TaskAgent`를 만든다 (`application.py:157-175`). 그래서 분류만 다른 모델을 쓰려면(#44 B안) 이 함수와 설정을 바꿔야 한다. 위 "모델이 없을 때"의 제안도 같은 설정을 쓴다. 작업마다 다른 모델을 쓸지는 #44에서 아직 정하지 않았다.
 - **체크된 기준의 테스트가 바뀐다.** 아래 "체크된 기준의 테스트"에 적었다.
-- **실행해 보지 않은 것:** `langchain`의 코드로 보면, 답 도구와 그 작업에 준 다른 도구를 함께 불러도 `create_agent`가 모델을 한 번 더 부른다. 분류 작업에는 도구가 없어서 이 경우는 생기지 않는다. lock의 `langchain` 1.6.0에서 G6이 같은지도 보지 않았다.
+- **실행해 보지 않은 것:** `langchain`의 코드로 보면, 답 도구와 그 작업에 준 다른 도구를 함께 불러도 `create_agent`가 모델을 한 번 더 부른다. 분류 작업에는 도구가 없어서 이 경우는 생기지 않는다. 12/19 보완 뒤에는 이 경우도 모델을 다시 부르지 않는다. lock의 `langchain` 1.6.0에서 가짜 모델로 확인했다(`test_a_reply_that_cannot_lead_to_an_answer_is_invalid_at_once`).
 
 ### 체크된 기준의 테스트
 

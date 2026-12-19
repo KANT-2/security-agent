@@ -37,6 +37,7 @@ from agent.assistant.runbook_explainer import RunbookExplainer
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.task_agent import TaskAgent
 from agent.assistant.task_budget import TaskBudget
+from agent.assistant.task_error_cause import TaskErrorCause
 from agent.assistant.task_result import TaskResult
 from agent.assistant.task_result_kind import TaskResultKind
 from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
@@ -89,6 +90,7 @@ __all__ = [
     "StreamEvent",
     "TaskAgent",
     "TaskBudget",
+    "TaskErrorCause",
     "TaskResult",
     "TaskResultKind",
     "TaskSpec",
