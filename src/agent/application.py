@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +35,15 @@ from agent.remediation import (
     UpgradeTestStore,
     upgrade_tester,
 )
-from agent.scan import Evaluator, ReportStore, Scanner, ScheduledScan, SuppressionStore
+from agent.scan import (
+    Evaluator,
+    ReportStore,
+    Scanner,
+    ScanRunLog,
+    ScanTimer,
+    ScheduledScan,
+    SuppressionStore,
+)
 from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.settings import task_model, task_timeout, upgrade_test_runtime
 from agent.snapshots import Collector, SnapshotStore
@@ -84,6 +94,7 @@ class Application:
             NotificationLog(database),
             self.suppressions,
         )
+        self.scan_runs = ScanRunLog(database)
         # What fixing a vulnerability takes, read from stored findings (#34). A runtime setting
         # that cannot be used leaves simulations unknown with its reason, and stops nothing else.
         try:
@@ -100,6 +111,16 @@ class Application:
             stored_runbooks=RunbookWriter(
                 UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
             ),
+        )
+
+    def scan_timer(self, channels: Sequence[str], hours: float) -> ScanTimer:
+        """The timer that runs the scheduled scan every `hours` in the web process (OPS-01)."""
+        return ScanTimer(
+            self.database,
+            self.scheduled_scan,
+            self.scan_runs,
+            channels,
+            timedelta(hours=hours),
         )
 
     def register(self, server: Server, *, actor: int | None = None) -> None:

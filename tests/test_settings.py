@@ -7,6 +7,8 @@ from agent.settings import (
     database_app_role,
     database_owner_url,
     database_url,
+    scan_channels,
+    scan_hours,
     task_model,
     task_timeout,
 )
@@ -71,3 +73,25 @@ def test_task_timeout_must_be_positive_seconds(monkeypatch, value):
     monkeypatch.setenv("VULN_AGENT_TASK_TIMEOUT", value)
     with pytest.raises(ValueError, match="VULN_AGENT_TASK_TIMEOUT"):
         task_timeout()
+
+
+def test_scheduled_scans_run_every_three_hours_unless_set(monkeypatch):
+    """OPS-01: 3 hours, which VULN_AGENT_SCAN_HOURS changes."""
+    monkeypatch.delenv("VULN_AGENT_SCAN_HOURS", raising=False)
+    assert scan_hours() == 3.0
+    monkeypatch.setenv("VULN_AGENT_SCAN_HOURS", "0.5")
+    assert scan_hours() == 0.5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "three", "nan"])
+def test_scan_hours_must_be_positive(monkeypatch, value):
+    monkeypatch.setenv("VULN_AGENT_SCAN_HOURS", value)
+    with pytest.raises(ValueError, match="VULN_AGENT_SCAN_HOURS"):
+        scan_hours()
+
+
+def test_scan_channels_are_named_with_commas(monkeypatch):
+    monkeypatch.delenv("VULN_AGENT_SCAN_NOTIFY", raising=False)
+    assert scan_channels() == []
+    monkeypatch.setenv("VULN_AGENT_SCAN_NOTIFY", " email, slack ,,")
+    assert scan_channels() == ["email", "slack"]

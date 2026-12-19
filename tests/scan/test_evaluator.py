@@ -101,9 +101,3 @@ def test_ok_from_a_model_check_keeps_the_vulnerable_packages():
 
 def _raise(error):
     raise error
-
-
-@pytest.mark.skip(reason="CHK-04: waits for the age limit (CHK-06)")
-def test_old_snapshot_is_unknown():
-    """A snapshot older than the limit gives UNKNOWN, with the time it was collected."""
-    raise NotImplementedError

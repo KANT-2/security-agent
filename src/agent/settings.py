@@ -70,6 +70,30 @@ def task_timeout() -> float | None:
     return seconds
 
 
+def scan_hours() -> float:
+    """Hours between scheduled scans, 3 unless VULN_AGENT_SCAN_HOURS says otherwise (OPS-01)."""
+    value = os.getenv("VULN_AGENT_SCAN_HOURS", "")
+    if not value:
+        return 3.0
+    try:
+        hours = float(value)
+    except ValueError:
+        raise ValueError("VULN_AGENT_SCAN_HOURS must be a number of hours") from None
+    if not hours > 0:
+        raise ValueError("VULN_AGENT_SCAN_HOURS must be more than 0 hours")
+    return hours
+
+
+def scan_channels() -> list[str]:
+    """The channels that tell the results of scheduled scans, from VULN_AGENT_SCAN_NOTIFY.
+
+    Names separated by commas, such as `email,slack`. Empty: the web server runs no scheduled
+    scan, as nobody would hear of what it found (OPS-01).
+    """
+    value = os.getenv("VULN_AGENT_SCAN_NOTIFY", "")
+    return [name.strip() for name in value.split(",") if name.strip()]
+
+
 def upgrade_test_runtime() -> str | None:
     """The container runtime that simulates upgrades (#60): docker or podman, or None if unset.
 

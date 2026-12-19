@@ -22,6 +22,29 @@ UNMANAGED_TIMEOUT_SECONDS = 30.0
 # How long each library search may take (VUL-03). Places it has not reached by then are reported.
 LIBRARY_SEARCH_SECONDS = 300
 
+# The time limit of reading what tells whether a snapshot can still be trusted: the server's clock,
+# its boot and its package database (CHK-06, SEC-03).
+SERVER_STATE_TIMEOUT_SECONDS = 10.0
+
+# The time limit of reading the login records or sshd's authentication records, which may hold
+# months of entries (SEC-03).
+LOGINS_TIMEOUT_SECONDS = 30.0
+
+# Where the read helper is installed, if the administrator installed it (SRV-05). The sudo rule
+# names this path and nothing else.
+ROOT_HELPER = "/usr/local/libexec/vuln-agent-read"
+
+# Package databases whose change time tells that packages changed (CHK-06). rpm keeps its database
+# in one of these, depending on the release; /usr/lib/sysimage is newer.
+PACKAGE_DATABASES = (
+    "/var/lib/dpkg/status",
+    "/var/lib/rpm/rpmdb.sqlite",
+    "/var/lib/rpm/Packages",
+    "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+    "/usr/lib/sysimage/rpm/Packages",
+    "/lib/apk/db/installed",
+)
+
 
 def os_release() -> ReadCommand:
     """Read the distribution, its release and the running kernel.
@@ -203,6 +226,81 @@ _NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_m
             head -c 1048576 "$file" 2>/dev/null | tr -d '\036'
             printf '\n\036\n'
           done"""
+
+
+def server_state() -> ReadCommand:
+    """Read the server's clock, its boot and when its packages last changed (CHK-06).
+
+    One line each, a name and a value separated by a tab: `now` and the time in seconds since the
+    epoch, `boot` and the boot ID the kernel makes anew at every boot, and `packages` and the change
+    time of each package database that exists, in seconds since the epoch. The script is fixed: no
+    value is put into it.
+    """
+    databases = " ".join(PACKAGE_DATABASES)
+    script = (
+        "printf 'now\\t%s\\n' \"$(date +%s)\" && "
+        "printf 'boot\\t%s\\n' \"$(cat /proc/sys/kernel/random/boot_id)\" && "
+        f"for path in {databases}; do "
+        'if [ -e "$path" ]; then printf \'packages\\t%s\\n\' "$(stat -L -c %Y "$path")"; fi; '
+        "done"
+    )
+    return ReadCommand(("sh", "-c", script), SERVER_STATE_TIMEOUT_SECONDS)
+
+
+def login_sessions() -> ReadCommand:
+    """Read when each login session began and ended, without who logged in or from where (CHK-06).
+
+    Reads the login records with wtmpdb where it is installed, else with last. One line a session:
+    when it began, a tab, and when it ended, as ISO 8601 times with their offset. `open` stands for
+    the end of a session still open, and `-` for one whose end was not recorded, such as a session
+    cut by a crash. Boots and shutdowns are left out. Only the times leave the server: the script
+    drops every other column. It fails if neither program can read the records.
+    """
+    script = r"""
+if command -v wtmpdb >/dev/null 2>&1; then
+  records=$(LC_ALL=C wtmpdb last --time-format iso) || exit 1
+elif command -v last >/dev/null 2>&1; then
+  records=$(LC_ALL=C last --time-format iso) || exit 1
+else
+  echo 'no program reads the login records' >&2
+  exit 1
+fi
+printf '%s\n' "$records" | awk '
+  $1 == "reboot" || $1 == "shutdown" || $1 == "runlevel" || $2 == "begins" { next }
+  {
+    start = ""; end = ""
+    for (i = 1; i <= NF; i++) {
+      if ($i ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) {
+        if (start == "") start = $i
+        else if (end == "") end = $i
+      }
+    }
+    if (start == "") next
+    if (index($0, "still logged in")) end = "open"
+    if (end == "") end = "-"
+    printf "%s\t%s\n", start, end
+  }'
+"""
+    return ReadCommand(("sh", "-c", script), LOGINS_TIMEOUT_SECONDS)
+
+
+def root_helper_version() -> ReadCommand:
+    """Ask the read helper for its version, to learn whether this server has it (SRV-05).
+
+    sudo never asks for a password (-n): without the helper's sudo rule it fails at once.
+    """
+    return ReadCommand(("sudo", "-n", ROOT_HELPER, "version"), SERVER_STATE_TIMEOUT_SECONDS)
+
+
+def sshd_logins() -> ReadCommand:
+    """Read when sshd accepted each login, and with which key, through the read helper (CHK-06).
+
+    The helper reads sshd's authentication log, or its records in the journal where there is no
+    log, and prints one line a login: the time in seconds since the epoch, a tab, and the SHA256
+    fingerprint of the key, or `password` for any other method. No user name or address leaves the
+    server. Run it only through RootReader, which asks for the user's leave (SRV-05).
+    """
+    return ReadCommand(("sudo", "-n", ROOT_HELPER, "sshd-logins"), LOGINS_TIMEOUT_SECONDS)
 
 
 def file_status(path: str) -> ReadCommand:

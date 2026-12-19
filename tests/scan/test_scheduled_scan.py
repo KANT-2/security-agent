@@ -44,7 +44,7 @@ def build_alert(monkeypatch):
 @pytest.fixture
 def scan(servers, send_all, build_alert):
     scanner = create_autospec(Scanner, instance=True)
-    scanner.scan.return_value = scanner.reevaluate.return_value = [
+    scanner.refresh.return_value = scanner.reevaluate.return_value = [
         ServerReport("db1"),
         ServerReport("web1"),
     ]
@@ -57,7 +57,7 @@ def test_alert_is_sent_before_results_are_saved(scan, send_all):
     send_all.side_effect = lambda *_: scan.reports.save.assert_not_called()
     reports = asyncio.run(scan.run(["email", "slack"]))
 
-    scan.scanner.scan.assert_awaited_once_with(["db1", "web1"], scheduled=True)
+    scan.scanner.refresh.assert_awaited_once_with(["db1", "web1"])
     send_all.assert_awaited_once_with(["email", "slack"], ALERT)
     assert [call.args[0] for call in scan.reports.save.call_args_list] == reports
 
@@ -66,7 +66,7 @@ def test_advisories_only_judges_stored_snapshots(scan, send_all):
     """OPS-01: new vulnerability data is reported without connecting to any server."""
     asyncio.run(scan.run(["email"], collect=False))
     scan.scanner.reevaluate.assert_awaited_once_with(["db1", "web1"])
-    scan.scanner.scan.assert_not_awaited()
+    scan.scanner.refresh.assert_not_awaited()
     send_all.assert_awaited_once_with(["email"], ALERT)
 
 
@@ -85,7 +85,7 @@ def test_results_are_reported_again_if_sending_failed(scan, send_all):
 
 
 def test_failed_scan_is_reported_without_details(scan, send_all):
-    scan.scanner.scan.side_effect = OSError("web1.internal: secret")
+    scan.scanner.refresh.side_effect = OSError("web1.internal: secret")
     with pytest.raises(OSError):
         asyncio.run(scan.run(["email"]))
     send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))
@@ -96,7 +96,7 @@ def test_each_channel_is_recorded_with_what_was_told(scan, send_all, build_alert
     """Whether each channel got the alert, and about which results, by key (#58)."""
     finding = Finding("web1", "CVE-2024-6387", "Debian:12", "openssh-server", "1", FixStatus.NONE)
     unreachable = Unknown("db1", UnknownReason.HOST_KEY_MISMATCH)
-    scan.scanner.scan.return_value = [
+    scan.scanner.refresh.return_value = [
         ServerReport("db1", unknowns=(unreachable,)),
         ServerReport("web1", (finding,)),
     ]

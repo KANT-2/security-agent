@@ -2,7 +2,7 @@ from datetime import date
 
 from psycopg.types.json import Jsonb
 
-from agent.access import OperatingSystem
+from agent.access import OperatingSystem, ServerState
 from agent.packages import Inventory, Package
 from agent.probes import Value
 from agent.results import Unknown, UnknownReason
@@ -25,11 +25,13 @@ class SnapshotStore:
         """Keep a snapshot. Earlier snapshots of the server are kept too."""
         at = snapshot.collected_at
         system = snapshot.system
+        state = snapshot.state
         with self.database.transaction() as connection:
             (snapshot_id,) = connection.execute(
                 "INSERT INTO snapshots"
                 " (collected_at, server, distro_id, release, label, running_kernel,"
-                " installed_kernels) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                " installed_kernels, server_time, boot_id, packages_changed_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
                 (
                     at,
                     snapshot.server,
@@ -39,6 +41,11 @@ class SnapshotStore:
                         else (None, None, None, None)
                     ),
                     None if (kernels := snapshot.inventory.kernels) is None else list(kernels),
+                    *(
+                        (state.read_at, state.boot_id, state.packages_changed_at)
+                        if state
+                        else (None, None, None)
+                    ),
                 ),
             ).fetchone()
             with connection.cursor() as cursor:
@@ -95,6 +102,7 @@ class SnapshotStore:
         with self.database.transaction() as connection:
             row = connection.execute(
                 "SELECT s.id, s.collected_at, s.installed_kernels,"
+                " s.server_time, s.boot_id, s.packages_changed_at,"
                 " s.distro_id, s.release, s.label, s.running_kernel"
                 " FROM snapshots s JOIN servers v ON v.name = s.server"
                 " WHERE s.server = %s AND s.collected_at >= v.registered_at"
@@ -103,7 +111,7 @@ class SnapshotStore:
             ).fetchone()
             if row is None:
                 return None
-            snapshot_id, at, kernels, *system = row
+            snapshot_id, at, kernels, server_time, boot_id, packages_changed_at, *system = row
             key = (snapshot_id, at)
             packages = connection.execute(
                 "SELECT ecosystem, name, version, location FROM snapshot_packages"
@@ -139,6 +147,9 @@ class SnapshotStore:
             ),
             {fact: _value(value) for fact, value in facts},
             missing,
+            ServerState(server_time, boot_id, packages_changed_at)
+            if server_time is not None and boot_id is not None
+            else None,
         )
 
 

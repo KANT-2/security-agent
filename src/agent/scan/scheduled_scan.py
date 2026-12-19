@@ -19,7 +19,10 @@ from agent.servers import ServerStore
 
 
 class ScheduledScan:
-    """One unattended scan of all servers. A timer outside the agent starts it (OPS-01).
+    """One unattended scan of all servers (OPS-01).
+
+    ScanTimer starts it in the web process every interval; `vuln-agent scheduled-scan` runs it once.
+    A server is collected again only when its latest snapshot is no longer trusted (CHK-06).
 
     With a notification log, every notification is recorded channel by channel, whether it
     arrived or not, with the results it told about (#58). With suppressions, what an administrator
@@ -50,7 +53,7 @@ class ScheduledScan:
         try:
             names = [server.name for server in self.servers.all()]
             if collect:
-                reports = await self.scanner.scan(names, scheduled=True)
+                reports = await self.scanner.refresh(names)
             else:
                 reports = await self.scanner.reevaluate(names)
             new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]

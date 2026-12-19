@@ -194,6 +194,7 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     # Only commands from the list ran on the server (SEC-01).
     assert lab.commands == [
         str(commands.os_release()),
+        str(commands.server_state()),
         str(commands.list_dpkg_packages()),
         str(commands.list_apt_origins()),
         str(commands.find_python_packages(roots)),
@@ -290,6 +291,56 @@ def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, c
     monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
     assert run("web") == 0
     assert ("vuln-agent user create-admin LOGIN" in capsys.readouterr().out) is not admin
+
+
+def test_web_interface_runs_no_scheduled_scan_without_channels(app, run, monkeypatch, capsys):
+    """OPS-01: nobody would hear of what it found."""
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
+    app.scan_timer = Mock()
+    assert run("web") == 0
+    app.scan_timer.assert_not_called()
+    assert "Scheduled scans are off" in capsys.readouterr().out
+
+
+def test_web_interface_runs_the_scheduled_scan_while_it_serves(app, run, monkeypatch, capsys):
+    """OPS-01: every 3 hours unless set, in the web process, stopped with it."""
+    monkeypatch.setenv("VULN_AGENT_SCAN_NOTIFY", "console")
+    monkeypatch.setenv("VULN_AGENT_SCAN_HOURS", "0.5")
+    states = []
+
+    async def forever():
+        states.append("running")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            states.append("stopped")
+
+    async def serve(server):
+        await asyncio.sleep(0)
+        states.append("serving")
+
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    app.scan_timer = Mock(return_value=Mock(run_forever=forever))
+    assert run("web") == 0
+    app.scan_timer.assert_called_once_with(["console"], 0.5)
+    assert states == ["running", "serving", "stopped"]
+    assert "every 0.5 hours and tell: console" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("channels", "said"),
+    [("pager", "unknown channel: pager"), ("email", "Set SMTP_HOST")],
+)
+def test_web_interface_refuses_channels_it_cannot_use(
+    app, run, monkeypatch, capsys, channels, said
+):
+    """Rather than a scan finding something hours later that it cannot tell."""
+    monkeypatch.setenv("VULN_AGENT_SCAN_NOTIFY", channels)
+    serve = AsyncMock()
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web") == 1
+    serve.assert_not_awaited()
+    assert said in capsys.readouterr().err
 
 
 def test_web_interface_keeps_conversations_in_the_database(app, run, monkeypatch):

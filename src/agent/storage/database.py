@@ -80,6 +80,29 @@ class Database:
         except PoolTimeout:
             raise DatabaseError("No database connection became free in time") from None
 
+    @contextmanager
+    def try_lock(self, key: int) -> Iterator[bool]:
+        """Hold the advisory lock `key` for the block, if no other session holds it.
+
+        Yields whether it was taken; the block runs either way and should do nothing without it.
+        The lock belongs to a connection kept out of the pool for the block, with no transaction
+        left open, so a long block holds no rows. If the connection is lost, the database lets
+        the lock go.
+        """
+        self.open()
+        try:
+            with self._pool.connection() as connection:
+                (taken,) = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()
+                connection.commit()
+                try:
+                    yield taken
+                finally:
+                    if taken and not connection.closed:
+                        connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+                        connection.commit()
+        except PoolTimeout:
+            raise DatabaseError("No database connection became free in time") from None
+
     @asynccontextmanager
     async def checkpointer(self, *, max_size: int = 10) -> AsyncIterator[AsyncPostgresSaver]:
         """The LangGraph checkpointer that keeps the state of conversations here (#46).

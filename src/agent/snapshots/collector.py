@@ -3,10 +3,13 @@ from datetime import UTC, datetime
 
 from agent.access import (
     NOT_ALLOWED,
+    LoginHistory,
     OperatingSystem,
     RootGrantStore,
     RootReader,
     RootRequest,
+    ServerState,
+    SshdLogins,
     SshSession,
     Target,
 )
@@ -14,6 +17,8 @@ from agent.packages import Inventory, Package, collectors_for
 from agent.probes import FactCatalog, FactSpec, Value, get_probe
 from agent.results import Unknown, UnknownError, UnknownReason
 from agent.servers import Server
+from agent.snapshots.server_change import ServerChange
+from agent.snapshots.server_change_kind import ServerChangeKind
 from agent.snapshots.snapshot import Snapshot
 
 
@@ -46,6 +51,9 @@ class Collector:
         try:
             async with self.open_session(server) as session:
                 system = await OperatingSystem.detect(session)
+                # Read before the packages and facts, so a change made while collecting counts as
+                # one made after the snapshot.
+                state = await _state(session)
                 reader = RootReader(session, self.grants, scheduled=scheduled)
                 target = Target(server, session, reader)
                 inventory = await self._packages(target, system)
@@ -57,7 +65,47 @@ class Collector:
                 inventory=Inventory(unknowns=(error.unknown,)),
                 missing={spec.name: error.unknown for spec in specs},
             )
-        return Snapshot(server.name, collected_at, system, inventory, facts, missing)
+        return Snapshot(server.name, collected_at, system, inventory, facts, missing, state)
+
+    async def changed_since(self, server: Server, snapshot: Snapshot) -> ServerChange | None:
+        """Why `snapshot` may no longer match the server, or None if nothing says so (CHK-06).
+
+        Pass a server from ServerStore.get (SEC-02). It compares the server's boot ID and package
+        databases with those of the snapshot, then looks for a login session open since it was
+        taken, then for a login sshd accepted since then with a key other than the agent's. The
+        first sign found is the answer. What cannot be read is NOT_CONFIRMED (CHK-04). sshd's
+        records are read through the read helper with a permanent grant only, as scheduled scans
+        are (SRV-05). Nothing but times and key fingerprints leaves the server.
+        """
+        before = snapshot.state
+        if before is None:
+            return ServerChange(ServerChangeKind.NOT_CONFIRMED, "the snapshot has no server state")
+        try:
+            async with self.open_session(server) as session:
+                now = await ServerState.read(session)
+                if now.boot_id != before.boot_id:
+                    return ServerChange(ServerChangeKind.REBOOTED)
+                if now.packages_changed_at is None or before.packages_changed_at is None:
+                    return ServerChange(
+                        ServerChangeKind.NOT_CONFIRMED, "no package database was found"
+                    )
+                if now.packages_changed_at != before.packages_changed_at:
+                    return ServerChange(ServerChangeKind.PACKAGES_CHANGED)
+                if (await LoginHistory.read(session)).active_since(before.read_at):
+                    return ServerChange(ServerChangeKind.SHELL_LOGIN)
+                reader = RootReader(session, self.grants, scheduled=True)
+                logins = await SshdLogins.read(reader, server.name)
+                if logins.by_others_since(before.read_at, session.key_fingerprint()):
+                    return ServerChange(ServerChangeKind.SHELL_LOGIN)
+        except UnknownError as error:
+            unknown = error.unknown
+            # The subject is a name, never the address (SEC-04), and the detail is the agent's.
+            detail = f"{unknown.subject}: {unknown.reason}"
+            return ServerChange(
+                ServerChangeKind.NOT_CONFIRMED,
+                f"{detail}, {unknown.detail}" if unknown.detail else detail,
+            )
+        return None
 
     def root_requests(self, snapshot: Snapshot) -> list[RootRequest]:
         """The files of a snapshot that were not read for want of the user's leave (SRV-05).
@@ -125,3 +173,14 @@ class Collector:
                 else:
                     missing[spec.name] = Unknown(spec.name, failed, f"not a {spec.type} value")
         return facts, missing
+
+
+async def _state(session: SshSession) -> ServerState | None:
+    """The server's state, or None if it cannot be read.
+
+    The snapshot is then never trusted later, but everything else is still collected.
+    """
+    try:
+        return await ServerState.read(session)
+    except UnknownError:
+        return None

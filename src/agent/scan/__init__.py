@@ -13,6 +13,8 @@ from agent.scan.evaluator import Evaluator
 from agent.scan.open_finding import OpenFinding
 from agent.scan.recorded_advisory_event import RecordedAdvisoryEvent
 from agent.scan.report_store import ReportStore
+from agent.scan.scan_run_log import ScanRunLog
+from agent.scan.scan_timer import ScanTimer
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
 from agent.scan.suppression import Suppression
@@ -28,6 +30,8 @@ __all__ = [
     "OpenFinding",
     "RecordedAdvisoryEvent",
     "ReportStore",
+    "ScanRunLog",
+    "ScanTimer",
     "Scanner",
     "ScheduledScan",
     "Suppression",

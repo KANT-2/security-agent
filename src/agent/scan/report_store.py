@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from agent.results import CheckResult, Finding, FixStatus, ServerReport, Status
+from agent.results import CheckResult, Finding, FixStatus, ServerReport, Status, Unknown
 from agent.scan.open_finding import OpenFinding
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
@@ -17,6 +17,9 @@ _OPEN_FINDINGS = (
 _OPEN_CHECKS = (
     'SELECT "check", version, status, last_seen FROM check_results'
     " WHERE server = %s AND resolved_at IS NULL"
+)
+_OPEN_UNKNOWNS = (
+    "SELECT subject, reason FROM unknown_results WHERE server = %s AND resolved_at IS NULL"
 )
 
 
@@ -37,7 +40,9 @@ class ReportStore:
 
         A finding is the same while its advisory, package and place are, even if the installed
         version changes. A check result is new when its verdict or the check's version changes.
-        Unknowns are left in, so an unreachable server is reported every time (OPS-01).
+        An unknown is the same while its subject and reason are: one that stays is told once, so
+        an unreachable server is not reported at every scan (VUL-06, 2026-12-19). One that went
+        away and came back, or whose reason changed, is new again.
 
         `suppressions` are the server's, ended ones included (AGT-04). What one in force covers is
         left out: a finding of its advisory, or a vulnerable verdict of its check. A known result
@@ -62,6 +67,10 @@ class ReportStore:
                 tuple(key): seen
                 for *key, seen in connection.execute(_OPEN_CHECKS, (report.server,)).fetchall()
             }
+            unknowns = {
+                tuple(key)
+                for key in connection.execute(_OPEN_UNKNOWNS, (report.server,)).fetchall()
+            }
 
         def new(seen: datetime | None, target: tuple[SuppressionTarget, str]) -> bool:
             if target in hidden:
@@ -85,6 +94,7 @@ class ReportStore:
                 )
             ),
             check_results=tuple(r for r in report.check_results if new_check(r)),
+            unknowns=tuple(u for u in report.unknowns if _unknown_key(u) not in unknowns),
         )
 
     def open_findings(self, server: str | None = None) -> list[OpenFinding]:
@@ -114,7 +124,8 @@ class ReportStore:
 
         Only a complete report, with no unknowns, resolves what it does not mention: a server or
         place that could not be read is not taken as fixed. A check that could not run keeps its
-        last verdict until it runs again.
+        last verdict until it runs again. Unknowns are kept too, and every one the report no
+        longer has is resolved: it is told again if it comes back.
         """
         complete = not report.unknowns
         with self.database.transaction() as connection:
@@ -122,6 +133,7 @@ class ReportStore:
                 _save_finding(connection, finding, report)
             for result in report.check_results:
                 _save_check(connection, result, report)
+            _save_unknowns(connection, report)
             if not complete:
                 return
             seen = [
@@ -147,6 +159,37 @@ def _finding_key(finding: Finding) -> tuple[str, str, str, str]:
 
 def _check_key(result: CheckResult) -> tuple[str, int, str]:
     return (result.check, result.version, result.status.value)
+
+
+def _unknown_key(unknown: Unknown) -> tuple[str, str]:
+    return (unknown.subject, unknown.reason.value)
+
+
+def _save_unknowns(connection: psycopg.Connection, report: ServerReport) -> None:
+    """Keep the report's unknowns, and resolve the server's open ones it no longer has."""
+    keys = []
+    for unknown in report.unknowns:
+        key = (report.server, *_unknown_key(unknown))
+        keys.append(key[1:])
+        updated = connection.execute(
+            "UPDATE unknown_results SET detail = %s, collected_at = %s,"
+            " last_seen = clock_timestamp()"
+            " WHERE server = %s AND subject = %s AND reason = %s AND resolved_at IS NULL",
+            (unknown.detail, report.collected_at, *key),
+        )
+        if updated.rowcount == 0:
+            connection.execute(
+                "INSERT INTO unknown_results (detail, collected_at, server, subject, reason)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (unknown.detail, report.collected_at, *key),
+            )
+    subjects, reasons = (list(column) for column in zip(*keys, strict=True)) if keys else ([], [])
+    connection.execute(
+        "UPDATE unknown_results SET resolved_at = clock_timestamp()"
+        " WHERE server = %s AND resolved_at IS NULL"
+        " AND (subject, reason) NOT IN (SELECT * FROM unnest(%s::text[], %s::text[]))",
+        (report.server, subjects, reasons),
+    )
 
 
 def _save_finding(connection: psycopg.Connection, finding: Finding, report: ServerReport) -> None:

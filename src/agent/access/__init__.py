@@ -10,6 +10,7 @@ from agent.access import commands
 from agent.access.command_result import CommandResult
 from agent.access.host_key import HostKey
 from agent.access.key_folder import KeyFolder
+from agent.access.login_history import LoginHistory
 from agent.access.operating_system import OperatingSystem
 from agent.access.read_command import ReadCommand
 from agent.access.root_decision import RootDecision
@@ -17,7 +18,9 @@ from agent.access.root_grant_store import RootGrantStore
 from agent.access.root_helper import render_root_helper
 from agent.access.root_reader import NO_HELPER, NOT_ALLOWED, RootReader
 from agent.access.root_request import RootRequest
+from agent.access.server_state import ServerState
 from agent.access.ssh_session import SshSession
+from agent.access.sshd_logins import SshdLogins
 from agent.access.target import Target
 
 __all__ = [
@@ -26,13 +29,16 @@ __all__ = [
     "CommandResult",
     "HostKey",
     "KeyFolder",
+    "LoginHistory",
     "OperatingSystem",
     "ReadCommand",
     "RootDecision",
     "RootGrantStore",
     "RootReader",
     "RootRequest",
+    "ServerState",
     "SshSession",
+    "SshdLogins",
     "Target",
     "commands",
     "render_root_helper",

@@ -136,8 +136,38 @@ def test_results_that_could_not_be_checked_are_kept(database, store):
     store.save(_report(unknowns=[UNREACHABLE]))
     assert _open(database, "findings") == [("CVE-2024-6387", False)]
     assert _open(database, "check_results") == [("ports:vulnerable", False)]
-    # The unknown is reported every time: the administrator learns of it (OPS-01).
+
+
+def test_an_unknown_is_told_once_while_it_stays(store):
+    """VUL-06 (2026-12-19): an unreachable server is not reported at every scan."""
     assert store.only_new(_report(unknowns=[UNREACHABLE])).unknowns == (UNREACHABLE,)
+    store.save(_report(unknowns=[UNREACHABLE]))
+    # The same subject and reason, with another detail, is the same unknown.
+    again = replace(UNREACHABLE, detail="another key again")
+    assert store.only_new(_report(unknowns=[again])).unknowns == ()
+    store.save(_report(unknowns=[again]))
+    # Another reason is new.
+    refused = Unknown("web1", UnknownReason.CONNECTION_FAILED, "refused")
+    assert store.only_new(_report(unknowns=[refused])).unknowns == (refused,)
+
+
+def test_an_unknown_that_went_away_is_told_again_when_it_comes_back(database, store):
+    store.save(_report(unknowns=[UNREACHABLE]))
+    store.save(_report())
+    assert store.only_new(_report(unknowns=[UNREACHABLE])).unknowns == (UNREACHABLE,)
+    # Nothing is deleted: the first one is resolved, and its row stays.
+    store.save(_report(unknowns=[UNREACHABLE]))
+    with database.transaction() as connection:
+        rows = connection.execute(
+            "SELECT resolved_at IS NULL FROM unknown_results ORDER BY id"
+        ).fetchall()
+    assert rows == [(False,), (True,)]
+
+
+def test_unknowns_are_kept_per_server(store):
+    store.save(_report(unknowns=[UNREACHABLE]))
+    other = ServerReport("db1", unknowns=(Unknown("db1", UnknownReason.HOST_KEY_MISMATCH),))
+    assert store.only_new(other).unknowns == other.unknowns
 
 
 def test_check_that_could_not_run_keeps_its_verdict(database, store):

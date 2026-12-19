@@ -119,7 +119,7 @@
 - 정할 때의 자료 지문을 같이 남긴다 **(제안)**. 아래 [결과 메시지에 더하는 것](#결과-메시지에-더하는-것)에 쓴다.
   - 자료 지문은 모델에 보내는 취약점 자료(`ClassificationRequest.about`의 `data`: 번호, 별칭, 생태계, 패키지, 설명)만의 SHA-256이다. 지금의 지문은 분류 지침과 답 모양까지 담아서, 지침을 고치거나 `TaskAgent`로 옮기면 모든 지문이 바뀐다. 그러면 정한 답 모두에 "설명이 바뀌었다"가 잘못 붙는다.
   - 서버가 정할 때 목록과 같은 방법으로 기록을 찾아 만든다. 브라우저는 지문을 보내지 않는다.
-  - 마이그레이션 0016에서 `classification_decisions`에 `data_fingerprint` 열(비울 수 있음, `^[0-9a-f]{64}$`만)을 더한다. 기록을 찾지 못하면 비운다.
+  - 마이그레이션 0017에서 `classification_decisions`에 `data_fingerprint` 열(비울 수 있음, `^[0-9a-f]{64}$`만)을 더한다. 기록을 찾지 못하면 비운다.
 - 응답은 저장된 정한 답(답, 관리자의 로그인, 시각)이다.
 
 ### 다시 묻게 하기
@@ -158,7 +158,7 @@
 | `assistant/classifier.py`, `classified_event.py`, `classification_message.py` | 정한 답의 지금 자료 지문, 메시지의 안내 줄과 설명이 바뀜 표시 |
 | `scan/advisory_event_store.py` | 번호가 기록에 있는지와 그 묶음, 생태계, 패키지, 서버 읽기 |
 | `scan/advisory_event.py` | 기록 고르기를 함수로 빼서 목록과 답 정하기가 함께 쓴다 |
-| `migrations/versions/0016_…` | `classification_decisions.data_fingerprint` |
+| `migrations/versions/0017_…` | `classification_decisions.data_fingerprint` |
 | `AGENTS.md` | "LLM에 권한을 주지 않는다" 목록에 분류 답 정하기, 다시 묻게 하기, 분류 이력의 원문 읽기 |
 
 - 모듈 순서(AGENTS.md)는 지킨다. `web`은 `assistant`, `scan`, `advisories`, `users`보다 뒤라서 모두 불러올 수 있다. 지금 `chat_routes`도 `assistant`를 쓴다.
