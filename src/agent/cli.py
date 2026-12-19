@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import contextlib
 import difflib
 import sys
 from pathlib import Path
@@ -23,6 +24,8 @@ from agent.settings import (
     database_app_role,
     database_owner_url,
     database_url,
+    scan_channels,
+    scan_hours,
     task_model,
 )
 from agent.storage import MONTHS_KEPT, Database, DatabaseError, archive_partitions, upgrade
@@ -152,6 +155,15 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     # It listens only on this computer, until users and login are decided (WEB-01). A trusted
     # proxy on this computer, such as VS Code port forwarding, may bring other host names.
     hosts = [*LOCAL_HOSTS, *args.allow_host]
+    # The scheduled scan runs in this process (OPS-01). Settings that cannot be used stop the
+    # start, rather than a scan finding something hours later that it cannot tell.
+    channels = scan_channels()
+    hours = scan_hours()
+    for name in channels:
+        if name not in CHANNELS:
+            raise ValueError(f"VULN_AGENT_SCAN_NOTIFY names an unknown channel: {name}")
+        if (missing := CHANNELS[name].missing_setting()) is not None:
+            raise ValueError(f"Set {missing} for VULN_AGENT_SCAN_NOTIFY to use {name}")
     # Conversations are kept in the database, so they survive a restart (#46).
     async with app.database.checkpointer() as checkpointer:
         web = create_app(app, frontend=FRONTEND, hosts=hosts, checkpointer=checkpointer)
@@ -161,8 +173,24 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
                 "There is no administrator yet: conversations are kept, but not their records or"
                 " answer settings. Make one with: vuln-agent user create-admin LOGIN"
             )
+        server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port))
+        if not channels:
+            print(
+                "Scheduled scans are off: set VULN_AGENT_SCAN_NOTIFY to the channels that tell"
+                " their results."
+            )
+            print(f"Open http://127.0.0.1:{args.port} on this computer.")
+            await server.serve()
+            return
+        print(f"Scheduled scans run every {hours:g} hours and tell: {', '.join(channels)}.")
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
-        await uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port)).serve()
+        scans = asyncio.create_task(app.scan_timer(channels, hours).run_forever())
+        try:
+            await server.serve()
+        finally:
+            scans.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scans
 
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:

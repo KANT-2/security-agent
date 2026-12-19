@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python/npm 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. **Java 앱, 컨테이너 안, 설정 점검, 정기 점검은 아직 동작하지 않습니다.** 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python/npm 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java 앱, 컨테이너 안, 설정 점검은 아직 동작하지 않습니다.** 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
 
 ## 하는 일
 
@@ -97,6 +97,8 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 | `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
 | `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눕니다. |
 | `VULN_AGENT_TASK_MODEL` | 대화 밖의 간단한 작업에 쓸 모델. `<provider>:<model ID>` 형식입니다. 비우면 작업이 모델을 부르지 않습니다. |
+| `VULN_AGENT_SCAN_NOTIFY` | 정기 점검의 결과를 알릴 채널. 쉼표로 나눕니다(예: `email,slack`). 비우면 웹 서버가 정기 점검을 돌리지 않습니다. |
+| `VULN_AGENT_SCAN_HOURS` | 정기 점검 사이의 시간. 비우면 3시간입니다. |
 | `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 쓰며, 그 기본값은 최대 10분입니다. 제공자의 재시도는 그대로입니다. |
 | `SMTP_*` | 이메일 알림. 암호화된 연결만 지원합니다. |
 | `SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL` | Slack과 웹훅 알림 |
@@ -144,12 +146,15 @@ vuln-agent check dismiss ports 2
 vuln-agent fact list
 vuln-agent fact accept sshd.password_authentication
 
-# 모든 서버를 점검하고 새로 나온 것만 알립니다. cron 같은 타이머로 실행합니다.
+# 정기 점검을 지금 한 번 돌립니다. 평소에는 vuln-agent web이 VULN_AGENT_SCAN_HOURS마다 돌립니다.
+# 수집한 뒤 바뀌었을 수 있는 서버만 다시 수집하고, 새로 나온 것만 알립니다.
 vuln-agent scheduled-scan --notify email --notify slack
 
 # 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
+
+정기 점검은 수집한 뒤 서버가 바뀌었을 수 있을 때만 다시 수집합니다. 셸 접속(로그인 기록과 sshd 인증 기록), 패키지 데이터베이스 변경, 재부팅이 그 표시입니다. sshd 인증 기록은 root 읽기 도우미로 읽으므로, 도우미가 없거나 **계속** 허락하지 않은 서버는 정기 점검마다 다시 수집합니다. 확인하지 못한 것은 바뀌지 않은 것으로 보지 않습니다.
 
 점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 

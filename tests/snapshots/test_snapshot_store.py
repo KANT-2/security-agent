@@ -1,10 +1,11 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
 import pytest
 
-from agent.access import OperatingSystem
+from agent.access import OperatingSystem, ServerState
 from agent.packages import Inventory, Package
 from agent.results import Unknown, UnknownReason
 from agent.servers import Server, ServerStore
@@ -186,3 +187,17 @@ def test_latest_snapshot_not_collected_for_long_stays_out_of_the_archive(
     assert [name for (name,) in archived] == sorted(
         f"{table}_y{month:%Y}m{month:%m}" for table in SNAPSHOT_TABLES
     )
+
+
+def test_the_servers_state_reads_back_as_saved(store):
+    """CHK-06: what later tells whether the snapshot can still be trusted."""
+    state = ServerState(
+        NOW - timedelta(minutes=1), "cd31b777-ffa6-49f5-bffc-b3ce51cf0278", NOW - timedelta(days=2)
+    )
+    store.save(replace(_snapshot(NOW), state=state))
+    assert store.latest("web1").state == state
+
+
+def test_a_snapshot_without_its_state_reads_back_without_one(store):
+    store.save(_snapshot(NOW))
+    assert store.latest("web1").state is None

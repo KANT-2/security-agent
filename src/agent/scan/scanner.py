@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Iterable
 from dataclasses import replace
 
@@ -7,8 +8,10 @@ from agent.advisories import AdvisoryError, AdvisoryUpdater
 from agent.checks import Check, CheckLanguage
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan.evaluator import Evaluator
-from agent.servers import ServerStore
+from agent.servers import Server, ServerStore
 from agent.snapshots import Collector, Snapshot, SnapshotStore
+
+logger = logging.getLogger(__name__)
 
 
 class Scanner:
@@ -45,6 +48,18 @@ class Scanner:
             self.snapshots.save(snapshot)
         return await self._evaluate(collected)
 
+    async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
+        """Report on each server, collecting again only where the snapshot is no longer trusted.
+
+        A server never collected is collected. Each other one is first asked whether it may have
+        changed since its latest snapshot (Collector.changed_since): with no sign of it, the
+        server is judged on that snapshot without collecting (OPS-01, CHK-06). Collections are
+        scheduled ones, which use permanent root grants only (SRV-05).
+        """
+        servers = [self.servers.get(name) for name in dict.fromkeys(names)]
+        snapshots = await asyncio.gather(*(self._trusted_or_new(server) for server in servers))
+        return await self._evaluate(list(snapshots))
+
     async def reevaluate(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on the latest snapshot of each server without connecting (VUL-06, CHK-06).
 
@@ -78,6 +93,18 @@ class Scanner:
                 server.name, check.name, Status.UNKNOWN, unknown=unknown, version=check.version
             )
         return self.evaluator.run(check, snapshot)
+
+    async def _trusted_or_new(self, server: Server) -> Snapshot:
+        latest = self.snapshots.latest(server.name)
+        if latest is not None:
+            change = await self.collector.changed_since(server, latest)
+            if change is None:
+                return latest
+            # The name and the sign only: never an address or a line of the server's logs.
+            logger.info("Collecting %s again: %s", server.name, change)
+        snapshot = await self.collector.collect(server, scheduled=True)
+        self.snapshots.save(snapshot)
+        return snapshot
 
     async def _evaluate(self, snapshots: list[Snapshot]) -> list[ServerReport]:
         outdated: tuple[Unknown, ...] = ()

@@ -63,6 +63,21 @@ class SshSession:
         exit_code = result.returncode if result.returncode is not None else -1
         return CommandResult(exit_code, _text(result.stdout), _text(result.stderr))
 
+    def key_fingerprint(self) -> str:
+        """The SHA256 fingerprint of the registered key, as sshd writes it in its log.
+
+        It tells the agent's own logins from others' (CHK-06). Raises UnknownError if the key
+        file cannot be read; what it holds is never put in a message.
+        """
+        try:
+            key = asyncssh.read_private_key(str(self.server.key_path))
+        except (OSError, asyncssh.KeyImportError, ValueError):
+            raise self._unknown(
+                UnknownReason.CONNECTION_FAILED,
+                "the registered key file cannot be read, is encrypted or holds no private key",
+            ) from None
+        return key.get_fingerprint("sha256")
+
     async def close(self) -> None:
         """Close the connection. Does nothing if no command has run."""
         connection, self._connection = self._connection, None

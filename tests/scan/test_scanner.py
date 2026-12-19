@@ -9,7 +9,7 @@ from agent.checks import Author, Check
 from agent.packages import Inventory, Package
 from agent.results import CheckResult, Status, UnknownReason
 from agent.servers import ServerError
-from agent.snapshots import Snapshot
+from agent.snapshots import ServerChange, ServerChangeKind, Snapshot
 
 COLLECTED_AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 
@@ -109,3 +109,43 @@ def test_root_requests_come_from_the_latest_snapshot(scanner):
 
     assert scanner.root_requests("web1") == [request]
     scanner.collector.root_requests.assert_called_once_with(snapshot)
+
+
+def test_refresh_collects_only_servers_whose_snapshot_is_not_trusted(scanner):
+    """OPS-01, CHK-06: web1 shows no sign of change and is judged on its snapshot; db1 had a
+    login and is collected again. Both are matched against the latest data."""
+    kept = {
+        "web1": Snapshot("web1", COLLECTED_AT, inventory=Inventory((OPENSSH,))),
+        "db1": Snapshot("db1", COLLECTED_AT),
+    }
+    scanner.snapshots.latest.side_effect = kept.get
+    scanner.collector.changed_since.side_effect = lambda server, snapshot: (
+        None if server.name == "web1" else ServerChange(ServerChangeKind.SHELL_LOGIN)
+    )
+    new = datetime(2026, 12, 15, 6, 0, tzinfo=UTC)
+    scanner.collector.collect.side_effect = lambda server, scheduled: Snapshot(
+        server.name, new, inventory=Inventory((REQUESTS,))
+    )
+
+    reports = asyncio.run(scanner.refresh(["web1", "db1"]))
+
+    scanner.collector.collect.assert_called_once()
+    assert scanner.collector.collect.call_args.args[0].name == "db1"
+    assert scanner.collector.collect.call_args.kwargs == {"scheduled": True}
+    assert [call.args[0].server for call in scanner.snapshots.save.call_args_list] == ["db1"]
+    assert [(r.server, r.collected_at) for r in reports] == [("web1", COLLECTED_AT), ("db1", new)]
+    scanner.updater.update.assert_awaited_once_with({"Debian:12", "PyPI"})
+
+
+def test_refresh_collects_a_server_never_collected(scanner):
+    asyncio.run(scanner.refresh(["web1"]))
+    scanner.collector.changed_since.assert_not_called()
+    scanner.collector.collect.assert_called_once()
+    scanner.snapshots.save.assert_called_once()
+
+
+def test_refresh_rejects_an_unknown_server_before_any_connection(scanner):
+    with pytest.raises(ServerError):
+        asyncio.run(scanner.refresh(["web1", "nope"]))
+    scanner.collector.changed_since.assert_not_called()
+    scanner.collector.collect.assert_not_called()

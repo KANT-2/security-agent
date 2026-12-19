@@ -11,7 +11,8 @@ from agent.snapshots import Snapshot
 class Evaluator:
     """Reaches verdicts from snapshots alone, without connecting to servers (CHK-06, AGT-03).
 
-    Treating snapshots older than a limit as unknown waits for that limit to be decided (CHK-04).
+    Snapshots do not expire with time: a scheduled scan collects a server again when it shows it
+    may have changed since its snapshot (CHK-06).
     Suppressions do not change verdicts: they only keep results out of alerts (AGT-04).
     """
 
