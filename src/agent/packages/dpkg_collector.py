@@ -5,9 +5,10 @@ from collections.abc import Iterator
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
+from agent.packages.listing_error import listing_error
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
-from agent.results import Unknown, UnknownError, UnknownReason
+from agent.results import Unknown, UnknownReason
 
 RUNNING_KERNEL = "the running kernel"
 NO_RUNNING_KERNEL = "no installed package provides the running kernel"
@@ -41,11 +42,7 @@ class DpkgCollector(PackageCollector):
         release = ecosystem.osv_names(system)[0]
         result = await target.session.run(commands.list_dpkg_packages())
         if result.exit_code != 0:
-            raise UnknownError(
-                self.label,
-                UnknownReason.COLLECTION_FAILED,
-                f"dpkg-query exited with {result.exit_code}",
-            )
+            raise listing_error(self.label, "dpkg-query", result)
         installed = []
         for line in result.stdout.splitlines():
             fields = line.split("\t")

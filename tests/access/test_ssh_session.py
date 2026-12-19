@@ -11,7 +11,7 @@ from unittest.mock import create_autospec
 import asyncssh
 import pytest
 
-from agent.access import OperatingSystem, ReadCommand, RootGrantStore, SshSession
+from agent.access import OperatingSystem, ReadCommand, RootGrantStore, SshdSettings, SshSession
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.probes.file_probe import FILE_KINDS
 from agent.results import UnknownError, UnknownReason
@@ -263,7 +263,7 @@ def collector(root, port):
     ]
     catalog = create_autospec(FactCatalog, instance=True)
     catalog.all.return_value = facts
-    # No root, so no sudo is ever run on this computer (SRV-03: the account has none).
+    # No grant, so nothing is run as root; the server's sudo refuses anyway (SRV-03).
     grants = create_autospec(RootGrantStore, instance=True)
     grants.use.return_value = False
     grants.decision.return_value = None
@@ -309,6 +309,106 @@ def test_restricted_key_still_collects(openssh, tmp_path):
     assert (snapshot.facts["app.d.type"], snapshot.facts["current.type"]) == ("directory", "file")
     assert snapshot.facts["ssh.product"] == "OpenSSH"
     assert any(p.name == "requests" for p in snapshot.inventory.packages)
+
+
+# What sshd may print for PermitRootLogin.
+PERMIT_ROOT_LOGIN = ("yes", "prohibit-password", "without-password", "forced-commands-only", "no")
+
+# The test server's systemd: vsftpd is installed and runs, snmpd is not installed.
+SYSTEMCTL = """#!/bin/sh
+# The service is the last argument, after --.
+for service; do :; done
+case "$1 $service" in
+  "show vsftpd") echo LoadState=loaded ;;
+  "show "*) echo LoadState=not-found ;;
+  "is-active vsftpd") echo active ;;
+  *) echo inactive; exit 3 ;;
+esac
+"""
+
+# sudo with the agent's rule for sshd -T and no other. The user running the tests owns this
+# server's host key, as root owns a real server's, so sshd -T reads this server's configuration.
+SUDO_WITH_RULE = """#!/bin/sh
+printf '%s\\n' "$*" >> "$(dirname "$0")/sudo-calls"
+[ "$1" = -n ] || exit 1
+shift
+if [ "$1" = -l ]; then
+  shift
+  [ "$*" = "/usr/sbin/sshd -T" ] && echo "$*" && exit 0
+elif [ "$*" = "/usr/sbin/sshd -T" ]; then
+  exec @SSHD@ -T -f @CONFIG@
+fi
+echo "sudo: a password is required" >&2
+exit 1
+"""
+
+
+def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_path):
+    """CHK-01: over SSH, file attributes, sshd's settings and whether services run.
+
+    sshd -T and the commands around it are real. sudo and systemctl stand in for what the test
+    server, run without root, cannot have: the agent's sudo rule and a running systemd.
+    """
+    root = tmp_path / "server"
+    server_tree(root)
+    etc = root / "etc"
+    openssh.settings("PermitRootLogin no\nMaxAuthTries 3\nX11Forwarding yes\n")
+    sudo = SUDO_WITH_RULE.replace("@SSHD@", openssh.sshd)
+    sudo = sudo.replace("@CONFIG@", str(openssh.folder / "settings_config"))
+    for name, script in (("sudo", sudo), ("systemctl", SYSTEMCTL)):
+        (openssh.bin / name).write_text(script)
+        (openssh.bin / name).chmod(0o755)
+    sshd = [
+        ("sshd.permit_root_login", FactType.CHOICE, "permitrootlogin"),
+        ("sshd.max_auth_tries", FactType.NUMBER, "maxauthtries"),
+        ("sshd.x11_forwarding", FactType.BOOLEAN, "x11forwarding"),
+        ("sshd.password_authentication", FactType.BOOLEAN, "passwordauthentication"),
+    ]
+    facts = [
+        FactSpec("app.mode", "file", str(etc / "app.conf"), FactType.NUMBER, key="mode"),
+        FactSpec("app.owner", "file", str(etc / "app.conf"), FactType.TEXT, key="owner"),
+        FactSpec("app.d.mode", "file", str(etc / "app.d"), FactType.NUMBER, key="mode"),
+        FactSpec("current.mode", "file", str(etc / "current"), FactType.NUMBER, key="mode"),
+        FactSpec("gone.exists", "file", str(etc / "gone"), FactType.BOOLEAN, key="exists"),
+        FactSpec("vsftpd.exists", "service", "vsftpd", FactType.BOOLEAN, key="exists"),
+        FactSpec("vsftpd.running", "service", "vsftpd", FactType.BOOLEAN, key="running"),
+        FactSpec("snmpd.exists", "service", "snmpd", FactType.BOOLEAN, key="exists"),
+        *(
+            FactSpec(name, "sshd", "", kind, key=key, choices=PERMIT_ROOT_LOGIN, root=True)
+            if kind is FactType.CHOICE
+            else FactSpec(name, "sshd", "", kind, key=key, root=True)
+            for name, kind, key in sshd
+        ),
+    ]
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = facts
+    grants = create_autospec(RootGrantStore, instance=True)
+    # The administrator allowed sshd's settings, and nothing else.
+    grants.use.side_effect = lambda request, scheduled: request == SshdSettings.request("web1")
+    grants.decision.return_value = None
+    server = openssh.server(library_roots=(str(root / "srv"),))
+
+    snapshot = asyncio.run(Collector(catalog, grants).collect(server))
+
+    assert {name: snapshot.facts.get(name) for name in (spec.name for spec in facts)} == {
+        "app.mode": 0o640,
+        "app.owner": openssh.user,
+        "app.d.mode": 0o750,
+        # A link is read as the file it points to.
+        "current.mode": 0o640,
+        "gone.exists": False,
+        "vsftpd.exists": True,
+        "vsftpd.running": True,
+        "snmpd.exists": False,
+        "sshd.permit_root_login": "no",
+        "sshd.max_auth_tries": 3,
+        "sshd.x11_forwarding": True,
+        "sshd.password_authentication": False,
+    }
+    calls = (openssh.bin / "sudo-calls").read_text().splitlines()
+    assert set(calls) == {"-n -l /usr/sbin/sshd -T", "-n /usr/sbin/sshd -T"}
+    # sudo is asked about the rule once a session.
+    assert calls.count("-n -l /usr/sbin/sshd -T") == 1
 
 
 async def _refused(openssh, key):

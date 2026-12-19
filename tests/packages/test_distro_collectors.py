@@ -283,6 +283,37 @@ def test_failed_listing_is_unknown(collector):
     assert raised.value.unknown.subject == COLLECTORS[collector].label
 
 
+# What each listing says when the scan account may not read the package database, in English.
+DENIED = {
+    "dpkg": (
+        commands.list_dpkg_packages(),
+        "dpkg-query: error: cannot open package info file '/var/lib/dpkg/status': Permission denied",
+    ),
+    "rpm": (
+        commands.list_rpm_packages(),
+        "error: cannot open Packages index using db5 - Permission denied (13)",
+    ),
+    "apk": (commands.list_apk_packages(), "grep: /lib/apk/db/installed: Permission denied"),
+}
+
+
+@pytest.mark.parametrize("collector", ["dpkg", "rpm", "apk"])
+def test_a_listing_the_account_may_not_read_is_permission_denied(collector):
+    """CHK-04: the reason says so, and none of the program's words is kept."""
+    system, _, _, _ = CASES[collector]
+    command, message = DENIED[collector]
+    assert command.arguments[:2] == ("env", "LC_ALL=C")
+    answers = {command: CommandResult(2, "", message + "\n")}
+    with pytest.raises(UnknownError) as raised:
+        collect(collector, system, "", exit_code=2, answers=answers)
+    unknown = raised.value.unknown
+    assert (unknown.subject, unknown.reason) == (
+        COLLECTORS[collector].label,
+        UnknownReason.PERMISSION_DENIED,
+    )
+    assert "Permission" not in unknown.detail and "/var" not in unknown.detail
+
+
 def test_container_without_kernel_packages_has_no_kernel_unknown():
     """The kernel of a container belongs to its host."""
     stdout = "install ok installed\tlibc6\t2.36-9+deb12u7\tglibc\t2.36-9+deb12u7\n"

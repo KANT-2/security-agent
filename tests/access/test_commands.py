@@ -13,10 +13,10 @@ LIBRARY_SEARCHES = [commands.find_python_packages, commands.find_npm_packages]
 # Every command, with the program it starts, reviewed to only read. None: not written yet.
 REVIEWED = {
     "os_release": "sh",
-    "list_dpkg_packages": "dpkg-query",
+    "list_dpkg_packages": "env",
     "list_apt_origins": "sh",
-    "list_rpm_packages": "rpm",
-    "list_apk_packages": "grep",
+    "list_rpm_packages": "env",
+    "list_apk_packages": "env",
     "list_unmanaged_software": "sh",
     "find_python_packages": "nice",
     "find_npm_packages": "nice",

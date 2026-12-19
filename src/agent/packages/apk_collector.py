@@ -3,9 +3,9 @@ import re
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
+from agent.packages.listing_error import listing_error
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
-from agent.results import UnknownError, UnknownReason
 
 # The kernels Alpine ships, as linux-<flavor>. Other linux-* packages, such as linux-pam, are not.
 KERNEL_FLAVORS = frozenset({"lts", "virt", "edge", "stable", "rpi", "rpi2", "rpi4"})
@@ -27,9 +27,7 @@ class ApkCollector(PackageCollector):
         release = distro_ecosystem(system).osv_names(system)[0]
         result = await target.session.run(commands.list_apk_packages())
         if result.exit_code != 0:
-            raise UnknownError(
-                self.label, UnknownReason.COLLECTION_FAILED, f"grep exited with {result.exit_code}"
-            )
+            raise listing_error(self.label, "grep", result)
         installed = _parse(result.stdout)
         running = re.fullmatch(r"(.+)-(\d+)-([a-z0-9]+)", system.running_kernel)
         packages = set()
