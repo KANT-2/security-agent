@@ -83,10 +83,12 @@ def list_dpkg_packages() -> ReadCommand:
     """List installed deb packages with their version and source package.
 
     One line a package: status, name, version, source and source version, separated by tabs.
+    Messages are in English, so one the scan account may not read the database can be told.
     """
     fields = "${Status}\t${Package}\t${Version}\t${source:Package}\t${source:Version}"
     return ReadCommand(
-        ("dpkg-query", "--show", f"--showformat={fields}\\n"), PACKAGES_TIMEOUT_SECONDS
+        ("env", "LC_ALL=C", "dpkg-query", "--show", f"--showformat={fields}\\n"),
+        PACKAGES_TIMEOUT_SECONDS,
     )
 
 
@@ -109,11 +111,12 @@ def list_rpm_packages() -> ReadCommand:
     """List installed rpm packages with their epoch, version, release, source package and vendor.
 
     One line a package: name, epoch, version, release, architecture, source rpm and vendor,
-    separated by tabs.
+    separated by tabs. Messages are in English.
     """
     fields = "%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{VENDOR}"
     return ReadCommand(
-        ("rpm", "--query", "--all", f"--queryformat={fields}\\n"), PACKAGES_TIMEOUT_SECONDS
+        ("env", "LC_ALL=C", "rpm", "--query", "--all", f"--queryformat={fields}\\n"),
+        PACKAGES_TIMEOUT_SECONDS,
     )
 
 
@@ -121,9 +124,12 @@ def list_apk_packages() -> ReadCommand:
     """List installed apk packages with their version and origin.
 
     Reads the lines of the apk database that name a package (P:), its version (V:) and its origin
-    (o:), without starting apk.
+    (o:), without starting apk. Messages are in English.
     """
-    return ReadCommand(("grep", "-E", "^[PVo]:", "/lib/apk/db/installed"), PACKAGES_TIMEOUT_SECONDS)
+    return ReadCommand(
+        ("env", "LC_ALL=C", "grep", "-E", "^[PVo]:", "/lib/apk/db/installed"),
+        PACKAGES_TIMEOUT_SECONDS,
+    )
 
 
 def list_unmanaged_software() -> ReadCommand:

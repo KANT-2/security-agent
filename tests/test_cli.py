@@ -1,4 +1,5 @@
 import asyncio
+import socket
 import sys
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -17,6 +18,7 @@ from agent.access import HostKey, OperatingSystem, commands, render_sudo_rules
 from agent.advisories import OsvClient
 from agent.application import Application
 from agent.checks import Activation, Author, Check, CheckExample, CheckStore
+from agent.models import PROVIDERS, available_providers
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.remediation import Impact, Restart, ServerImpact
 from agent.results import FixStatus, Status, UnknownError, UnknownReason
@@ -219,23 +221,112 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     ]
 
 
-def test_scan_of_a_server_with_another_host_key_says_why(app, run, capsys, lab, osv):
-    """SRV-02, CHK-04: the scan never logs in, and the report gives the reason."""
-    other = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh").decode()
+def test_a_scan_runs_to_the_end_without_any_model_key(
+    run, capsys, lab, osv, monkeypatch, tmp_path, database, empty_database
+):
+    """CHK-05: with no model key or model server set at all, the match ends with its report.
+
+    Making a model fails here, so nothing on the way can lean on one (AGT-03).
+    """
+    for name in (
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_COMPATIBLE_API_KEY",
+        "OPENAI_COMPATIBLE_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert available_providers() == []
+
+    def no_model(*arguments, **options):
+        raise AssertionError("a model was made")
+
+    for provider in {type(provider) for provider in PROVIDERS.values()}:
+        monkeypatch.setattr(provider, "create", no_model)
+    # Built only now, in the environment without keys.
+    app = Application(tmp_path, database)
+    monkeypatch.setattr(cli, "Application", lambda data, database: app)
     app.scanner.updater.client = OsvClient(osv.transport)
+    lab.answers[str(commands.list_dpkg_packages())] = (
+        0,
+        "install ok installed\topenssh-server\t1:9.2p1-2+deb12u2\topenssh\t1:9.2p1-2+deb12u2\n",
+    )
+    lab.answers[str(commands.list_apt_origins())] = (0, APT_POLICY)
+    lab.answers[str(commands.list_unmanaged_software())] = (0, "")
+    roots = Server("x", "x", "x", Path("/x"), "x").library_roots
+    searched = "".join(f"#searched\t{root}\n" for root in roots)
+    lab.answers[str(commands.find_python_packages(roots))] = (0, searched)
+    lab.answers[str(commands.find_npm_packages(roots))] = (0, searched)
+    fixed = "1:9.2p1-2+deb12u3"
+    osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
     with lab.serving() as server:
-        app.register(replace(server, host_key=other.strip()))
+        app.register(server)
+        assert run("scan", "web1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("web1: vulnerable (snapshot taken ")
+    assert lines[1:] == [
+        "",
+        "Vulnerable packages:",
+        "  Debian:12 openssh 1:9.2p1-2+deb12u2",
+        f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+    ]
+
+
+def _closed_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+# Each failure, as the report gives it (CHK-04): the subject, the reason and the agent's detail.
+FAILURES = {
+    "permission denied": "  Debian packages: permission denied (dpkg-query may not read the package "
+    "database as the scan account)",
+    "connection failed": "  web1: connection failed (the server refused the connection)",
+    "timed out": "  web1: timed out (the command did not finish within 0.5 seconds)",
+    "host key mismatch": "  web1: host key mismatch (the server presented a host key other than "
+    "the registered one)",
+}
+
+
+@pytest.mark.parametrize("failure", list(FAILURES))
+def test_a_scan_that_cannot_check_says_unknown_and_why(
+    app, run, capsys, lab, osv, monkeypatch, failure
+):
+    """CHK-04: a missing permission, a failed connection, a time limit and another host key each
+    make the server unknown, with the reason. Nothing is taken for a clean server, and the
+    address is not shown (SEC-04)."""
+    app.scanner.updater.client = OsvClient(osv.transport)
+    lab.answers[str(commands.list_dpkg_packages())] = (
+        2,
+        "",
+        (
+            "dpkg-query: error: cannot open package info file '/var/lib/dpkg/status' for reading: "
+            "Permission denied\n"
+        ),
+    )
+    monkeypatch.setattr("agent.access.ssh_session.CONNECT_TIMEOUT_SECONDS", 5.0)
+    monkeypatch.setattr("agent.access.commands.OS_RELEASE_TIMEOUT_SECONDS", 0.5)
+    if failure == "timed out":
+        lab.answers[str(commands.os_release())] = None
+    with lab.serving() as server:
+        if failure == "connection failed":
+            server = replace(server, port=_closed_port())
+        if failure == "host key mismatch":
+            other = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh")
+            server = replace(server, host_key=other.decode().strip())
+        app.register(server)
         assert run("scan", "web1") == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("web1: unknown (snapshot taken ")
-    assert lines[1:] == [
-        "",
-        "Could not check:",
-        "  web1: host key mismatch (the server presented a host key other than the registered one)",
-    ]
-    assert lab.attempts == [] and lab.commands == []
+    assert lines[1:3] == ["", "Could not check:"]
+    assert FAILURES[failure] in lines[3:]
+    assert "127.0.0.1" not in "\n".join(lines)
     snapshot = app.snapshots.latest("web1")
-    assert [u.reason for u in snapshot.inventory.unknowns] == [UnknownReason.HOST_KEY_MISMATCH]
+    assert UnknownReason(failure) in {u.reason for u in snapshot.inventory.unknowns}
+    if failure == "host key mismatch":
+        # The scan never logs in (SRV-02).
+        assert lab.attempts == [] and lab.commands == []
 
 
 def test_errors_are_printed_without_a_traceback(app, run, capsys):

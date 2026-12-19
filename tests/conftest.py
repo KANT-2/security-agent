@@ -516,8 +516,10 @@ class OpenSsh:
     """OpenSSH's sshd on this computer, run by the user running the tests: never a real server.
 
     Unlike the lab, it is a real SSH server: commands run in this computer's shell, on its files,
-    as that user, who has no sudo here (SRV-03). It accepts the lines of `authorized_keys`, at
-    first only the documented one: `restrict` and the agent's key.
+    as that user. It accepts the lines of `authorized_keys`, at first only the documented one:
+    `restrict` and the agent's key. Its sessions find `bin` first on PATH, and there a sudo that
+    refuses everything, as on a server without the agent's sudo rules (SRV-03): even where the user
+    may run sudo, nothing runs as root. A test may put a stand-in in its place.
     """
 
     folder: Path
@@ -531,10 +533,28 @@ class OpenSsh:
     def authorized_keys(self) -> Path:
         return self.folder / "authorized_keys"
 
+    @property
+    def bin(self) -> Path:
+        """Where the server's sessions look for programs first."""
+        return self.folder / "bin"
+
     def server(self, **changes: Any) -> Server:
         """A registration of it, as `vuln-agent server add` would make."""
         server = Server("web1", "127.0.0.1", self.user, self.key_path, self.host_key, self.port)
         return replace(server, **changes)
+
+    async def run(self, command: str) -> str:
+        """What a command prints in a session of this server, for tests to look around."""
+        host = asyncssh.import_public_key(self.host_key)
+        async with asyncssh.connect(
+            "127.0.0.1",
+            self.port,
+            username=self.user,
+            client_keys=[str(self.key_path)],
+            known_hosts=([host], [], []),
+            agent_path=None,
+        ) as connection:
+            return (await connection.run(command)).stdout
 
     def settings(self, extra: str = "") -> str:
         """What `sshd -T` prints for this server's configuration with `extra` lines at its end.
@@ -549,6 +569,13 @@ class OpenSsh:
         )
         assert result.returncode == 0, result.stderr
         return result.stdout
+
+
+# The sudo of the OpenSSH test server: it refuses as sudo does for a command no rule allows.
+OPENSSH_SUDO = """#!/bin/sh
+echo "sudo: a password is required" >&2
+exit 1
+"""
 
 
 @pytest.fixture
@@ -575,6 +602,10 @@ def openssh(tmp_path):
         (folder / name).chmod(0o600)
     agent_key = key.export_public_key("openssh").decode().strip()
     (folder / "authorized_keys").write_text(f"restrict {agent_key}\n")
+    # sudo as it answers without a rule. This computer's own sudo is never reached.
+    (folder / "bin").mkdir()
+    (folder / "bin" / "sudo").write_text(OPENSSH_SUDO)
+    (folder / "bin" / "sudo").chmod(0o755)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -588,6 +619,7 @@ def openssh(tmp_path):
         "PasswordAuthentication no\n"
         "KbdInteractiveAuthentication no\n"
         "LogLevel VERBOSE\n"
+        f"SetEnv PATH={folder / 'bin'}:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin\n"
     )
     log = folder / "sshd.log"
     with log.open("w") as output:
@@ -608,7 +640,10 @@ def openssh(tmp_path):
                 time.sleep(0.05)
         host_key = host.export_public_key("openssh").decode().strip()
         user = pwd.getpwuid(os.getuid()).pw_name
-        yield OpenSsh(folder, folder / "scan", host_key, port, user, sshd)
+        server = OpenSsh(folder, folder / "scan", host_key, port, user, sshd)
+        found = asyncio.run(server.run("command -v sudo")).strip()
+        assert found == str(folder / "bin" / "sudo"), f"the sessions would run {found}"
+        yield server
     finally:
         process.terminate()
         process.wait(timeout=10)
