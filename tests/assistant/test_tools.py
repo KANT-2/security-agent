@@ -113,6 +113,22 @@ def test_facts_are_listed_without_values(parts, call):
     ]
 
 
+def test_the_model_is_told_that_a_mode_is_permission_bits(parts, call):
+    """So the examples it writes hold 416 for 0o640 (2026-12-19)."""
+    _, facts, _, _ = parts
+    facts.all.return_value = [
+        FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
+    ]
+    assert call("list_facts") == [
+        {
+            "name": "shadow.mode",
+            "value_type": FactType.NUMBER,
+            "many": False,
+            "meaning": "permission bits as a number: 0o640 is 416",
+        }
+    ]
+
+
 def test_text_facts_alone_reach_the_model_as_text(parts):
     """LangChain sends a list of dicts typed "text" as content blocks, which hold no text."""
     _, facts, _, _ = parts

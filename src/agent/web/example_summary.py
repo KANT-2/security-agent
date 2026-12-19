@@ -9,3 +9,5 @@ class ExampleSummary(BaseModel):
     expected: str
     facts: dict[str, Any]
     packages: list[str]
+    # Facts whose values are permission bits, for the screen to show in octal (2026-12-19).
+    octal: list[str] = []

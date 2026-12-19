@@ -472,6 +472,11 @@ export interface components {
             };
             /** Packages */
             packages: string[];
+            /**
+             * Octal
+             * @default []
+             */
+            octal: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {

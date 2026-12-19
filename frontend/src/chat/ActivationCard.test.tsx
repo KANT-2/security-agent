@@ -29,3 +29,17 @@ it('shows names the model wrote as text, even inside a translated sentence (SEC-
   expect(screen.getByText('<i>web1</i>', { selector: 'code' })).toBeInTheDocument()
   expect(document.querySelector('article strong, article i')).toBeNull()
 })
+
+it('shows permission bits in octal, as people read them', async () => {
+  const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'shadow', version: 1, source: 'mode', server: 'web1' }
+  const examples = [{ expected: 'vulnerable', facts: { 'shadow.mode': 0o644, 'sshd.port': 644 }, packages: [], octal: ['shadow.mode'] }]
+  const detail = { name: 'shadow', version: 1, author: 'model', activation: 'draft', source: 'mode', previous_source: null, examples }
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(detail))))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ActivationCard request={request} decision="pending" onDecide={async () => {}} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('0o644')).toBeInTheDocument()
+  expect(screen.getByText('644')).toBeInTheDocument()
+})

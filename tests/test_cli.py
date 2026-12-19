@@ -391,9 +391,11 @@ def checks(app, monkeypatch):
         name, f"version {version}\n\x1b[2Jdone", Author.MODEL, version
     )
     store.activation.return_value = Activation()
-    snapshot = Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22})
+    snapshot = Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22, "shadow.mode": 0o640})
     store.examples.return_value = [CheckExample(Status.VULNERABLE, snapshot)]
     monkeypatch.setattr(app, "checks", store)
+    mode = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
+    monkeypatch.setattr(app.facts, "all", lambda: [mode])
     return store
 
 
@@ -414,7 +416,8 @@ def test_check_is_activated_on_all_servers_or_one(
     assert get.call_count == (server is not None)
     shown = capsys.readouterr().out
     assert "Changes from version 1:" in shown
-    assert "vulnerable: sshd.port=22" in shown
+    # Permission bits are shown in octal, as people read them (2026-12-19).
+    assert "vulnerable: sshd.port=22, shadow.mode=0o640" in shown
     # Text the model wrote cannot drive the terminal (SEC-06).
     assert "\x1b" not in shown and "\\x1b[2Jdone" in shown
 

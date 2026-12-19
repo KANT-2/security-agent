@@ -289,6 +289,8 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
     described: dict[str, Any] = {"name": spec.name, "value_type": spec.type, "many": spec.many}
     if spec.choices:
         described["choices"] = list(spec.choices)
+    if spec.octal:
+        described["meaning"] = "permission bits as a number: 0o640 is 416"
     return described
 
 

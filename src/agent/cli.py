@@ -259,8 +259,12 @@ def _print_check(app: Application, name: str, version: int) -> None:
         for line in difflib.unified_diff(earlier, check.source.splitlines(), lineterm="", n=1):
             print(f"  {_shown(line)}")
     print("Examples it was verified on:")
+    octal = {spec.name for spec in app.facts.all() if spec.octal}
     for example in app.checks.examples(name, version):
-        facts = [f"{_shown(n)}={_shown(repr(v))}" for n, v in example.snapshot.facts.items()]
+        facts = [
+            f"{_shown(n)}={_shown(f'0o{v:o}' if n in octal and isinstance(v, int) else repr(v))}"
+            for n, v in example.snapshot.facts.items()
+        ]
         packages = [
             _shown(f"{p.ecosystem}/{p.name} {p.version}")
             for p in example.snapshot.inventory.packages

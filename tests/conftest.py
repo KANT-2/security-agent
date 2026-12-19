@@ -380,7 +380,8 @@ ID=debian
 T = TypeVar("T")
 
 # What the test SSH server answers to a command: its exit code and output, or None to never answer.
-Answer = tuple[int, str] | None
+# The exit code and output of a command, and what it writes to stderr if anything.
+Answer = tuple[int, str] | tuple[int, str, str] | None
 
 
 @dataclass
@@ -459,8 +460,10 @@ class SshLab:
         answer = self.answers.get(process.command or "", (127, ""))
         if answer is None:
             await asyncio.Event().wait()
-        code, output = answer
+        code, output, *error = answer
         process.stdout.write(output)
+        if error:
+            process.stderr.write(error[0])
         process.exit(code)
 
 

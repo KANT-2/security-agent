@@ -23,22 +23,28 @@ REVIEWED = {
     "sshd_logins": "sudo",
     "root_file_status": "sudo",
     "read_root_file": "sudo",
-    "file_status": None,
+    "file_status": "env",
     "read_file": None,
-    "service_status": None,
+    "service_status": "sh",
 }
 
-# Programs and shell words that change something. The scripts' own redirections to /dev/null are
-# taken out first.
+# Programs and shell words that change something. Service managers may only be asked for a state:
+# systemctl show or is-active, and rc-service --exists or status. The scripts' own redirections to
+# /dev/null, and `command -v`, which only looks a program up, are taken out first.
 WRITES = re.compile(
     r"(^|[\s;|&(])(rm|mv|cp|dd|tee|chmod|chown|touch|mkdir|ln|install|kill|apt-get|yum|dnf|"
-    r"zypper|apk add|systemctl|reboot|shutdown|sed -i)\b|>>?\s*[^&\s=]"
+    r"zypper|apk add|reboot|shutdown|sed -i)\b"
+    r"|(^|[\s;|&(])systemctl\b(?!\s+(show|is-active)\s)"
+    r"|(^|[\s;|&(])rc-service\b(?!\s+(--exists\s+\S+|\S+\s+status)(\s|$))"
+    r"|>>?\s*[^&\s=]"
 )
 
 
 def built(name):
     function = getattr(commands, name)
     arguments = ["/srv"] if inspect.signature(function).parameters else []
+    if name == "service_status":
+        arguments = ["sshd"]
     if name in ("find_python_packages", "find_npm_packages"):
         arguments = [["/srv"]]
     return function(*arguments)
@@ -62,6 +68,7 @@ def test_every_command_only_reads():
         assert command.arguments[0] == program
         assert command.timeout_seconds > 0
         text = " ".join(command.arguments).replace(">/dev/null", "").replace("2>&1", "")
+        text = re.sub(r"command -v \S+", "", text)
         assert not WRITES.search(text), name
 
 
@@ -105,3 +112,39 @@ def test_library_search_skips_network_drives(search):
     assert "/proc/mounts" in script
     assert "-xdev" in script
     assert "nfs" in script and "cifs" in script
+
+
+@pytest.mark.parametrize("value", ["a b", "$(id)", "'; id #", "-rf"])
+def test_file_and_service_names_are_one_plain_argument(value):
+    """CHK-06: the catalog's path or service name is never read as code or as an option."""
+    for command in (
+        commands.file_status(f"/srv/{value}"),
+        commands.root_file_status(f"/srv/{value}"),
+    ):
+        assert command.arguments[-1] == f"/srv/{value}"
+    assert commands.file_status("/srv/x").arguments[-2] == "--"
+    with pytest.raises(ValueError):
+        commands.file_status(value)
+    with pytest.raises(ValueError):
+        commands.service_status(value)
+    service = commands.service_status("nginx@site-a.service")
+    assert service.arguments[-1] == "nginx@site-a.service"
+    assert "nginx" not in service.arguments[2]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "systemctl restart sshd",
+        "systemctl stop nginx",
+        "x; systemctl",
+        "rc-service sshd restart",
+        "rc-service sshd stop",
+        "rc-service --exists",
+    ],
+)
+def test_service_managers_may_only_be_asked_for_a_state(text):
+    """SEC-01: the guard above still catches a service manager told to change something."""
+    assert WRITES.search(text)
+    for allowed in ('systemctl show -p LoadState -- "$1"', 'rc-service "$1" status ;'):
+        assert not WRITES.search(allowed)

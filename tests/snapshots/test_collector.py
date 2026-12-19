@@ -11,6 +11,7 @@ from agent.access import (
     RootDecision,
     RootGrantStore,
     RootRequest,
+    commands,
 )
 from agent.packages import COLLECTORS, Inventory, Package, PackageCollector
 from agent.probes import FactCatalog, FactSpec, FactType, Probe
@@ -199,10 +200,27 @@ def test_server_without_the_helper_asks_for_nothing(collector):
     collector.grants.decision.assert_not_called()
 
 
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_values_from_checks_or_the_model_never_reach_a_command():
-    """Commands run on the test server depend only on the catalog and the server registration."""
-    raise NotImplementedError
+def test_values_from_checks_or_the_model_never_reach_a_command(lab, database, empty_database):
+    """Commands run on the test server depend only on the catalog and the server registration.
+
+    The collector takes no check, and what the model proposes is not collected until an
+    administrator accepts it.
+    """
+    catalog = FactCatalog(database)
+    catalog.add(FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode"))
+    catalog.add(FactSpec("ssh.running", "service", "ssh", FactType.BOOLEAN, key="running"))
+    proposal = FactSpec("model.idea", "file", "/srv/from-the-model", FactType.BOOLEAN, key="exists")
+    catalog.propose(proposal)
+    shadow, ssh = commands.file_status("/etc/shadow"), commands.service_status("ssh")
+    lab.answers[str(shadow)] = (0, "640 0 42 root shadow regular file\n")
+    lab.answers[str(ssh)] = (0, "manager\tsystemd\nload\tLoadState=loaded\nactive\tactive\n")
+    collector = Collector(catalog, create_autospec(RootGrantStore, instance=True))
+
+    snapshot = lab.run(collector.collect)
+
+    assert snapshot.facts == {"shadow.mode": 0o640, "ssh.running": True}
+    assert {str(shadow), str(ssh)} <= set(lab.commands)
+    assert not any("from-the-model" in command for command in lab.commands)
 
 
 def test_every_distribution_collector_has_an_ecosystem():

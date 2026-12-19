@@ -1,6 +1,7 @@
 """SRV-05: the read helper, run here with a temporary allow list: never on a real server."""
 
 import os
+import pwd
 import shutil
 import subprocess
 from pathlib import Path
@@ -126,8 +127,9 @@ def test_contents_of_secret_files_are_refused(helper, tmp_path):
         assert result.returncode == commands.ROOT_HELPER_REFUSED
         assert "hunter2" not in result.stdout + result.stderr
     status = helper(*helper_arguments(commands.root_file_status(str(app / ".env"))))
-    mode, uid, _, kind = status.stdout.split(" ", 3)
-    assert (mode, uid, kind) == ("644", str(os.getuid()), "regular file\n")
+    mode, uid, _, owner, _, kind = status.stdout.split(" ", 5)
+    me = pwd.getpwuid(os.getuid()).pw_name
+    assert (mode, uid, owner, kind) == ("644", str(os.getuid()), me, "regular file\n")
 
 
 def test_the_journal_gives_only_sshd_records(helper):
