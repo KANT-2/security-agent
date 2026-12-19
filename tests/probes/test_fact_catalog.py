@@ -72,6 +72,28 @@ def test_entry_reads_back_as_written(database, catalog):
         ),
         ("service count", FactSpec("a.b", "service", "ssh", FactType.NUMBER, "running"), "boolean"),
         ("service option", FactSpec("a.b", "service", "-h", FactType.BOOLEAN, "running"), "name"),
+        (
+            "tcp host",
+            FactSpec("a.b", "tcp", "example.com:22", FactType.BOOLEAN, "open"),
+            "server's",
+        ),
+        ("tcp shape", FactSpec("a.b", "tcp", "22", FactType.NUMBER, "version"), "version"),
+        (
+            "http host",
+            FactSpec("a.b", "http", "https://example.com/", FactType.NUMBER, "status"),
+            "server's",
+        ),
+        (
+            "http status",
+            FactSpec("a.b", "http", "http:80/", FactType.TEXT, "status", reason="r"),
+            "number",
+        ),
+        (
+            "http cookie",
+            FactSpec("a.b", "http", "http:80/", FactType.TEXT, "Set-Cookie", reason="r"),
+            "not a header",
+        ),
+        ("http count", FactSpec("a.b", "http", "http:80/", FactType.NUMBER, "x-count"), "presence"),
     ],
 )
 def test_invalid_entry_is_refused(catalog, case, spec, message):
@@ -106,6 +128,10 @@ def test_attributes_and_service_states_are_kept_in_their_shapes(catalog):
         ),
         FactSpec("ssh.running", "service", "ssh", FactType.BOOLEAN, "running"),
         FactSpec("site.running", "service", "nginx@site-a.service", FactType.BOOLEAN, "running"),
+        FactSpec("telnet.open", "tcp", "23", FactType.BOOLEAN, "open"),
+        FactSpec("ssh.version", "tcp", "22", FactType.VERSION, "version"),
+        FactSpec("web.status", "http", "https:443/health?full=1", FactType.NUMBER, "status"),
+        FactSpec("web.hsts", "http", "https:443/", FactType.BOOLEAN, "Strict-Transport-Security"),
     ]
     for spec in specs:
         catalog.add(spec)
