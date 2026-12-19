@@ -39,6 +39,8 @@ export interface paths {
         /**
          * Delete
          * @description 409 while a turn of it runs: that turn would save the conversation again (#46).
+         *
+         *     Its record is only archived: the messages, tool calls and model calls stay (#69).
          */
         delete: operations["delete_api_chat__thread_id__delete"];
         options?: never;
@@ -299,6 +301,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/root-helper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Root Helper
+         * @description The script that installs the read helper on a server, as `vuln-agent root-helper`
+         *     prints it (SRV-05). Nothing is installed: the administrator reviews and runs it.
+         */
+        get: operations["root_helper_api_servers__name__root_helper_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/sshd-logins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Sshd Logins
+         * @description Save whether scheduled scans may read sshd's authentication records (SRV-05, CHK-06).
+         *
+         *     Only scheduled scans read them, to tell whether a snapshot can still be trusted, and they
+         *     use only a permanent decision: so the choice is always or deny. Without one, the server
+         *     is collected again at every scheduled scan.
+         */
+        post: operations["decide_sshd_logins_api_servers__name__sshd_logins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -541,6 +588,18 @@ export interface components {
             decision: components["schemas"]["RootDecision"];
         };
         /**
+         * RootHelperScript
+         * @description The script that installs the read helper on a server, for the administrator (SRV-05).
+         *
+         *     The administrator reviews it and runs it on the server as root: the agent installs nothing.
+         */
+        RootHelperScript: {
+            /** Server */
+            server: string;
+            /** Script */
+            script: string;
+        };
+        /**
          * ServerForm
          * @description What the administrator types to register a server (SRV-01).
          *
@@ -594,6 +653,7 @@ export interface components {
             port: number;
             /** Authorized Key */
             authorized_key?: string | null;
+            sshd_logins?: components["schemas"]["RootDecision"] | null;
         };
         /**
          * ToolOutcome
@@ -1204,6 +1264,72 @@ export interface operations {
             path: {
                 name: string;
                 fact: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RootChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootGrantSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    root_helper_api_servers__name__root_helper_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootHelperScript"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_sshd_logins_api_servers__name__sshd_logins_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
             };
             cookie?: never;
         };

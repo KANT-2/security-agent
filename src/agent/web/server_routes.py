@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from starlette.concurrency import run_in_threadpool
 
-from agent.access import HostKey, RootRequest
+from agent.access import HostKey, RootDecision, RootRequest, SshdLogins, render_root_helper
 from agent.application import Application
 from agent.probes import FactError
 from agent.results import UnknownError
@@ -10,13 +10,15 @@ from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
 from agent.web.root_choice import RootChoice
 from agent.web.root_grant_summary import RootGrantSummary
+from agent.web.root_helper_script import RootHelperScript
 from agent.web.server_form import ServerForm
 from agent.web.server_registration import ServerRegistration
 from agent.web.server_summary import ServerSummary
 
 
 def server_router(application: Application) -> APIRouter:
-    """Registered servers: registering, testing and removing them (SRV-01, SRV-02).
+    """Registered servers: registering, testing and removing them (SRV-01, SRV-02), and what
+    the read helper may read on them (SRV-05).
 
     These are the administrator's decisions, and no tool of the model reaches them. Until sign-in
     is decided (WEB-01), whoever opens the page on this computer makes them, as with check
@@ -32,6 +34,7 @@ def server_router(application: Application) -> APIRouter:
             address=server.address,
             port=server.port,
             authorized_key=application.keys.authorized_key(server.key_path),
+            sshd_logins=application.grants.decision(SshdLogins.request(server.name)),
         )
 
     @router.get("")
@@ -117,6 +120,32 @@ def server_router(application: Application) -> APIRouter:
         application.grants.decide(request, choice.decision)
         return RootGrantSummary(
             server=server, fact=spec.name, path=spec.subject, decision=choice.decision
+        )
+
+    @router.get("/{name}/root-helper")
+    def root_helper(name: str) -> RootHelperScript:
+        """The script that installs the read helper on a server, as `vuln-agent root-helper`
+        prints it (SRV-05). Nothing is installed: the administrator reviews and runs it.
+        """
+        server = application.servers.get(name)
+        return RootHelperScript(server=server.name, script=render_root_helper(server))
+
+    @router.post("/{name}/sshd-logins")
+    def decide_sshd_logins(name: str, choice: RootChoice) -> RootGrantSummary:
+        """Save whether scheduled scans may read sshd's authentication records (SRV-05, CHK-06).
+
+        Only scheduled scans read them, to tell whether a snapshot can still be trusted, and they
+        use only a permanent decision: so the choice is always or deny. Without one, the server
+        is collected again at every scheduled scan.
+        """
+        if choice.decision == RootDecision.ONCE:
+            raise ValueError(
+                "Only scheduled scans read sshd's records, and they need always or deny"
+            )
+        request = SshdLogins.request(application.servers.get(name).name)
+        application.grants.decide(request, choice.decision)
+        return RootGrantSummary(
+            server=request.server, fact=request.fact, path=request.path, decision=choice.decision
         )
 
     return router

@@ -23,10 +23,17 @@ class SshdLogins:
     """When sshd accepted logins to a server, by its clock, and with which key (CHK-06).
 
     It holds no user names or addresses: the read helper leaves them on the server. Unlike the
-    login records, it also has logins that ran a command and left without a session.
+    login records, it also has logins that ran a command and left without a session. `since` is
+    when the records begin: nothing is known of logins before it.
     """
 
+    since: datetime
     logins: tuple[tuple[datetime, str], ...] = ()
+
+    @staticmethod
+    def request(server: str) -> RootRequest:
+        """What the user decides on to let scheduled scans read them on `server` (SRV-05)."""
+        return RootRequest(server, FACT, SOURCE)
 
     @classmethod
     async def read(cls, reader: RootReader, server: str) -> Self:
@@ -35,7 +42,7 @@ class SshdLogins:
         Raises UnknownError if the server has no helper, the user has not allowed it, or the
         records cannot be read.
         """
-        result = await reader.run(RootRequest(server, FACT, SOURCE), sshd_logins())
+        result = await reader.run(cls.request(server), sshd_logins())
         if result.exit_code != 0:
             raise UnknownError(FACT, UnknownReason.COLLECTION_FAILED, "they could not be read")
         return cls.parse(result.stdout.splitlines())
@@ -43,19 +50,33 @@ class SshdLogins:
     @classmethod
     def parse(cls, lines: Iterable[str]) -> Self:
         """Read what the helper printed. Raises UnknownError if it is not that."""
+        since = None
         logins = []
         for line in lines:
             if not line.strip():
                 continue
             seconds, _, key = line.partition("\t")
-            if not seconds.isdigit() or not KEY.fullmatch(key):
+            if since is None and seconds == "since" and key.isdigit():
+                since = datetime.fromtimestamp(int(key), UTC)
+            elif since is not None and seconds.isdigit() and KEY.fullmatch(key):
+                logins.append((datetime.fromtimestamp(int(seconds), UTC), key))
+            else:
                 # The line is not repeated: it is text from the server.
                 raise UnknownError(
                     FACT, UnknownReason.COLLECTION_FAILED, "the output could not be read"
                 )
-            logins.append((datetime.fromtimestamp(int(seconds), UTC), key))
-        return cls(tuple(logins))
+        if since is None:
+            raise UnknownError(FACT, UnknownReason.COLLECTION_FAILED, "the output was empty")
+        return cls(since, tuple(logins))
 
     def by_others_since(self, moment: datetime, own_key: str) -> bool:
-        """Whether anyone logged in at `moment` or later with a key other than `own_key`."""
+        """Whether anyone logged in at `moment` or later with a key other than `own_key`.
+
+        Raises UnknownError if the records begin after `moment`, such as when the journal was
+        trimmed: a login before they begin is not known (CHK-04).
+        """
+        if self.since > moment:
+            raise UnknownError(
+                FACT, UnknownReason.COLLECTION_FAILED, "the records begin after the snapshot"
+            )
         return any(at >= moment and key != own_key for at, key in self.logins)

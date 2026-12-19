@@ -227,7 +227,14 @@ def test_browser_gets_no_keys(client, monkeypatch):
     servers = client.get("/api/servers")
     models = client.get("/api/models")
     assert servers.json() == [
-        {"name": "web1", "user": "scan", "address": "10.0.0.1", "port": 22, "authorized_key": None}
+        {
+            "name": "web1",
+            "user": "scan",
+            "address": "10.0.0.1",
+            "port": 22,
+            "authorized_key": None,
+            "sshd_logins": None,
+        }
     ]
     for text in ("sk-ant-test-123", ".ssh/scan", "HOSTKEY"):
         assert text not in servers.text + models.text

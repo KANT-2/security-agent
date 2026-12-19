@@ -18,6 +18,7 @@ from agent.access.root_grant_store import RootGrantStore
 from agent.access.root_helper import render_root_helper
 from agent.access.root_reader import NO_HELPER, NOT_ALLOWED, RootReader
 from agent.access.root_request import RootRequest
+from agent.access.secret_paths import SECRET_PATHS
 from agent.access.server_state import ServerState
 from agent.access.ssh_session import SshSession
 from agent.access.sshd_logins import SshdLogins
@@ -26,6 +27,7 @@ from agent.access.target import Target
 __all__ = [
     "NOT_ALLOWED",
     "NO_HELPER",
+    "SECRET_PATHS",
     "CommandResult",
     "HostKey",
     "KeyFolder",

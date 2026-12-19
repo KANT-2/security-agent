@@ -1,8 +1,10 @@
-import { Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, CircleAlert, CircleCheck, CircleHelp, Trash2 } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ConnectionTest, ServerSummary } from '../api/client'
+import type { ConnectionTest, RootDecision, ServerSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
+import { CopyText } from './CopyText'
+import { RootHelper } from './RootHelper'
 
 export type TestState =
   | { state: 'running' }
@@ -16,13 +18,14 @@ interface Props {
   fresh?: boolean
   onTest: () => void
   onDelete: () => void
+  onDecideSshd: (decision: RootDecision) => Promise<void>
 }
 
 /**
  * One registered server, with its connection test. Names, systems and kernels come from the
  * registration and the server: they are shown as plain text, never as markup (SEC-06).
  */
-export function ServerRow({ server, test, fresh = false, onTest, onDelete }: Props) {
+export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDecideSshd }: Props) {
   const { t } = useTranslation()
   const running = test?.state === 'running'
   return (
@@ -50,6 +53,7 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete }: Pro
         </div>
       </div>
       {server.authorized_key && <AuthorizedKey user={server.user} line={server.authorized_key} open={fresh} />}
+      <RootHelper server={server.name} decision={server.sshd_logins ?? null} onDecide={onDecideSshd} />
       {test && test.state !== 'running' && <TestResult test={test} />}
     </li>
   )
@@ -97,25 +101,6 @@ function AuthorizedKey({ user, line, open }: KeyProps) {
         )}
       </dl>
     </details>
-  )
-}
-
-function CopyText({ text, label }: { text: string; label: string }) {
-  const { t } = useTranslation()
-  const [copied, setCopied] = useState(false)
-  return (
-    <button
-      type="button"
-      className="icon-button"
-      aria-label={copied ? t('servers.key.copied') : label}
-      onClick={async () => {
-        await navigator.clipboard.writeText(text)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      }}
-    >
-      {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-    </button>
   )
 }
 

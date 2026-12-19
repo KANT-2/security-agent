@@ -34,6 +34,16 @@ LOGINS_TIMEOUT_SECONDS = 30.0
 # names this path and nothing else.
 ROOT_HELPER = "/usr/local/libexec/vuln-agent-read"
 
+# The files the read helper may read, one absolute path per line, kept by the administrator.
+ROOT_ALLOW_LIST = "/etc/vuln-agent/read-allow"
+
+# How long reading one file through the read helper may take.
+ROOT_FILE_TIMEOUT_SECONDS = 10.0
+
+# The exit code of the read helper when it refuses: a path off the allow list, the contents of a
+# file that may hold secrets, or an operation it does not have.
+ROOT_HELPER_REFUSED = 3
+
 # Package databases whose change time tells that packages changed (CHK-06). rpm keeps its database
 # in one of these, depending on the release; /usr/lib/sysimage is newer.
 PACKAGE_DATABASES = (
@@ -295,12 +305,34 @@ def root_helper_version() -> ReadCommand:
 def sshd_logins() -> ReadCommand:
     """Read when sshd accepted each login, and with which key, through the read helper (CHK-06).
 
-    The helper reads sshd's authentication log, or its records in the journal where there is no
-    log, and prints one line a login: the time in seconds since the epoch, a tab, and the SHA256
-    fingerprint of the key, or `password` for any other method. No user name or address leaves the
-    server. Run it only through RootReader, which asks for the user's leave (SRV-05).
+    The helper reads sshd's records in the journal since this boot: a boot makes the snapshot
+    untrusted anyway. It prints `since`, a tab and the time of the boot's first record, which
+    tells whether the records reach back to the snapshot. Then one line a login: the time, a tab,
+    and the SHA256 fingerprint of the key, or `password` for any other method. Times are seconds
+    since the epoch. No user name or address leaves the server. Run it only through RootReader,
+    which asks for the user's leave (SRV-05).
     """
     return ReadCommand(("sudo", "-n", ROOT_HELPER, "sshd-logins"), LOGINS_TIMEOUT_SECONDS)
+
+
+def root_file_status(path: str) -> ReadCommand:
+    """Read the mode, owner, group and type of a file as root, through the read helper (SRV-05).
+
+    The helper prints `MODE UID GID TYPE`, as `stat -c '%a %u %g %F'` does, for a file on its
+    allow list, and refuses anything else with ROOT_HELPER_REFUSED. Run it only through
+    RootReader, which asks for the user's leave.
+    """
+    return ReadCommand(("sudo", "-n", ROOT_HELPER, "stat", path), ROOT_FILE_TIMEOUT_SECONDS)
+
+
+def read_root_file(path: str) -> ReadCommand:
+    """Read a file as root, through the read helper (SRV-05).
+
+    The helper refuses a file off its allow list, and the contents of one that may hold secrets
+    even on it. Its contents must not leave the probe that parses it (CHK-06). Run it only through
+    RootReader, which asks for the user's leave.
+    """
+    return ReadCommand(("sudo", "-n", ROOT_HELPER, "read", path), ROOT_FILE_TIMEOUT_SECONDS)
 
 
 def file_status(path: str) -> ReadCommand:
