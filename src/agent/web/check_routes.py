@@ -32,10 +32,12 @@ def check_router(application: Application) -> APIRouter:
         """The source, the previous version to compare with, and the examples (SRV-04)."""
         check = checks.get(name, version)
         previous = checks.get(name, version - 1).source if version > 1 else None
+        octal = {spec.name for spec in application.facts.all() if spec.octal}
         examples = [
             ExampleSummary(
                 expected=example.expected,
                 facts=dict(example.snapshot.facts),
+                octal=sorted(octal & set(example.snapshot.facts)),
                 packages=[
                     f"{p.ecosystem}/{p.name} {p.version}"
                     for p in example.snapshot.inventory.packages

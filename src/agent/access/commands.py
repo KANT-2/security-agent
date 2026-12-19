@@ -4,6 +4,7 @@ All of them only read. Give each a time limit (SEC-03). Arguments come only from
 the server registration, never from checks or the model (CHK-06).
 """
 
+import re
 from collections.abc import Iterable
 
 from agent.access.read_command import ReadCommand
@@ -39,6 +40,17 @@ ROOT_ALLOW_LIST = "/etc/vuln-agent/read-allow"
 
 # How long reading one file through the read helper may take.
 ROOT_FILE_TIMEOUT_SECONDS = 10.0
+
+# How long reading a file's attributes or a service's state may take.
+STATUS_TIMEOUT_SECONDS = 10.0
+
+# The attributes of a file as `stat -c` prints them, the same with or without the read helper:
+# the permission bits in octal, the owner's and group's numbers and names, and the kind of file.
+# GNU and BusyBox stat both have these. A name that cannot be found is printed UNKNOWN.
+FILE_STATUS_FORMAT = "%a %u %g %U %G %F"
+
+# A service name as systemd and OpenRC write them. Never an option: it cannot start with `-`.
+SERVICE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9@._:-]{0,254}")
 
 # The exit code of the read helper when it refuses: a path off the allow list, the contents of a
 # file that may hold secrets, or an operation it does not have.
@@ -316,11 +328,10 @@ def sshd_logins() -> ReadCommand:
 
 
 def root_file_status(path: str) -> ReadCommand:
-    """Read the mode, owner, group and type of a file as root, through the read helper (SRV-05).
+    """Read the attributes of a file as root, through the read helper (SRV-05).
 
-    The helper prints `MODE UID GID TYPE`, as `stat -c '%a %u %g %F'` does, for a file on its
-    allow list, and refuses anything else with ROOT_HELPER_REFUSED. Run it only through
-    RootReader, which asks for the user's leave.
+    The helper prints them as file_status does, for a file on its allow list, and refuses anything
+    else with ROOT_HELPER_REFUSED. Run it only through RootReader, which asks for the user's leave.
     """
     return ReadCommand(("sudo", "-n", ROOT_HELPER, "stat", path), ROOT_FILE_TIMEOUT_SECONDS)
 
@@ -336,8 +347,17 @@ def read_root_file(path: str) -> ReadCommand:
 
 
 def file_status(path: str) -> ReadCommand:
-    """Read the type, owner, group and mode of a file."""
-    raise NotImplementedError
+    """Read the attributes of a file, following links, in FILE_STATUS_FORMAT.
+
+    Messages are in English, so a missing file can be told from one the account may not reach.
+    The path is one argument, never code; one that is not absolute raises ValueError.
+    """
+    if not path.startswith("/"):
+        raise ValueError("A file to read must be an absolute path")
+    return ReadCommand(
+        ("env", "LC_ALL=C", "stat", "-L", "-c", FILE_STATUS_FORMAT, "--", path),
+        STATUS_TIMEOUT_SECONDS,
+    )
 
 
 def read_file(path: str) -> ReadCommand:
@@ -346,5 +366,27 @@ def read_file(path: str) -> ReadCommand:
 
 
 def service_status(name: str) -> ReadCommand:
-    """Read whether a service is running, for systemd and OpenRC."""
-    raise NotImplementedError
+    """Read whether a service is installed and running, for systemd and OpenRC.
+
+    Prints `manager` and which one answered, each on a line with a tab. For systemd, `load` and
+    `active` as `systemctl show -p LoadState` and `systemctl is-active` print them; for OpenRC,
+    `exists` (yes or no) and `status`, the exit code of `rc-service NAME status`. Exits 1 where
+    neither is found. The name is one argument, never code; one that is not a service name raises
+    ValueError.
+    """
+    if not SERVICE_NAME.fullmatch(name):
+        raise ValueError("Not a service name")
+    script = (
+        "if command -v systemctl >/dev/null 2>&1; then"
+        ' printf "manager\tsystemd\n";'
+        ' printf "load\t%s\n" "$(systemctl show -p LoadState -- "$1" 2>/dev/null)";'
+        ' printf "active\t%s\n" "$(systemctl is-active -- "$1" 2>/dev/null)";'
+        " elif command -v rc-service >/dev/null 2>&1; then"
+        ' printf "manager\topenrc\n";'
+        ' if rc-service --exists "$1" >/dev/null 2>&1; then'
+        ' printf "exists\tyes\n"; rc-service "$1" status >/dev/null 2>&1;'
+        ' printf "status\t%s\n" "$?";'
+        ' else printf "exists\tno\n"; fi;'
+        " else exit 1; fi"
+    )
+    return ReadCommand(("sh", "-c", script, "sh", name), STATUS_TIMEOUT_SECONDS)

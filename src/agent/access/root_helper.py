@@ -1,6 +1,11 @@
 import re
 
-from agent.access.commands import ROOT_ALLOW_LIST, ROOT_HELPER, ROOT_HELPER_REFUSED
+from agent.access.commands import (
+    FILE_STATUS_FORMAT,
+    ROOT_ALLOW_LIST,
+    ROOT_HELPER,
+    ROOT_HELPER_REFUSED,
+)
 from agent.access.secret_paths import SECRET_PATHS
 from agent.servers import Server
 
@@ -16,7 +21,7 @@ _HELPER = r"""#!/bin/sh
 # vuln-agent read helper, protocol 1 (SRV-05). sudo runs it as root for the check account only.
 # It only reads:
 #   version       print the protocol version
-#   stat PATH     print the mode, owner, group and type of a file on the allow list
+#   stat PATH     print the attributes of a file on the allow list, as the agent reads them
 #   read PATH     print a file on the allow list, unless it may hold secrets
 #   sshd-logins   print when sshd accepted each login since this boot, and with which key
 # Anything else is refused with exit code @REFUSED@.
@@ -66,7 +71,7 @@ case "$operation" in
   stat)
     [ $# -eq 1 ] || refuse "stat takes one path"
     allowed "$1" || refuse "the path is not on the allow list"
-    exec stat -c '%a %u %g %F' -- "$(real "$1")"
+    exec stat -c '@STAT_FORMAT@' -- "$(real "$1")"
     ;;
   read)
     [ $# -eq 1 ] || refuse "read takes one path"
@@ -158,6 +163,7 @@ def render_root_helper(server: Server) -> str:
         _HELPER,
         ALLOW_LIST=ROOT_ALLOW_LIST,
         REFUSED=str(ROOT_HELPER_REFUSED),
+        STAT_FORMAT=FILE_STATUS_FORMAT,
         SECRET_PATTERNS="|".join(SECRET_PATHS),
     )
     # Run without a terminal: the agent's key gets none (SRV-03).

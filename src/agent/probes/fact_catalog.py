@@ -1,15 +1,15 @@
 import psycopg
 
+from agent.access import SERVICE_NAME
 from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
 from agent.probes.fact_type import FactType
+from agent.probes.file_probe import FILE_ATTRIBUTES, FILE_KINDS
 from agent.probes.registry import get_probe
+from agent.probes.service_probe import SERVICE_STATES
 from agent.storage import Database
 
 COLUMNS = "name, probe, subject, type, key, parser, choices, many, reason, root"
-
-# What the file probe reads without parsing the contents: all that a secret file allows.
-FILE_ATTRIBUTES = ("exists", "type", "owner", "group", "mode")
 
 
 class FactCatalog:
@@ -44,8 +44,9 @@ class FactCatalog:
         """Add a fact written by an administrator. Raises FactError if it is invalid or taken.
 
         Invalid means: an unknown probe, TEXT without a reason, CHOICE without choices, a parser or
-        a key other than an attribute on a secret file (`FactSpec.secret`), or a name that was ever
-        used.
+        a key other than an attribute on a secret file (`FactSpec.secret`), a name that was ever
+        used, or an attribute of a file or a state of a service of another shape than the probe
+        reads.
         """
         _validate(spec)
         self._insert(spec, "accepted", actor)
@@ -143,6 +144,24 @@ def _validate(spec: FactSpec) -> None:
         raise FactError(
             f"{spec.subject} may hold secrets: only its {', '.join(FILE_ATTRIBUTES)} can be read"
         )
+    if spec.probe == "file" and not spec.parser:
+        _validate_shape(spec, FILE_ATTRIBUTES, "a file attribute")
+        if not spec.subject.startswith("/"):
+            raise FactError("A file is named by its absolute path")
+        if not set(spec.choices) <= set(FILE_KINDS):
+            raise FactError(f"The kinds of file are {', '.join(FILE_KINDS)}")
+    if spec.probe == "service":
+        _validate_shape(spec, SERVICE_STATES, "a service state")
+        if not SERVICE_NAME.fullmatch(spec.subject):
+            raise FactError(f"{spec.subject!r} is not a service name")
+
+
+def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
+    """The key is one the probe reads, with the shape it reads (CHK-06)."""
+    if spec.key not in shapes:
+        raise FactError(f"The key of {what} is one of {', '.join(shapes)}")
+    if spec.type is not shapes[spec.key] or spec.many:
+        raise FactError(f"The {spec.key} of {what} is one {shapes[spec.key]} value")
 
 
 def _spec(row: tuple) -> FactSpec:

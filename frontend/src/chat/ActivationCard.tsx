@@ -117,7 +117,7 @@ export function ActivationCard({ request, decision, onDecide }: Props) {
                     {Object.keys(example.facts).length === 0 && <span className="none">{t('activation.noFacts')}</span>}
                     {Object.entries(example.facts).map(([key, value]) => (
                       <div key={key}>
-                        <code>{key}</code> = <code>{JSON.stringify(value)}</code>
+                        <code>{key}</code> = <code>{shown(value, example.octal?.includes(key) ?? false)}</code>
                       </div>
                     ))}
                   </td>
@@ -189,6 +189,11 @@ function Outcome({ decision }: { decision: Decision | 'skipped' }) {
       {decision.kind === 'all' ? t('activation.outcome.all') : t('activation.outcome.server', { server: decision.server })}
     </p>
   )
+}
+
+/** A fact's value as people read it: permission bits in octal, such as 0o640 (2026-12-19). */
+function shown(value: unknown, octal: boolean): string {
+  return octal && typeof value === 'number' ? `0o${value.toString(8)}` : JSON.stringify(value)
 }
 
 /** How many examples expect each verdict, in the order the verdicts are listed. */

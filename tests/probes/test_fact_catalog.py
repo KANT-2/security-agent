@@ -56,6 +56,22 @@ def test_entry_reads_back_as_written(database, catalog):
             "choices",
         ),
         ("name shape", FactSpec("A b", "file", "/x", FactType.BOOLEAN, "exists"), "A fact name"),
+        ("not an attribute", FactSpec("a.b", "file", "/x", FactType.BOOLEAN, "size"), "one of"),
+        ("owner as a number", FactSpec("a.b", "file", "/x", FactType.NUMBER, "owner"), "TEXT|text"),
+        (
+            "mode as text",
+            FactSpec("a.b", "file", "/x", FactType.TEXT, "mode", reason="r"),
+            "number",
+        ),
+        ("many modes", FactSpec("a.b", "file", "/x", FactType.NUMBER, "mode", many=True), "one"),
+        ("relative path", FactSpec("a.b", "file", "x", FactType.BOOLEAN, "exists"), "absolute"),
+        (
+            "a link is followed",
+            FactSpec("a.b", "file", "/x", FactType.CHOICE, "type", choices=("file", "link")),
+            "kinds of file",
+        ),
+        ("service count", FactSpec("a.b", "service", "ssh", FactType.NUMBER, "running"), "boolean"),
+        ("service option", FactSpec("a.b", "service", "-h", FactType.BOOLEAN, "running"), "name"),
     ],
 )
 def test_invalid_entry_is_refused(catalog, case, spec, message):
@@ -81,8 +97,23 @@ def test_contents_of_secret_files_cannot_be_read(catalog, spec):
         catalog.add(spec)
 
 
+def test_attributes_and_service_states_are_kept_in_their_shapes(catalog):
+    """CHK-06 (2026-12-19): owners and groups are names, mode is the number of the bits."""
+    specs = [
+        FactSpec("shadow.owner", "file", "/etc/shadow", FactType.TEXT, "owner", reason="a name"),
+        FactSpec(
+            "ssh.kind", "file", "/etc/ssh", FactType.CHOICE, "type", choices=("directory", "file")
+        ),
+        FactSpec("ssh.running", "service", "ssh", FactType.BOOLEAN, "running"),
+        FactSpec("site.running", "service", "nginx@site-a.service", FactType.BOOLEAN, "running"),
+    ]
+    for spec in specs:
+        catalog.add(spec)
+    assert catalog.all() == sorted(specs, key=lambda spec: spec.name)
+
+
 def test_attributes_of_secret_files_can_be_read(catalog):
-    spec = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.TEXT, "mode", reason="octal")
+    spec = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, "mode")
     catalog.add(spec)
     assert catalog.get("shadow.mode") == spec
 

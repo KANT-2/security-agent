@@ -8,6 +8,7 @@ optional (SRV-05).
 
 from agent.access import commands
 from agent.access.command_result import CommandResult
+from agent.access.commands import SERVICE_NAME
 from agent.access.host_key import HostKey
 from agent.access.key_folder import KeyFolder
 from agent.access.login_history import LoginHistory
@@ -28,6 +29,7 @@ __all__ = [
     "NOT_ALLOWED",
     "NO_HELPER",
     "SECRET_PATHS",
+    "SERVICE_NAME",
     "CommandResult",
     "HostKey",
     "KeyFolder",

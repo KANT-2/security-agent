@@ -345,9 +345,24 @@ def test_check_is_shown_with_its_previous_version_and_examples(application, chec
     detail = client.get("/api/checks/ports/2").json()
     assert (detail["source"], detail["previous_source"]) == ("v2", "v1")
     assert detail["examples"] == [
-        {"expected": "vulnerable", "facts": {"sshd.port": 22}, "packages": []}
+        {"expected": "vulnerable", "facts": {"sshd.port": 22}, "packages": [], "octal": []}
     ]
     assert detail["activation"] == "active on web1"
+
+
+def test_permission_bits_are_marked_for_the_screen_to_show_in_octal(
+    application, checks, monkeypatch
+):
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = [
+        FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
+    ]
+    monkeypatch.setattr(application, "facts", facts)
+    example = Snapshot("example", _now(), facts={"shadow.mode": 0o644, "sshd.port": 22})
+    checks.examples.return_value = [CheckExample(Status.VULNERABLE, example)]
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    [shown] = client.get("/api/checks/ports/2").json()["examples"]
+    assert (shown["facts"]["shadow.mode"], shown["octal"]) == (420, ["shadow.mode"])
 
 
 @pytest.mark.parametrize(("body", "server"), [({"server": "web1"}, "web1"), ({}, None)])

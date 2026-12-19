@@ -34,6 +34,15 @@ class FactSpec:
     root: bool = False
 
     @property
+    def octal(self) -> bool:
+        """Whether values are permission bits, which people read in octal: 0o640 for 416.
+
+        A file's mode is kept as the number of its bits, so checks compare bits (2026-12-19).
+        """
+        file_mode = self.probe == "file" and not self.parser and self.key == "mode"
+        return file_mode and self.type is FactType.NUMBER
+
+    @property
     def secret(self) -> bool:
         """Whether the subject is a file that may hold secrets, judged by its path alone.
 
