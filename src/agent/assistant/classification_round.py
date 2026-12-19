@@ -1,18 +1,12 @@
-import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 
-from langchain_core.exceptions import (
-    ContextOverflowError,
-    ModelInvalidRequestError,
-    ModelRefusalError,
-    OutputParserException,
-)
+from langchain_core.exceptions import ModelRefusalError, OutputParserException
 from langchain_core.language_models import LanguageModelInput
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage
 from langchain_core.output_parsers.openai_tools import PydanticToolsParser
 from langchain_core.runnables import Runnable
 from pydantic import ValidationError
@@ -26,6 +20,12 @@ from agent.assistant.classification_round_result import ClassificationRoundResul
 from agent.assistant.model_call_log import ModelCallLog
 from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
+from agent.assistant.model_errors import (
+    arguments_not_an_object,
+    caused_by_request,
+    retries_setting,
+)
+from agent.assistant.model_reply import one_call, returned
 from agent.assistant.refusal import refusal_reason
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.unclassified import Unclassified
@@ -38,24 +38,6 @@ logger = logging.getLogger(__name__)
 FAILURES_BEFORE_PERSON = 3
 # Errors in a row in one round before the round stops and leaves the rest for the next one.
 ERRORS_BEFORE_STOP = 3
-
-# Errors a provider gives because of the request itself: an invalid request (HTTP 400) or an
-# input over the model's context. They count as failures of the vulnerability (12/16, #90).
-# LangChain's Anthropic, OpenAI and Google integrations raise these classes.
-REQUEST_ERRORS = (ModelInvalidRequestError, ContextOverflowError)
-
-# Google gives HTTP 400 for some problems of the account as well, such as a wrong or expired
-# API key (ErrorInfo reason API_KEY_INVALID) or the free tier in a region without it (status
-# FAILED_PRECONDITION). These are not the request's fault. The googleapis.com domain of
-# ErrorInfo belongs to Google's service infrastructure: its reasons
-# (google/api/error_reason.proto) are all about the key, the project, billing, quota or policy.
-_ACCOUNT_STATUSES = frozenset({"FAILED_PRECONDITION"})
-_ACCOUNT_DOMAIN = "googleapis.com"
-
-# Providers whose max_retries counts every attempt, the first one included. langchain-google-genai
-# passes it to the Google SDK as the number of attempts, and 0 there means the SDK's default of
-# five more. The round's max_retries counts the calls after the first, as Anthropic and OpenAI do.
-_RETRIES_COUNT_THE_FIRST = frozenset({"google_genai"})
 
 # How each attempt is kept in model_calls (#87). The provider did answer an invalid reply, so it
 # is an answer there and the classification history says it was invalid. This follows
@@ -232,8 +214,7 @@ class ClassificationRound:
         if self.timeout is not None:
             settings["timeout"] = self.timeout
         if self.max_retries is not None:
-            first = self.spec.partition(":")[0] in _RETRIES_COUNT_THE_FIRST
-            settings["max_retries"] = self.max_retries + 1 if first else self.max_retries
+            settings["max_retries"] = retries_setting(self.spec, self.max_retries)
         try:
             model = create_model(self.spec, **settings)
         except ValueError:
@@ -297,8 +278,8 @@ def _attempt(request: ClassificationRequest, reply: AIMessage) -> Classification
         return ClassificationAttempt.refused(advisory, fingerprint, str(refusal))
     except (OutputParserException, ValidationError):
         answer = None
-    if not isinstance(answer, ClassificationAnswer) or not _one_call(reply):
-        return ClassificationAttempt.invalid(advisory, fingerprint, _returned(reply))
+    if not isinstance(answer, ClassificationAnswer) or not one_call(reply):
+        return ClassificationAttempt.invalid(advisory, fingerprint, returned(reply))
     return ClassificationAttempt.answered(advisory, fingerprint, answer)
 
 
@@ -307,78 +288,14 @@ def _failed(request: ClassificationRequest, error: Exception) -> ClassificationA
     not read.
     """
     advisory, fingerprint = request.advisory_id, request.fingerprint
-    arguments = _arguments_not_an_object(error)
+    arguments = arguments_not_an_object(error)
     if arguments is not None:
         return ClassificationAttempt.invalid(advisory, fingerprint, arguments)
     # Only the type: the message may hold an address or a key. The refusal check failing is an
     # error too.
     return ClassificationAttempt.failed(
-        advisory, fingerprint, type(error).__name__, caused_by_request=_caused_by_request(error)
+        advisory, fingerprint, type(error).__name__, caused_by_request=caused_by_request(error)
     )
-
-
-def _arguments_not_an_object(error: Exception) -> str | None:
-    """The tool call arguments, as JSON, when the model sent valid JSON that is not an object.
-
-    LangChain's OpenAI integration builds the reply inside the call, and AIMessage refuses such
-    arguments there. So the reply never comes back, only this error. It is the model's answer
-    outside the three, not a fault of the provider. Its tokens are not known.
-    """
-    if not isinstance(error, ValidationError):
-        return None
-    problems = error.errors()
-    if not problems or not all(
-        problem["loc"][:1] == ("tool_calls",) and problem["loc"][-1:] == ("args",)
-        for problem in problems
-    ):
-        return None
-    calls = [{"args": problem["input"]} for problem in problems]
-    return json.dumps(calls, ensure_ascii=False, default=str)
-
-
-def _caused_by_request(error: Exception) -> bool:
-    """Whether the provider refused the request itself, not the account behind it."""
-    if not isinstance(error, REQUEST_ERRORS):
-        return False
-    return not any(_about_the_account(e) for e in (error, error.__cause__) if e is not None)
-
-
-def _about_the_account(error: BaseException) -> bool:
-    """Whether a Google error (google.genai's APIError) is about the account, not the request.
-
-    LangChain's Google integration keeps Google's error as the cause of its own.
-    """
-    if getattr(error, "status", None) in _ACCOUNT_STATUSES:
-        return True
-    body = getattr(error, "details", None)
-    if isinstance(body, dict) and isinstance(body.get("error"), dict):
-        body = body["error"]
-    details = body.get("details") if isinstance(body, dict) else None
-    return isinstance(details, list) and any(
-        isinstance(detail, dict)
-        and str(detail.get("@type", "")).endswith("google.rpc.ErrorInfo")
-        and detail.get("domain") == _ACCOUNT_DOMAIN
-        for detail in details
-    )
-
-
-def _one_call(reply: BaseMessage) -> bool:
-    """Whether the reply holds exactly one tool call and no broken one. Two answers are none."""
-    return len(getattr(reply, "tool_calls", [])) == 1 and not getattr(
-        reply, "invalid_tool_calls", []
-    )
-
-
-def _returned(reply: BaseMessage) -> str:
-    """What the model returned: its text, then its tool calls as JSON. No thinking."""
-    calls = [
-        {"name": call["name"], "args": call["args"]}
-        for call in [*getattr(reply, "tool_calls", []), *getattr(reply, "invalid_tool_calls", [])]
-    ]
-    parts = [reply.text] if reply.text else []
-    if calls:
-        parts.append(json.dumps(calls, ensure_ascii=False, default=str))
-    return "\n".join(parts)
 
 
 def _failures_in_a_row(attempts: Sequence[ClassificationAttempt]) -> int:

@@ -50,7 +50,7 @@ from agent.assistant import (
     Unclassified,
     classification_round,
 )
-from agent.assistant.classification_round import REQUEST_ERRORS
+from agent.assistant.model_errors import REQUEST_ERRORS
 from agent.models import PROVIDERS, ModelTask, ReasoningEffort
 from agent.storage import DatabaseError
 

@@ -5,13 +5,16 @@ from typing import Literal
 from unittest.mock import create_autospec
 
 import pytest
+from langchain_core.exceptions import ContextOverflowError, ModelInvalidRequestError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from pydantic import BaseModel
+from langchain_openai.chat_models.base import _convert_dict_to_message
+from pydantic import BaseModel, ValidationError
 
 from agent.assistant import (
     Redactor,
     TaskAgent,
     TaskBudget,
+    TaskErrorCause,
     TaskResult,
     TaskResultKind,
     TaskSpec,
@@ -203,7 +206,9 @@ def test_a_refusal_an_error_and_no_model_are_told_apart(agent, add_model):
         TaskResultKind.REFUSAL, detail="The provider gave no reason"
     )
     error = run(agent(add_model("b", TimeoutError("secret at 10.0.0.1"))))
-    assert error == TaskResult(TaskResultKind.ERROR, detail="TimeoutError")
+    assert error == TaskResult(
+        TaskResultKind.ERROR, detail="TimeoutError", cause=TaskErrorCause.MODEL
+    )
     assert run(agent(None)) == TaskResult(TaskResultKind.NO_MODEL)
 
 
@@ -298,6 +303,133 @@ def test_a_model_that_cannot_be_created_makes_each_run_an_error(agent, add_model
     model = add_model("a", answer())
     monkeypatch.setattr(PROVIDERS[model.partition(":")[0]], "missing_setting", lambda: "A_KEY")
     tasks = agent(model)
-    assert run(tasks) == TaskResult(TaskResultKind.ERROR, detail="ValueError")
-    assert run(tasks) == TaskResult(TaskResultKind.ERROR, detail="ValueError")
+    setup = TaskResult(TaskResultKind.ERROR, detail="ValueError", cause=TaskErrorCause.SETUP)
+    assert run(tasks) == setup
+    assert run(tasks) == setup
     assert add_model.sent == [], "no model was called"
+
+
+def test_the_owner_can_tell_there_is_no_model_before_running(agent, add_model, monkeypatch):
+    """#124 (a): the owner says there is no model instead of counting runs against its input."""
+    assert agent(add_model("a", answer())).has_model
+    assert not agent(None).has_model
+    model = add_model("b", answer())
+    monkeypatch.setattr(PROVIDERS["b"], "missing_setting", lambda: "A_KEY")
+    assert not agent(model).has_model
+
+
+def test_settings_that_cannot_be_used_are_a_setup_error(servers, add_model):
+    tasks = TaskAgent(add_model("a", answer()), [], Redactor(servers), setup_error="Bad timeout")
+    assert not tasks.has_model
+    assert run(tasks) == TaskResult(
+        TaskResultKind.ERROR, detail="Bad timeout", cause=TaskErrorCause.SETUP
+    )
+    assert add_model.sent == []
+
+
+@pytest.mark.parametrize(
+    "error, cause",
+    [
+        (ModelInvalidRequestError("Bad request"), TaskErrorCause.REQUEST),
+        (ContextOverflowError("Prompt is too long"), TaskErrorCause.REQUEST),
+        (ConnectionError("lost"), TaskErrorCause.MODEL),
+    ],
+    ids=["invalid request", "too long", "connection"],
+)
+def test_an_error_says_whether_the_request_was_refused(agent, add_model, error, cause):
+    """#124 G1: only an error caused by the request counts against the input."""
+    result = run(agent(add_model("a", error)))
+    assert result == TaskResult(TaskResultKind.ERROR, detail=type(error).__name__, cause=cause)
+
+
+def test_arguments_that_are_not_an_object_are_invalid(agent, add_model):
+    """#124 G2: langchain-openai fails inside the call, so only the error comes back."""
+    with pytest.raises(ValidationError) as raised:
+        _convert_dict_to_message(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {"name": ANSWER_TOOL, "arguments": '"check"'},
+                    }
+                ],
+            }
+        )
+    result = run(agent(add_model("a", raised.value, answer())))
+    assert result == TaskResult(TaskResultKind.INVALID, detail='[{"args": "check"}]')
+    assert len(add_model.sent) == 1
+
+
+def test_the_result_carries_the_tokens_of_the_run(agent, add_model):
+    """#124 G4: the tokens the run log has, for an answer and an invalid reply alike."""
+    usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+    spec = TaskSpec(ModelTask.WRITE_CHECK, "Write a check.", Verdict, tools=("list_facts",))
+    calls = [{"name": "list_facts", "args": {}, "id": "0"}]
+    model = add_model(
+        "a", AIMessage("", tool_calls=calls, usage_metadata=USAGE), answer(usage=usage)
+    )
+    result = run(agent(model), spec)
+    assert (result.input_tokens, result.output_tokens) == (12, 5)
+    invalid = run(agent(add_model("b", AIMessage("no", usage_metadata=USAGE))))
+    assert (invalid.kind, invalid.input_tokens, invalid.output_tokens) == (
+        TaskResultKind.INVALID,
+        7,
+        3,
+    )
+
+
+@pytest.mark.parametrize("provider, given", [("a", 2), ("google_genai", 3)])
+def test_the_retries_are_given_when_the_model_is_created(servers, add_model, provider, given):
+    """#124 G5: Google counts the first call as well, so it gets one more."""
+    TaskAgent(add_model(provider, answer()), [], Redactor(servers), max_retries=2)
+    assert add_model.created == [{"max_retries": given}]
+
+
+def test_the_retries_cannot_be_negative(servers, add_model):
+    with pytest.raises(ValueError, match="retries"):
+        TaskAgent(add_model("a", answer()), [], Redactor(servers), max_retries=-1)
+
+
+BROKEN = {"name": ANSWER_TOOL, "args": '{"outcome": ', "id": "9", "error": "Bad JSON"}
+CHECK = {"name": ANSWER_TOOL, "args": {"outcome": "check"}, "id": "1"}
+
+
+@pytest.mark.parametrize(
+    "calls, broken",
+    [
+        ([CHECK], [BROKEN]),
+        ([{"name": "rm_rf", "args": {}, "id": "1"}], []),
+        ([CHECK, {"name": "list_facts", "args": {}, "id": "2"}], []),
+    ],
+    ids=["an answer and a broken call", "a tool not given", "an answer and another tool"],
+)
+def test_a_reply_that_cannot_lead_to_an_answer_is_invalid_at_once(agent, add_model, calls, broken):
+    """#124 G6: the model is not called again, and every call it made is kept."""
+    spec = TaskSpec(ModelTask.WRITE_CHECK, "Write a check.", Verdict, tools=("list_facts",))
+    reply = AIMessage("Here", tool_calls=calls, invalid_tool_calls=broken)
+    result = run(agent(add_model("a", reply, answer())), spec)
+    kept = json.dumps([{"name": c["name"], "args": c["args"]} for c in [*calls, *broken]])
+    assert result == TaskResult(TaskResultKind.INVALID, detail=f"Here\n{kept}")
+    assert len(add_model.sent) == 1
+
+
+def test_a_tool_not_given_ends_a_structured_run_too(agent, add_model):
+    reply = AIMessage("", tool_calls=[{"name": "rm_rf", "args": {}, "id": "1"}])
+    model = add_model("a", reply, AIMessage('{"outcome": "none"}'), structured_output=True)
+    result = run(agent(model))
+    assert result.kind is TaskResultKind.INVALID
+    assert len(add_model.sent) == 1
+
+
+def test_two_answers_keep_both_calls(agent, add_model):
+    calls = [
+        {"name": ANSWER_TOOL, "args": {"outcome": "check"}, "id": "1"},
+        {"name": ANSWER_TOOL, "args": {"outcome": "none"}, "id": "2"},
+    ]
+    result = run(agent(add_model("a", AIMessage("", tool_calls=calls))))
+    assert result.detail == json.dumps(
+        [{"name": ANSWER_TOOL, "args": {"outcome": o}} for o in ("check", "none")]
+    )
