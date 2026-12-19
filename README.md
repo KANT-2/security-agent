@@ -198,6 +198,8 @@ ruff format .
 
 DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이 있으면 그 서버를 씁니다. 없으면 PATH에 있는 `initdb`와 `pg_ctl`로 임시 서버를 띄웠다가 지웁니다. 둘 다 없으면 테스트는 이유와 함께 실패합니다.
 
+읽기 전용(SEC-01)과 키 제한(SRV-03) 테스트는 OpenSSH의 `sshd`(`openssh-server` 패키지)를 테스트를 실행하는 사용자로 띄워, 이 컴퓨터의 셸과 파일로 수집합니다. root 권한은 쓰지 않습니다. Linux에서만 실행되고, `sshd`가 없으면 이유와 함께 실패합니다.
+
 테이블을 바꿀 때는 `alembic revision -m "..."`로 `migrations/versions/`에 마이그레이션을 만듭니다.
 
 ### 구조

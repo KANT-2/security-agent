@@ -1,15 +1,23 @@
 import asyncio
 import json
+from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.assistant import build_tools
+from agent.access import OperatingSystem
+from agent.advisories import AdvisoryMatcher, AdvisoryUpdater
+from agent.assistant import Assistant, Redactor, build_tools
 from agent.checks import Author, Check, CheckError, CheckStore
+from agent.packages import Inventory, Package
 from agent.probes import FactCatalog, FactSpec, FactType
-from agent.results import Status
-from agent.scan import Scanner
-from agent.servers import ServerError, ServerStore
+from agent.results import ServerReport, Status, Unknown, UnknownReason
+from agent.scan import Evaluator, Scanner
+from agent.servers import Server, ServerError, ServerStore
+from agent.snapshots import Collector, Snapshot, SnapshotStore
 
 PASSWORDS = FactSpec("sshd.password_authentication", "file", "/etc/ssh", FactType.BOOLEAN)
 VULNERABLE = {"facts": {"sshd.password_authentication": True}}
@@ -164,7 +172,85 @@ def test_proposed_fact_waits_for_the_administrator(parts, call):
     assert reply.startswith("Rejected: Unknown value type 'blob'")
 
 
-@pytest.mark.skip(reason="SEC-04: to do")
-def test_requests_while_writing_checks_hold_no_snapshot_values():
+def tool_call(tool, /, **args):
+    return AIMessage("", tool_calls=[{"name": tool, "args": args, "id": f"{tool}-{len(args)}"}])
+
+
+def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_language):
     """With a test password in a test server's snapshot, no request to the model contains it."""
-    raise NotImplementedError
+    password = "hunter2-from-the-snapshot"
+    server = Server("web1", "10.0.0.7", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA")
+    servers = create_autospec(ServerStore, instance=True)
+    servers.get.return_value = server
+    servers.all.return_value = [server]
+    powered = FactSpec("web.powered_by", "http", "http:80/", FactType.TEXT, key="x-powered-by")
+    port = FactSpec("sshd.port", "tcp", "22", FactType.NUMBER, key="open")
+    token = FactSpec("app.token", "file", "/srv/app/token", FactType.TEXT, key="owner")
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = [powered, port, token]
+    snapshot = Snapshot(
+        "web1",
+        datetime.now(UTC),
+        OperatingSystem("debian", "12", "Debian GNU/Linux 12", "6.1.0"),
+        Inventory((Package("Debian:12", "openssl", "3.0.11-1~deb12u2"),)),
+        {"web.powered_by": f"PHP/8.2.7 {password}", "sshd.port": 31337},
+        {"app.token": Unknown("/srv/app/token", UnknownReason.ROOT_REQUIRED)},
+    )
+    written = {
+        "port": Check("port", "sshd.port == 31337", Author.ADMIN, 1),
+        "old-php": Check("old-php", "web.powered_by == 'PHP/5.6'", Author.MODEL, 1),
+        "small": Check("small", "web.powered_by < 3", Author.MODEL, 1),
+        "token": Check("token", "app.token == 'root'", Author.MODEL, 1),
+    }
+    checks = create_autospec(CheckStore, instance=True)
+    checks.active_for.return_value = [written["port"]]
+    checks.get.side_effect = lambda name, version=None: written[name]
+    checks.save.side_effect = lambda check, examples: written[check.name]
+    collector = create_autospec(Collector, instance=True)
+    collector.collect.return_value = snapshot
+    collector.root_requests.return_value = []
+    stored = {}
+    snapshots = create_autospec(SnapshotStore, instance=True)
+    snapshots.save.side_effect = lambda saved: stored.update({saved.server: saved})
+    snapshots.latest.side_effect = stored.get
+    matcher = create_autospec(AdvisoryMatcher, instance=True)
+    matcher.match.side_effect = lambda name, found: ServerReport(name, unknowns=found.unknowns)
+    evaluator = Evaluator(matcher, checks, fact_language)
+    updater = create_autospec(AdvisoryUpdater, instance=True)
+    scanner = Scanner(servers, collector, snapshots, updater, evaluator)
+    model = add_model(
+        "a",
+        tool_call("list_facts"),
+        tool_call("scan_server", server="web1"),
+        tool_call(
+            "write_check",
+            name="old-php",
+            source="web.powered_by == 'PHP/5.6'",
+            vulnerable_example={"facts": {"web.powered_by": "PHP/5.6"}},
+            safe_example={"facts": {"web.powered_by": "PHP/8.3.0"}},
+        ),
+        tool_call("run_check", name="old-php", server="web1"),
+        tool_call("run_check", name="small", server="web1"),
+        tool_call("run_check", name="token", server="web1"),
+        AIMessage("Done"),
+    )
+    assistant = Assistant(
+        model, build_tools(servers, facts, checks, scanner), Redactor(servers), InMemorySaver()
+    )
+
+    assert asyncio.run(assistant.ask("t", "Write a check for old PHP on web1")).text == "Done"
+
+    sent = json.dumps(
+        [[m.model_dump() for m in messages] for messages in add_model.sent], default=str
+    )
+    for value in (password, "31337", "10.0.0.7"):
+        assert value not in sent
+    # The tools did answer, so the requests had something to leak.
+    replies = [m.content for m in add_model.sent[-1] if isinstance(m, ToolMessage)]
+    assert len(replies) == 6
+    assert "port (version 1): vulnerable" in replies[1]
+    assert replies[2] == "Saved old-php version 1 as a draft"
+    assert "old-php (version 1): ok" in replies[3]
+    # A faulty language put the value in its error: only the error's type is kept.
+    assert "check small (version 1): check failed (TypeError)" in replies[4]
+    assert "check token (version 1): root required" in replies[5]

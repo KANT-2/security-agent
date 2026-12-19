@@ -12,7 +12,7 @@ from dotenv import find_dotenv, load_dotenv
 
 from agent.access import HostKey, render_root_helper
 from agent.application import Application
-from agent.assistant import ModelCallLog, RunbookExplainer
+from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
 from agent.checks import CheckError
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
@@ -426,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     load_dotenv(find_dotenv(usecwd=True))
+    configure_tracing()
     try:
         data = data_dir()
         # Connects on first use: commands that do not touch the database work without it.

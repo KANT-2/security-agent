@@ -7,12 +7,15 @@ from agent.checks import Author, Check, CheckError
 from agent.packages import Inventory, Package
 from agent.results import (
     CheckResult,
+    Finding,
+    FixStatus,
+    ServerReport,
     Status,
     Unknown,
     UnknownError,
     UnknownReason,
 )
-from agent.scan import Evaluator
+from agent.scan import Evaluator, build_alert
 from agent.snapshots import Snapshot
 
 COLLECTED_AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
@@ -93,10 +96,32 @@ def test_failing_check_does_not_take_the_report_with_it(evaluator):
     assert judged == verdict
 
 
-@pytest.mark.skip(reason="AGT-04: to do")
-def test_ok_from_a_model_check_keeps_the_vulnerable_packages():
+def test_ok_from_a_model_check_keeps_the_vulnerable_packages(evaluator):
     """A model check that finds the server OK leaves the advisory matches in the report and alert."""
-    raise NotImplementedError
+    openssh = Package("Debian:12", "openssh-server", "1:9.2p1-2")
+    finding = Finding(
+        "web1",
+        "CVE-2024-6387",
+        "Debian:12",
+        "openssh-server",
+        "1:9.2p1-2",
+        FixStatus.AVAILABLE,
+        "1:9.2p1-2+deb12u3",
+    )
+    evaluator.matcher.match.side_effect = lambda server, found: ServerReport(
+        server, findings=(finding,), unknowns=found.unknowns
+    )
+    model = Check("openssh-is-fine", "source", Author.MODEL, version=1)
+    evaluator.checks.active_for.return_value = [model]
+    evaluator.language.evaluate.return_value = CheckResult("web1", model.name, Status.OK)
+
+    report = evaluator.evaluate(Snapshot("web1", COLLECTED_AT, DEBIAN, Inventory((openssh,))))
+
+    assert report.findings == (finding,)
+    assert report.status is Status.VULNERABLE
+    alert = build_alert([report])
+    assert "New vulnerabilities: 1 server" in alert.title
+    assert "CVE-2024-6387" in alert.body
 
 
 def _raise(error):

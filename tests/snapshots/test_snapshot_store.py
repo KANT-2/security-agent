@@ -1,13 +1,19 @@
+import asyncio
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import create_autospec
 
 import psycopg
 import pytest
 
 from agent.access import OperatingSystem, ServerState
+from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
+from agent.checks import Author, Check, CheckStore
 from agent.packages import Inventory, Package
-from agent.results import Unknown, UnknownReason
+from agent.results import Status, Unknown, UnknownReason
+from agent.scan import Evaluator
 from agent.servers import Server, ServerStore
 from agent.snapshots import Snapshot, SnapshotStore
 from agent.storage import archive_partitions
@@ -91,10 +97,45 @@ def test_server_registered_again_starts_without_snapshots(store, servers):
     assert store.latest("web1") == _snapshot(collected)
 
 
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_judging_a_stored_snapshot_again_gives_the_same_result():
+def test_judging_a_stored_snapshot_again_gives_the_same_result(store, osv, tmp_path, fact_language):
     """A snapshot read back from the store gives the same report as before it was saved."""
-    raise NotImplementedError
+    records = json.loads((Path(__file__).parents[1] / "advisories/osv_records.json").read_text())
+    for record in records:
+        for affected in record["affected"]:
+            osv.add(affected["package"]["ecosystem"].split(":")[0], record)
+    advisories = AdvisoryStore(tmp_path / "advisories.db")
+    asyncio.run(AdvisoryUpdater(OsvClient(osv.transport), advisories).update(["Debian:12", "PyPI"]))
+    checks = create_autospec(CheckStore, instance=True)
+    checks.active_for.return_value = [
+        Check("port", "sshd.port == 22", Author.ADMIN),
+        Check("passwords", "sshd.password_authentication == True", Author.ADMIN),
+        Check("flags", "app.flags == (True, 0, 'x')", Author.MODEL, version=2),
+        Check("mode", "app.mode == 384", Author.ADMIN),
+    ]
+    evaluator = Evaluator(AdvisoryMatcher(advisories), checks, fact_language)
+    snapshot = _snapshot(NOW)
+    affected = (
+        Package("Debian:12", "openssh", "1:9.2p1-2+deb12u2"),
+        Package("PyPI", "requests", "2.30.0", "/srv/app/.venv"),
+    )
+    snapshot = replace(
+        snapshot,
+        inventory=replace(snapshot.inventory, packages=snapshot.inventory.packages + affected),
+    )
+
+    before = evaluator.evaluate(snapshot)
+    store.save(snapshot)
+    again = evaluator.evaluate(store.latest("web1"))
+
+    assert again == before
+    # The report is not empty, so the comparison says something.
+    assert {f.package for f in before.findings} >= {"openssh", "requests"}
+    assert [r.status for r in before.check_results] == [
+        Status.VULNERABLE,
+        Status.OK,
+        Status.VULNERABLE,
+        Status.UNKNOWN,
+    ]
 
 
 def test_snapshot_reads_back_as_saved(store):

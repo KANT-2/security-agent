@@ -9,10 +9,11 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -31,7 +32,9 @@ from psycopg.conninfo import make_conninfo
 
 from agent.access import OperatingSystem, SshSession
 from agent.access.commands import os_release
+from agent.checks import CheckLanguage
 from agent.models import PROVIDERS, ModelProvider
+from agent.results import CheckResult, Status, UnknownError, UnknownReason
 from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.storage import Database, upgrade
 
@@ -508,6 +511,94 @@ def lab(tmp_path):
     return lab
 
 
+@dataclass
+class OpenSsh:
+    """OpenSSH's sshd on this computer, run by the user running the tests: never a real server.
+
+    Unlike the lab, it is a real SSH server: commands run in this computer's shell, on its files,
+    as that user, who has no sudo here (SRV-03). It accepts the lines of `authorized_keys`, at
+    first only the documented one: `restrict` and the agent's key.
+    """
+
+    folder: Path
+    key_path: Path
+    host_key: str
+    port: int
+    user: str
+
+    @property
+    def authorized_keys(self) -> Path:
+        return self.folder / "authorized_keys"
+
+    def server(self, **changes: Any) -> Server:
+        """A registration of it, as `vuln-agent server add` would make."""
+        server = Server("web1", "127.0.0.1", self.user, self.key_path, self.host_key, self.port)
+        return replace(server, **changes)
+
+
+@pytest.fixture
+def openssh(tmp_path):
+    """Run OpenSSH's sshd for the test. Linux only: the commands are those of a Linux server.
+
+    Without sshd the test fails rather than skips, as database tests do without Postgres.
+    """
+    if sys.platform != "linux":
+        pytest.skip("The OpenSSH test server runs this computer's commands: Linux only")
+    import pwd
+
+    path = os.pathsep.join(("/usr/sbin", "/usr/local/sbin", os.environ.get("PATH", "")))
+    sshd = shutil.which("sshd", path=path)
+    if sshd is None:
+        pytest.fail("These tests need OpenSSH's sshd, as in the openssh-server package")
+    folder = tmp_path / "sshd"
+    folder.mkdir()
+    host = asyncssh.generate_private_key("ssh-ed25519")
+    host.write_private_key(folder / "host")
+    key = asyncssh.generate_private_key("ssh-ed25519")
+    key.write_private_key(folder / "scan")
+    for name in ("host", "scan"):
+        (folder / name).chmod(0o600)
+    agent_key = key.export_public_key("openssh").decode().strip()
+    (folder / "authorized_keys").write_text(f"restrict {agent_key}\n")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    (folder / "sshd_config").write_text(
+        f"Port {port}\n"
+        "ListenAddress 127.0.0.1\n"
+        f"HostKey {folder / 'host'}\n"
+        f"PidFile {folder / 'sshd.pid'}\n"
+        f"AuthorizedKeysFile {folder / 'authorized_keys'}\n"
+        "StrictModes no\n"
+        "PasswordAuthentication no\n"
+        "KbdInteractiveAuthentication no\n"
+        "LogLevel VERBOSE\n"
+    )
+    log = folder / "sshd.log"
+    with log.open("w") as output:
+        process = subprocess.Popen(
+            [sshd, "-D", "-e", "-f", str(folder / "sshd_config")],
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail(f"sshd did not start:\n{log.read_text()[-2000:]}")
+                time.sleep(0.05)
+        host_key = host.export_public_key("openssh").decode().strip()
+        user = pwd.getpwuid(os.getuid()).pw_name
+        yield OpenSsh(folder, folder / "scan", host_key, port, user)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
 # When records of the fake OSV last changed, unless a test changes them.
 LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -583,3 +674,39 @@ class FakeOsv:
 @pytest.fixture
 def osv():
     return FakeOsv()
+
+
+class FactLanguage(CheckLanguage):
+    """A stand-in for the check language, which is on hold (CHK-03).
+
+    A check is `fact == value`: VULNERABLE if the fact's repr is the value, else OK. So a value
+    read back as another type (1 for True, a list for a tuple) changes the verdict. A missing fact
+    raises UnknownError with the reason it is missing. `fact < value` compares the fact with a
+    number, and a fact that is not one raises a TypeError whose message holds its value, as a
+    faulty language might.
+    """
+
+    def validate(self, source, facts):
+        pass
+
+    def verify(self, check, examples):
+        pass
+
+    def evaluate(self, check, snapshot):
+        fact, operator, expected = check.source.partition(" == ")
+        if not operator:
+            fact, _, expected = check.source.partition(" < ")
+        if fact not in snapshot.facts:
+            missing = snapshot.missing.get(fact)
+            raise UnknownError(fact, missing.reason if missing else UnknownReason.NOT_COLLECTED)
+        value = snapshot.facts[fact]
+        if not operator and not isinstance(value, int):
+            raise TypeError(f"{value!r} is not a number")
+        vulnerable = repr(value) == expected if operator else value < int(expected)
+        status = Status.VULNERABLE if vulnerable else Status.OK
+        return CheckResult(snapshot.server, check.name, status, version=check.version)
+
+
+@pytest.fixture
+def fact_language():
+    return FactLanguage()

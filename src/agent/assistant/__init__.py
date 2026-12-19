@@ -45,6 +45,7 @@ from agent.assistant.tool_call_log import ToolCallLog
 from agent.assistant.tool_call_record import ToolCallRecord
 from agent.assistant.tool_call_status import ToolCallStatus
 from agent.assistant.tools import build_tools, remediation_tools
+from agent.assistant.tracing import configure_tracing
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
@@ -105,5 +106,6 @@ __all__ = [
     "Unclassified",
     "build_tools",
     "classification_message",
+    "configure_tracing",
     "remediation_tools",
 ]

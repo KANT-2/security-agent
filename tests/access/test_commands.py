@@ -1,5 +1,7 @@
+import ast
 import inspect
 import re
+from pathlib import Path
 
 import pytest
 
@@ -70,6 +72,21 @@ def test_every_command_only_reads():
         text = " ".join(command.arguments).replace(">/dev/null", "").replace("2>&1", "")
         text = re.sub(r"command -v \S+", "", text)
         assert not WRITES.search(text), name
+
+
+def test_commands_py_is_the_full_list():
+    """SEC-01: no other code builds a command, or changes one with replace()."""
+    source = Path(commands.__file__).parents[1]
+    building = set()
+    for path in source.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            changed = name == "replace" and any("command" in ast.unparse(a) for a in node.args)
+            if name == "ReadCommand" or changed:
+                building.add(path.relative_to(source).as_posix())
+    assert building == {"access/commands.py"}
 
 
 @pytest.mark.parametrize("value", ["a b", "$(id)", "'; id #", "-rf"])

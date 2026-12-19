@@ -1,14 +1,21 @@
 import asyncio
+import hashlib
+import os
 import socket
+import stat
 import sys
 import time
 from dataclasses import replace
+from unittest.mock import create_autospec
 
 import asyncssh
 import pytest
 
-from agent.access import OperatingSystem, ReadCommand, SshSession
+from agent.access import OperatingSystem, ReadCommand, RootGrantStore, SshSession
+from agent.probes import FactCatalog, FactSpec, FactType
+from agent.probes.file_probe import FILE_KINDS
 from agent.results import UnknownError, UnknownReason
+from agent.snapshots import Collector
 
 SLEEP = ReadCommand(("sleep", "600"), 0.5)
 # Windows answers a refused connection only after about two seconds of retries; Linux at once.
@@ -188,19 +195,163 @@ def test_session_connects_once_and_only_when_a_command_runs(lab):
     assert [kind for kind, _ in lab.attempts].count("begin") == 1
 
 
-@pytest.mark.skip(reason="SEC-01: to do")
-def test_scan_leaves_the_server_unchanged():
+def server_files(root):
+    """Contents, modes, owners and change times of everything below root. Read times may change."""
+    found = {}
+    for path in [root, *sorted(root.rglob("*"))]:
+        status = path.lstat()
+        content = None
+        if stat.S_ISREG(status.st_mode) and status.st_mode & stat.S_IRUSR:
+            content = hashlib.sha256(path.read_bytes()).hexdigest()
+        found[str(path.relative_to(root))] = (
+            status.st_mode,
+            status.st_uid,
+            status.st_gid,
+            status.st_size,
+            status.st_mtime_ns,
+            status.st_ctime_ns,
+            content,
+        )
+    return found
+
+
+def server_tree(root):
+    """Files a scan of the OpenSSH test server reads: configuration, and installed libraries."""
+    etc = root / "etc"
+    (etc / "app.d").mkdir(parents=True)
+    (etc / "app.conf").write_text("listen = 8080\npassword = hunter2\n")
+    (etc / "app.conf").chmod(0o640)
+    (etc / "app.d").chmod(0o750)
+    (etc / "locked").write_text("hunter2\n")
+    (etc / "locked").chmod(0o000)
+    (etc / "current").symlink_to("app.conf")
+    venv = root / "srv/app/.venv/lib/python3.12/site-packages/requests-2.30.0.dist-info"
+    venv.mkdir(parents=True)
+    (venv / "METADATA").write_text("Name: requests\nVersion: 2.30.0\n")
+    lodash = root / "srv/web/node_modules/lodash"
+    lodash.mkdir(parents=True)
+    (lodash / "package.json").write_text('{"name": "lodash", "version": "4.17.20"}')
+
+
+def collector(root, port):
+    """A collector whose catalog reads the tree's files, a service and the SSH port."""
+    etc = root / "etc"
+    facts = [
+        FactSpec("app.exists", "file", str(etc / "app.conf"), FactType.BOOLEAN, key="exists"),
+        FactSpec("app.mode", "file", str(etc / "app.conf"), FactType.NUMBER, key="mode"),
+        FactSpec("app.owner", "file", str(etc / "app.conf"), FactType.TEXT, key="owner"),
+        FactSpec(
+            "app.d.type",
+            "file",
+            str(etc / "app.d"),
+            FactType.CHOICE,
+            key="type",
+            choices=FILE_KINDS,
+        ),
+        FactSpec(
+            "current.type",
+            "file",
+            str(etc / "current"),
+            FactType.CHOICE,
+            key="type",
+            choices=FILE_KINDS,
+        ),
+        FactSpec("locked.mode", "file", str(etc / "locked"), FactType.NUMBER, key="mode"),
+        FactSpec("gone.exists", "file", str(etc / "gone"), FactType.BOOLEAN, key="exists"),
+        FactSpec("ssh.running", "service", "ssh", FactType.BOOLEAN, key="running"),
+        FactSpec("ssh.product", "tcp", str(port), FactType.TEXT, key="product"),
+    ]
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = facts
+    # No root, so no sudo is ever run on this computer (SRV-03: the account has none).
+    grants = create_autospec(RootGrantStore, instance=True)
+    grants.use.return_value = False
+    grants.decision.return_value = None
+    return Collector(catalog, grants)
+
+
+def test_scan_leaves_the_server_unchanged(openssh, tmp_path):
     """File contents and modes on the test server are the same before and after."""
-    raise NotImplementedError
+    root = tmp_path / "server"
+    server_tree(root)
+    server = openssh.server(library_roots=(str(root / "srv"),))
+    scanner = collector(root, openssh.port)
+    before = server_files(root)
+
+    async def scan():
+        snapshot = await scanner.collect(server)
+        return snapshot, await scanner.changed_since(server, snapshot)
+
+    snapshot, _ = asyncio.run(scan())
+
+    assert server_files(root) == before
+    # The scan did read the files.
+    assert (snapshot.facts["app.mode"], snapshot.facts["locked.mode"]) == (0o640, 0)
+    assert snapshot.facts["gone.exists"] is False
+    found = {(p.ecosystem, p.name, p.version) for p in snapshot.inventory.packages}
+    assert {("PyPI", "requests", "2.30.0"), ("npm", "lodash", "4.17.20")} <= found
 
 
-@pytest.mark.skip(reason="SRV-03: to do")
-def test_restricted_key_still_collects():
+def test_restricted_key_still_collects(openssh, tmp_path):
     """With only the documented account and `restrict` key on the test server, collection works."""
-    raise NotImplementedError
+    [line] = openssh.authorized_keys.read_text().splitlines()
+    assert line.startswith("restrict ssh-ed25519 ")
+    assert os.geteuid() != 0
+    root = tmp_path / "server"
+    server_tree(root)
+    server = openssh.server(library_roots=(str(root / "srv"),))
+
+    snapshot = asyncio.run(collector(root, openssh.port).collect(server))
+
+    assert snapshot.system is not None and snapshot.state is not None
+    assert snapshot.facts["app.exists"] is True
+    assert snapshot.facts["app.owner"] == openssh.user
+    assert (snapshot.facts["app.d.type"], snapshot.facts["current.type"]) == ("directory", "file")
+    assert snapshot.facts["ssh.product"] == "OpenSSH"
+    assert any(p.name == "requests" for p in snapshot.inventory.packages)
 
 
-@pytest.mark.skip(reason="SRV-03: to do")
-def test_restricted_key_cannot_forward_or_get_a_terminal():
+async def _refused(openssh, key):
+    """What the server refuses a key: a terminal, local forwarding, remote forwarding."""
+    host = asyncssh.import_public_key(openssh.host_key)
+    refused = []
+    async with asyncssh.connect(
+        "127.0.0.1",
+        openssh.port,
+        username=openssh.user,
+        client_keys=[key],
+        known_hosts=([host], [], []),
+        agent_path=None,
+    ) as connection:
+        assert (await connection.run("echo ran", check=True)).stdout == "ran\n"
+        try:
+            process = await connection.create_process("tty", request_pty="force", term_type="xterm")
+            await process.wait()
+        except asyncssh.ChannelOpenError:
+            refused.append("pty")
+        try:
+            _, writer = await connection.open_connection("127.0.0.1", openssh.port)
+            writer.close()
+        except asyncssh.ChannelOpenError:
+            refused.append("local forwarding")
+        try:
+            listener = await connection.forward_remote_port("127.0.0.1", 0, "127.0.0.1", 9)
+            listener.close()
+        except asyncssh.ChannelListenError:
+            refused.append("remote forwarding")
+    return refused
+
+
+def test_restricted_key_cannot_forward_or_get_a_terminal(openssh):
     """Port forwarding and pty allocation are refused by the test server."""
-    raise NotImplementedError
+    agent_key = asyncssh.read_private_key(openssh.key_path)
+    assert asyncio.run(_refused(openssh, agent_key)) == [
+        "pty",
+        "local forwarding",
+        "remote forwarding",
+    ]
+    # The same server lets a key without `restrict` do all three: the option is what refuses them.
+    other = asyncssh.generate_private_key("ssh-ed25519")
+    with openssh.authorized_keys.open("a") as keys:
+        keys.write(other.export_public_key("openssh").decode())
+    assert asyncio.run(_refused(openssh, other)) == []
