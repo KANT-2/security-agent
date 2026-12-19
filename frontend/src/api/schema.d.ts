@@ -301,7 +301,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/servers/{name}/root-helper": {
+    "/api/servers/{name}/sudo-rules": {
         parameters: {
             query?: never;
             header?: never;
@@ -309,11 +309,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Root Helper
-         * @description The script that installs the read helper on a server, as `vuln-agent root-helper`
-         *     prints it (SRV-05). Nothing is installed: the administrator reviews and runs it.
+         * Sudo Rules
+         * @description The sudo rules that let a server's scan account read as root, as `vuln-agent
+         *     sudo-rules` prints them (SRV-05). Nothing is installed: the administrator reviews them
+         *     and puts them on the server. They name every file of the catalog.
          */
-        get: operations["root_helper_api_servers__name__root_helper_get"];
+        get: operations["sudo_rules_api_servers__name__sudo_rules_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -340,6 +341,29 @@ export interface paths {
          *     is collected again at every scheduled scan.
          */
         post: operations["decide_sshd_logins_api_servers__name__sshd_logins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/sshd-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Sshd Settings
+         * @description Save whether scans may read sshd's settings with sshd -T as root.
+         *
+         *     One decision covers every sshd setting of the catalog (CHK-01, SRV-05). Every scan reads
+         *     them, scheduled ones too, so the choice is always or deny, as for sshd's records.
+         */
+        post: operations["decide_sshd_settings_api_servers__name__sshd_settings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -593,18 +617,6 @@ export interface components {
             decision: components["schemas"]["RootDecision"];
         };
         /**
-         * RootHelperScript
-         * @description The script that installs the read helper on a server, for the administrator (SRV-05).
-         *
-         *     The administrator reviews it and runs it on the server as root: the agent installs nothing.
-         */
-        RootHelperScript: {
-            /** Server */
-            server: string;
-            /** Script */
-            script: string;
-        };
-        /**
          * ServerForm
          * @description What the administrator types to register a server (SRV-01).
          *
@@ -659,6 +671,22 @@ export interface components {
             /** Authorized Key */
             authorized_key?: string | null;
             sshd_logins?: components["schemas"]["RootDecision"] | null;
+            sshd_settings?: components["schemas"]["RootDecision"] | null;
+        };
+        /**
+         * SudoRulesText
+         * @description The sudo rules that let the scan account of a server read as root (SRV-05).
+         *
+         *     The administrator reviews them and puts them in `file` with visudo, as root. The agent
+         *     installs nothing (SRV-03).
+         */
+        SudoRulesText: {
+            /** Server */
+            server: string;
+            /** File */
+            file: string;
+            /** Rules */
+            rules: string;
         };
         /**
          * ToolOutcome
@@ -1298,7 +1326,7 @@ export interface operations {
             };
         };
     };
-    root_helper_api_servers__name__root_helper_get: {
+    sudo_rules_api_servers__name__sudo_rules_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1315,7 +1343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RootHelperScript"];
+                    "application/json": components["schemas"]["SudoRulesText"];
                 };
             };
             /** @description Validation Error */
@@ -1330,6 +1358,41 @@ export interface operations {
         };
     };
     decide_sshd_logins_api_servers__name__sshd_logins_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RootChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootGrantSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_sshd_settings_api_servers__name__sshd_settings_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -20,6 +20,9 @@ STATE = ServerState(datetime.fromtimestamp(TAKEN, UTC), BOOT, datetime.fromtimes
 SSHD_LOGINS = RootRequest("web1", "sshd logins", "sshd authentication log")
 NOW = datetime.fromtimestamp(TAKEN, UTC)
 
+# Asking sudo whether the server has the rule of sshd's records (SRV-05).
+SSHD_RULE = commands.sudo_allows(commands.sshd_logins().sudo)
+
 
 def iso(seconds: int) -> str:
     return datetime.fromtimestamp(seconds, UTC).isoformat()
@@ -38,7 +41,7 @@ def unchanged(lab):
     own = lab.authorized[0].get_fingerprint("sha256")
     lab.answers[str(commands.server_state())] = (0, state())
     lab.answers[str(commands.login_sessions())] = (0, f"{iso(TAKEN - 7200)}\t{iso(TAKEN - 3600)}\n")
-    lab.answers[str(commands.root_helper_version())] = (0, "1\n")
+    lab.answers[str(SSHD_RULE)] = (0, f"{commands.JOURNALCTL}\n")
     lab.answers[str(commands.sshd_logins())] = (
         0,
         f"since\t{TAKEN - 86400}\n{TAKEN - 7200}\t{'SHA256:' + 'b' * 43}\n{TAKEN + 60}\t{own}\n",
@@ -74,7 +77,7 @@ def test_a_server_with_no_sign_of_change_keeps_its_snapshot(unchanged, collector
     assert unchanged.commands == [
         str(commands.server_state()),
         str(commands.login_sessions()),
-        str(commands.root_helper_version()),
+        str(SSHD_RULE),
         str(commands.sshd_logins()),
     ]
     # Only a permanent grant serves a scheduled scan.
@@ -109,14 +112,15 @@ def test_a_login_new_packages_or_a_boot_mean_collecting_again(unchanged, collect
     [
         ("server_state", "server state: collection failed"),
         ("login_sessions", "login records: collection failed"),
-        ("root_helper_version", "sshd logins: root required, no read helper"),
+        ("sudo_allows", "sshd logins: root required, no sudo rule"),
         ("sshd_logins", "sshd logins: collection failed"),
     ],
 )
 def test_records_that_cannot_be_read_mean_collecting_again(unchanged, collector, broken, detail):
-    """CHK-04: what cannot be confirmed is not taken as unchanged. A server without the read
-    helper is collected again every time (SRV-05)."""
-    unchanged.answers[str(getattr(commands, broken)())] = (1, "")
+    """CHK-04: what cannot be confirmed is not taken as unchanged. A server without the sudo
+    rule of sshd's records is collected again every time (SRV-05)."""
+    command = SSHD_RULE if broken == "sudo_allows" else getattr(commands, broken)()
+    unchanged.answers[str(command)] = (1, "")
     change = changed(unchanged, collector)
     assert change.kind is ServerChangeKind.NOT_CONFIRMED
     assert change.detail.startswith(detail)

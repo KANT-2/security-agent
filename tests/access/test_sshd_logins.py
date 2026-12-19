@@ -53,7 +53,7 @@ def test_records_that_begin_after_the_snapshot_are_not_enough():
     ],
 )
 def test_anything_but_a_time_and_a_key_is_refused(line):
-    """The helper should leave users and addresses on the server; if it does not, nothing is
+    """awk on the server should leave users and addresses there; if it does not, nothing is
     kept and the snapshot is not trusted."""
     with pytest.raises(UnknownError) as raised:
         SshdLogins.parse(["since\t1797600000", line])

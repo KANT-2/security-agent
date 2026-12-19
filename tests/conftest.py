@@ -525,6 +525,7 @@ class OpenSsh:
     host_key: str
     port: int
     user: str
+    sshd: str
 
     @property
     def authorized_keys(self) -> Path:
@@ -534,6 +535,20 @@ class OpenSsh:
         """A registration of it, as `vuln-agent server add` would make."""
         server = Server("web1", "127.0.0.1", self.user, self.key_path, self.host_key, self.port)
         return replace(server, **changes)
+
+    def settings(self, extra: str = "") -> str:
+        """What `sshd -T` prints for this server's configuration with `extra` lines at its end.
+
+        It runs as the user running the tests, who owns this server's host key: on a real server
+        only root can read the host keys, so it runs there through a sudo rule (CHK-01).
+        """
+        config = self.folder / "settings_config"
+        config.write_text((self.folder / "sshd_config").read_text() + extra)
+        result = subprocess.run(
+            [self.sshd, "-T", "-f", str(config)], capture_output=True, text=True, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
 
 
 @pytest.fixture
@@ -593,7 +608,7 @@ def openssh(tmp_path):
                 time.sleep(0.05)
         host_key = host.export_public_key("openssh").decode().strip()
         user = pwd.getpwuid(os.getuid()).pw_name
-        yield OpenSsh(folder, folder / "scan", host_key, port, user)
+        yield OpenSsh(folder, folder / "scan", host_key, port, user, sshd)
     finally:
         process.terminate()
         process.wait(timeout=10)

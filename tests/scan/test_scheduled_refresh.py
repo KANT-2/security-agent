@@ -56,7 +56,7 @@ def debian(lab, app):
     """The test server as a registered Debian 12 server with openssh, running for the test.
 
     It answers the trust check as unchanged since its snapshot three hours ago: no session since,
-    only the agent's key logged in, and the read helper installed, which the user allowed for good
+    only the agent's key logged in, and the sudo rule of sshd's records in place, which the user allowed for good
     (SRV-05).
     """
     roots = Server("x", "x", "x", Path("/x"), "x").library_roots
@@ -69,7 +69,7 @@ def debian(lab, app):
         str(commands.find_python_packages(roots)): (0, searched),
         str(commands.find_npm_packages(roots)): (0, searched),
         str(commands.login_sessions()): (0, ""),
-        str(commands.root_helper_version()): (0, "1\n"),
+        str(commands.sudo_allows(commands.sshd_logins().sudo)): (0, f"{commands.JOURNALCTL}\n"),
     }
     own = lab.authorized[0].get_fingerprint("sha256")
     lab.answers[str(commands.sshd_logins())] = (0, f"since\t{TAKEN - 600}\n{TAKEN + 5}\t{own}\n")
@@ -127,16 +127,20 @@ def test_the_same_data_twice_tells_nothing_the_second_time(app, debian, osv, cap
             )
         },
         {"sshd_logins": f"{TAKEN + 600}\tpassword\n"},
-        {"root_helper_version": None},
+        {"sudo_allows": None},
     ],
-    ids=["shell login", "packages changed", "rebooted", "login without a session", "no helper"],
+    ids=["shell login", "packages changed", "rebooted", "login without a session", "no sudo rule"],
 )
 def test_a_server_that_may_have_changed_is_collected_again(app, debian, capsys, change):
     """CHK-06: a login since the snapshot, new packages, a boot, or records that cannot be read."""
     scan(app, debian, capsys)
     for name, output in change.items():
         answer = (1, "") if output is None else (0, output)
-        debian.answers[str(getattr(commands, name)())] = answer
+        if name == "sudo_allows":
+            command = commands.sudo_allows(commands.sshd_logins().sudo)
+        else:
+            command = getattr(commands, name)()
+        debian.answers[str(command)] = answer
     if "server_state" not in change:
         debian.answers[str(commands.server_state())] = (0, state(TAKEN + 3 * 3600))
     _, collected = scan(app, debian, capsys)

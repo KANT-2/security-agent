@@ -1,6 +1,7 @@
 import ast
 import inspect
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,10 @@ REVIEWED = {
     "find_npm_packages": "nice",
     "server_state": "sh",
     "login_sessions": "sh",
-    "root_helper_version": "sudo",
-    "sshd_logins": "sudo",
-    "root_file_status": "sudo",
-    "read_root_file": "sudo",
+    "sudo_allows": "env",
+    "sshd_logins": "sh",
+    "sshd_settings": "env",
+    "root_file_status": "env",
     "file_status": "env",
     "read_file": None,
     "service_status": "sh",
@@ -42,11 +43,20 @@ WRITES = re.compile(
 )
 
 
+def runs(command, words):
+    """Whether `command` runs `words` as they are: last, or in its shell script, quoted."""
+    if command.arguments[:2] == ("sh", "-c"):
+        return shlex.join(words) in command.arguments[2]
+    return command.arguments[-len(words) :] == words
+
+
 def built(name):
     function = getattr(commands, name)
     arguments = ["/srv"] if inspect.signature(function).parameters else []
     if name == "service_status":
         arguments = ["sshd"]
+    if name == "sudo_allows":
+        arguments = [(commands.SSHD, "-T")]
     if name in ("find_python_packages", "find_npm_packages"):
         arguments = [["/srv"]]
     return function(*arguments)
@@ -72,6 +82,24 @@ def test_every_command_only_reads():
         text = " ".join(command.arguments).replace(">/dev/null", "").replace("2>&1", "")
         text = re.sub(r"command -v \S+", "", text)
         assert not WRITES.search(text), name
+
+
+def test_only_commands_with_their_sudo_rule_run_anything_as_root():
+    """SRV-05: a command that starts sudo carries the rule it runs, and runs exactly that rule
+    without asking for a password. sudo_allows only asks sudo, and runs nothing."""
+    for name, program in REVIEWED.items():
+        if program is None or name == "sudo_allows":
+            continue
+        command = built(name)
+        text = " ".join(command.arguments)
+        uses_sudo = re.search(r"(^|[\s;|&(])sudo\s", text) is not None
+        assert uses_sudo == bool(command.sudo), name
+        if command.sudo:
+            assert command.sudo[0].startswith("/"), name
+            assert runs(command, ("sudo", "-n", *command.sudo)), name
+    asked = commands.sudo_allows((commands.SSHD, "-T"))
+    assert asked.arguments == ("env", "LC_ALL=C", "sudo", "-n", "-l", commands.SSHD, "-T")
+    assert asked.sudo == ()
 
 
 def test_commands_py_is_the_full_list():
@@ -134,12 +162,14 @@ def test_library_search_skips_network_drives(search):
 @pytest.mark.parametrize("value", ["a b", "$(id)", "'; id #", "-rf"])
 def test_file_and_service_names_are_one_plain_argument(value):
     """CHK-06: the catalog's path or service name is never read as code or as an option."""
-    for command in (
-        commands.file_status(f"/srv/{value}"),
-        commands.root_file_status(f"/srv/{value}"),
-    ):
-        assert command.arguments[-1] == f"/srv/{value}"
+    assert commands.file_status(f"/srv/{value}").arguments[-1] == f"/srv/{value}"
     assert commands.file_status("/srv/x").arguments[-2] == "--"
+    # As root, the sudo rule names the path, so only a plain one can be read (SRV-05).
+    if commands.SUDO_PATH.fullmatch(f"/srv/{value}"):
+        assert commands.root_file_status(f"/srv/{value}").arguments[-2:] == ("--", f"/srv/{value}")
+    else:
+        with pytest.raises(ValueError):
+            commands.root_file_status(f"/srv/{value}")
     with pytest.raises(ValueError):
         commands.file_status(value)
     with pytest.raises(ValueError):

@@ -1472,6 +1472,8 @@ textarea {
 
 .server-key-values {
   display: grid;
+  /* Long lines scroll inside their block instead of widening the row. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   margin: 0.5rem 0 0;
 }
@@ -1497,7 +1499,15 @@ textarea {
   white-space: pre-wrap;
 }
 
-/* The read helper of a server, and what scheduled scans may read with it (SRV-05). */
+/* A line about the value above it, under the same term. */
+.server-key-values dd.server-key-note {
+  display: block;
+  margin-top: -0.2rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+/* The sudo rules of a server, and what may be read as root with them (SRV-05). */
 .server-helper-state {
   margin-left: 0.35rem;
   font-weight: 400;

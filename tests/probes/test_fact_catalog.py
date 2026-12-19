@@ -1,7 +1,11 @@
+import importlib.util
+from pathlib import Path
+
 import psycopg
 import pytest
 
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
+from agent.probes.fact_catalog import _validate
 from agent.users import UserStore
 
 PORT = FactSpec("sshd.port", "file", "/etc/ssh/sshd_config", FactType.NUMBER, "Port", "sshd")
@@ -66,6 +70,11 @@ def test_entry_reads_back_as_written(database, catalog):
         ("many modes", FactSpec("a.b", "file", "/x", FactType.NUMBER, "mode", many=True), "one"),
         ("relative path", FactSpec("a.b", "file", "x", FactType.BOOLEAN, "exists"), "absolute"),
         (
+            "path no sudo rule can name",
+            FactSpec("a.b", "file", "/etc/a b", FactType.BOOLEAN, "exists"),
+            "letters, digits",
+        ),
+        (
             "a link is followed",
             FactSpec("a.b", "file", "/x", FactType.CHOICE, "type", choices=("file", "link")),
             "kinds of file",
@@ -94,6 +103,13 @@ def test_entry_reads_back_as_written(database, catalog):
             "not a header",
         ),
         ("http count", FactSpec("a.b", "http", "http:80/", FactType.NUMBER, "x-count"), "presence"),
+        (
+            "sshd file",
+            FactSpec("a.b", "sshd", "/etc/ssh/sshd_config", FactType.NUMBER, "port"),
+            "key alone",
+        ),
+        ("sshd case", FactSpec("a.b", "sshd", "", FactType.NUMBER, "MaxAuthTries"), "lowercase"),
+        ("sshd version", FactSpec("a.b", "sshd", "", FactType.VERSION, "version"), "one of"),
     ],
 )
 def test_invalid_entry_is_refused(catalog, case, spec, message):
@@ -132,6 +148,7 @@ def test_attributes_and_service_states_are_kept_in_their_shapes(catalog):
         FactSpec("ssh.version", "tcp", "22", FactType.VERSION, "version"),
         FactSpec("web.status", "http", "https:443/health?full=1", FactType.NUMBER, "status"),
         FactSpec("web.hsts", "http", "https:443/", FactType.BOOLEAN, "Strict-Transport-Security"),
+        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.NUMBER, "maxauthtries"),
     ]
     for spec in specs:
         catalog.add(spec)
@@ -206,3 +223,57 @@ def test_names_and_decisions_cannot_be_changed_by_the_agent(database, catalog, s
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
         connection.execute(statement)
     assert catalog.get("sshd.port") == PORT
+
+
+def first_catalog():
+    """The entries of the migration that makes the first catalog, as it writes them (CHK-06)."""
+    path = Path(__file__).parents[2] / "migrations/versions/0017_first_fact_catalog.py"
+    spec = importlib.util.spec_from_file_location("first_fact_catalog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postgres, monkeypatch):
+    """CHK-06 (2026-12-19): account files, services and ports, and sshd's settings.
+
+    Its statements run on the emptied tables as the migration runs them, twice: an entry already
+    there stays as it is.
+    """
+    module = first_catalog()
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    module.upgrade()
+    catalog = FactCatalog(database)
+    catalog.add(
+        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.TEXT, "maxauthtries", reason="r")
+    )
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in statements * 2:
+            owner.execute(statement)
+    entries = catalog.all()
+    assert len(entries) == 40
+    for entry in entries:
+        _validate(entry)
+    by_name = {entry.name: entry for entry in entries}
+    assert by_name["sshd.max_auth_tries"].type is FactType.TEXT
+    assert {name for name, entry in by_name.items() if entry.root} == {
+        "sshd.permit_root_login",
+        "sshd.password_authentication",
+        "sshd.permit_empty_passwords",
+        "sshd.x11_forwarding",
+    }
+    assert {entry.probe for entry in entries} == {"file", "tcp", "service", "sshd"}
+    assert by_name["etc.shadow.mode"] == FactSpec(
+        "etc.shadow.mode",
+        "file",
+        "/etc/shadow",
+        FactType.NUMBER,
+        "mode",
+        reason="Who may read or change /etc/shadow",
+    )
+    assert by_name["telnet.port_open"].subject == "23"
+    assert by_name["nfs_server.running"].subject == "nfs-server"
+    # Attributes only: no entry reads the contents of a file.
+    assert not any(entry.parser for entry in entries)
+    assert catalog.proposals() == []

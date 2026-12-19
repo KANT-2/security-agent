@@ -2,8 +2,8 @@
 
 Every command that may run on a server is defined in commands.py. Do not build commands elsewhere.
 Only the collector in `snapshots` opens sessions; probes and package collectors read through the
-Target it gives them (CHK-06). Nothing is installed on servers (SRV-03), and the root read helper is
-optional (SRV-05).
+Target it gives them (CHK-06). Nothing is installed on servers (SRV-03). Reading as root needs sudo
+rules that name each command, which the administrator puts on a server if they choose (SRV-05).
 """
 
 from agent.access import commands
@@ -16,20 +16,22 @@ from agent.access.operating_system import OperatingSystem
 from agent.access.read_command import ReadCommand
 from agent.access.root_decision import RootDecision
 from agent.access.root_grant_store import RootGrantStore
-from agent.access.root_helper import render_root_helper
-from agent.access.root_reader import NO_HELPER, NOT_ALLOWED, RootReader
+from agent.access.root_reader import NO_RULE, NOT_ALLOWED, RootReader
 from agent.access.root_request import RootRequest
 from agent.access.secret_paths import SECRET_PATHS
 from agent.access.server_state import ServerState
 from agent.access.ssh_session import SshSession
 from agent.access.sshd_logins import SshdLogins
+from agent.access.sshd_settings import SshdSettings
+from agent.access.sudo_rules import SUDO_FILE, render_sudo_rules, sudo_rules
 from agent.access.target import Target
 
 __all__ = [
     "NOT_ALLOWED",
-    "NO_HELPER",
+    "NO_RULE",
     "SECRET_PATHS",
     "SERVICE_NAME",
+    "SUDO_FILE",
     "CommandResult",
     "HostKey",
     "KeyFolder",
@@ -43,7 +45,9 @@ __all__ = [
     "ServerState",
     "SshSession",
     "SshdLogins",
+    "SshdSettings",
     "Target",
     "commands",
-    "render_root_helper",
+    "render_sudo_rules",
+    "sudo_rules",
 ]

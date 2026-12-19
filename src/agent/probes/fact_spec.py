@@ -17,7 +17,7 @@ class FactSpec:
       HTTP path).
     - `key`: the attribute or setting to keep. `parser` names the parser for settings files.
     - `type`, `choices`, `many`: the shape of the value. TEXT needs a `reason`.
-    - `root`: reading it needs the root read helper (SRV-05). Only an administrator sets it.
+    - `root`: it is read as root, through a sudo rule (SRV-05). Only an administrator sets it.
 
     Only administrators write entries. The model may propose one for an administrator to accept.
     """

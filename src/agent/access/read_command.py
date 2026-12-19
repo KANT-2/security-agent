@@ -8,6 +8,9 @@ class ReadCommand:
 
     arguments: tuple[str, ...]
     timeout_seconds: float
+    # What it runs as root, as its sudo rule names it: the program's absolute path and every
+    # argument (SRV-05). Empty for a command the scan account runs as itself.
+    sudo: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return shlex.join(self.arguments)

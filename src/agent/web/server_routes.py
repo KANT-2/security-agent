@@ -1,7 +1,15 @@
 from fastapi import APIRouter
 from starlette.concurrency import run_in_threadpool
 
-from agent.access import HostKey, RootDecision, RootRequest, SshdLogins, render_root_helper
+from agent.access import (
+    SUDO_FILE,
+    HostKey,
+    RootDecision,
+    RootRequest,
+    SshdLogins,
+    SshdSettings,
+    render_sudo_rules,
+)
 from agent.application import Application
 from agent.probes import FactError
 from agent.results import UnknownError
@@ -10,15 +18,15 @@ from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
 from agent.web.root_choice import RootChoice
 from agent.web.root_grant_summary import RootGrantSummary
-from agent.web.root_helper_script import RootHelperScript
 from agent.web.server_form import ServerForm
 from agent.web.server_registration import ServerRegistration
 from agent.web.server_summary import ServerSummary
+from agent.web.sudo_rules_text import SudoRulesText
 
 
 def server_router(application: Application) -> APIRouter:
     """Registered servers: registering, testing and removing them (SRV-01, SRV-02), and what
-    the read helper may read on them (SRV-05).
+    they may read as root (SRV-05).
 
     These are the administrator's decisions, and no tool of the model reaches them. Until sign-in
     is decided (WEB-01), whoever opens the page on this computer makes them, as with check
@@ -35,6 +43,7 @@ def server_router(application: Application) -> APIRouter:
             port=server.port,
             authorized_key=application.keys.authorized_key(server.key_path),
             sshd_logins=application.grants.decision(SshdLogins.request(server.name)),
+            sshd_settings=application.grants.decision(SshdSettings.request(server.name)),
         )
 
     @router.get("")
@@ -122,13 +131,15 @@ def server_router(application: Application) -> APIRouter:
             server=server, fact=spec.name, path=spec.subject, decision=choice.decision
         )
 
-    @router.get("/{name}/root-helper")
-    def root_helper(name: str) -> RootHelperScript:
-        """The script that installs the read helper on a server, as `vuln-agent root-helper`
-        prints it (SRV-05). Nothing is installed: the administrator reviews and runs it.
+    @router.get("/{name}/sudo-rules")
+    def sudo_rules(name: str) -> SudoRulesText:
+        """The sudo rules that let a server's scan account read as root, as `vuln-agent
+        sudo-rules` prints them (SRV-05). Nothing is installed: the administrator reviews them
+        and puts them on the server. They name every file of the catalog.
         """
         server = application.servers.get(name)
-        return RootHelperScript(server=server.name, script=render_root_helper(server))
+        rules = render_sudo_rules(server, catalog_files(application))
+        return SudoRulesText(server=server.name, file=SUDO_FILE, rules=rules)
 
     @router.post("/{name}/sshd-logins")
     def decide_sshd_logins(name: str, choice: RootChoice) -> RootGrantSummary:
@@ -148,4 +159,24 @@ def server_router(application: Application) -> APIRouter:
             server=request.server, fact=request.fact, path=request.path, decision=choice.decision
         )
 
+    @router.post("/{name}/sshd-settings")
+    def decide_sshd_settings(name: str, choice: RootChoice) -> RootGrantSummary:
+        """Save whether scans may read sshd's settings with sshd -T as root.
+
+        One decision covers every sshd setting of the catalog (CHK-01, SRV-05). Every scan reads
+        them, scheduled ones too, so the choice is always or deny, as for sshd's records.
+        """
+        if choice.decision == RootDecision.ONCE:
+            raise ValueError("Every scan reads sshd's settings, so they need always or deny")
+        request = SshdSettings.request(application.servers.get(name).name)
+        application.grants.decide(request, choice.decision)
+        return RootGrantSummary(
+            server=request.server, fact=request.fact, path=request.path, decision=choice.decision
+        )
+
     return router
+
+
+def catalog_files(application: Application) -> list[str]:
+    """The files of the fact catalog, whose attributes are read as root when need be (SRV-05)."""
+    return [spec.subject for spec in application.facts.all() if spec.probe == "file"]

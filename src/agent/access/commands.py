@@ -5,6 +5,7 @@ the server registration, never from checks or the model (CHK-06).
 """
 
 import re
+import shlex
 from collections.abc import Iterable
 
 from agent.access.read_command import ReadCommand
@@ -31,30 +32,30 @@ SERVER_STATE_TIMEOUT_SECONDS = 10.0
 # months of entries (SEC-03).
 LOGINS_TIMEOUT_SECONDS = 30.0
 
-# Where the read helper is installed, if the administrator installed it (SRV-05). The sudo rule
-# names this path and nothing else.
-ROOT_HELPER = "/usr/local/libexec/vuln-agent-read"
+# The programs run as root, by the absolute paths the sudo rules name (SRV-05). sudo runs the
+# path it is given, so none of them is looked up in the scan account's PATH. They are where
+# Debian, Ubuntu and RHEL put them; a server that has them elsewhere reads as root required.
+SSHD = "/usr/sbin/sshd"
+JOURNALCTL = "/usr/bin/journalctl"
+STAT = "/usr/bin/stat"
 
-# The files the read helper may read, one absolute path per line, kept by the administrator.
-ROOT_ALLOW_LIST = "/etc/vuln-agent/read-allow"
+# A file path a sudo rule can name as it is: no space, and nothing sudo reads as a separator or a
+# pattern. Files read as root are named in their own rules, so only such paths can be.
+SUDO_PATH = re.compile(r"/[A-Za-z0-9._+/-]*")
 
-# How long reading one file through the read helper may take.
+# How long one command run as root may take.
 ROOT_FILE_TIMEOUT_SECONDS = 10.0
 
 # How long reading a file's attributes or a service's state may take.
 STATUS_TIMEOUT_SECONDS = 10.0
 
-# The attributes of a file as `stat -c` prints them, the same with or without the read helper:
+# The attributes of a file as `stat -c` prints them, the same as the scan account and as root:
 # the permission bits in octal, the owner's and group's numbers and names, and the kind of file.
 # GNU and BusyBox stat both have these. A name that cannot be found is printed UNKNOWN.
 FILE_STATUS_FORMAT = "%a %u %g %U %G %F"
 
 # A service name as systemd and OpenRC write them. Never an option: it cannot start with `-`.
 SERVICE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9@._:-]{0,254}")
-
-# The exit code of the read helper when it refuses: a path off the allow list, the contents of a
-# file that may hold secrets, or an operation it does not have.
-ROOT_HELPER_REFUSED = 3
 
 # Package databases whose change time tells that packages changed (CHK-06). rpm keeps its database
 # in one of these, depending on the release; /usr/lib/sysimage is newer.
@@ -306,44 +307,93 @@ printf '%s\n' "$records" | awk '
     return ReadCommand(("sh", "-c", script), LOGINS_TIMEOUT_SECONDS)
 
 
-def root_helper_version() -> ReadCommand:
-    """Ask the read helper for its version, to learn whether this server has it (SRV-05).
+def _as_root(rule: tuple[str, ...]) -> tuple[str, ...]:
+    """How the scan account runs `rule` as root: sudo, never asking for a password (-n).
 
-    sudo never asks for a password (-n): without the helper's sudo rule it fails at once.
+    Messages are in English. sudo keeps LC_ALL, which holds no path, for the program it runs.
     """
-    return ReadCommand(("sudo", "-n", ROOT_HELPER, "version"), SERVER_STATE_TIMEOUT_SECONDS)
+    return ("env", "LC_ALL=C", "sudo", "-n", *rule)
+
+
+def sudo_allows(rule: tuple[str, ...]) -> ReadCommand:
+    """Ask sudo whether the scan account may run `rule` as root, without running it (SRV-05).
+
+    `sudo -l` with a command exits 0 only if a rule allows that command with exactly those
+    arguments. It never asks for a password (-n): without a rule it fails at once.
+    """
+    return ReadCommand(("env", "LC_ALL=C", "sudo", "-n", "-l", *rule), SERVER_STATE_TIMEOUT_SECONDS)
+
+
+def sshd_settings() -> ReadCommand:
+    """Read the settings sshd uses, with `sshd -T` as root (CHK-01).
+
+    sshd reads its configuration as it would to accept a login, with every Include and every
+    default, and prints one setting a line, a lowercase keyword, a space and the value. No Match
+    block is applied. It runs as root because sshd reads its host keys, which it never prints.
+    Only the values of catalog entries may leave the probe (CHK-06). Run it only through
+    RootReader, which asks for the user's leave (SRV-05).
+    """
+    rule = (SSHD, "-T")
+    return ReadCommand(_as_root(rule), ROOT_FILE_TIMEOUT_SECONDS, rule)
+
+
+# What awk keeps of sshd's records: the time of the first, then the time and key of each login.
+_SSHD_LOGINS = r"""
+  $0 == "#failed" { failed = 1; next }
+  since == "" {
+    since = $1; sub(/[^0-9].*/, "", since)
+    if (since != "") printf "since\t%s\n", since
+  }
+  $4 == "Accepted" && $6 == "for" {
+    at = $1; sub(/[^0-9].*/, "", at)
+    key = "password"
+    for (i = 7; i <= NF; i++) if ($i ~ /^SHA256:[A-Za-z0-9+\/]+$/) { key = $i; break }
+    if (at != "") printf "%s\t%s\n", at, key
+  }
+  END { if (failed) exit 1 }"""
 
 
 def sshd_logins() -> ReadCommand:
-    """Read when sshd accepted each login, and with which key, through the read helper (CHK-06).
+    """Read when sshd accepted each login, and with which key (CHK-06).
 
-    The helper reads sshd's records in the journal since this boot: a boot makes the snapshot
-    untrusted anyway. It prints `since`, a tab and the time of the boot's first record, which
-    tells whether the records reach back to the snapshot. Then one line a login: the time, a tab,
+    journalctl runs as root with fixed arguments that give sshd's records since this boot and no
+    other service's: a boot makes the snapshot untrusted anyway. Its output goes straight to awk,
+    run as the scan account on the server, so no user name or address leaves the server. awk
+    prints `since`, a tab and the time of the first record, which tells whether the records reach
+    back to the snapshot: a trimmed journal begins later. Then one line a login: the time, a tab,
     and the SHA256 fingerprint of the key, or `password` for any other method. Times are seconds
-    since the epoch. No user name or address leaves the server. Run it only through RootReader,
-    which asks for the user's leave (SRV-05).
+    since the epoch. A line reads TIME HOST sshd[PID]: Accepted METHOD for USER from ADDRESS port
+    PORT ssh2[: TYPE KEY], and only the message's own first words count: a user name cannot make
+    a line that does. Run it only through RootReader, which asks for the user's leave (SRV-05).
     """
-    return ReadCommand(("sudo", "-n", ROOT_HELPER, "sshd-logins"), LOGINS_TIMEOUT_SECONDS)
+    rule = (
+        JOURNALCTL,
+        "-b",
+        "-q",
+        "--no-pager",
+        "-o",
+        "short-unix",
+        "_COMM=sshd",
+        "_COMM=sshd-session",
+        "_COMM=sshd-auth",
+    )
+    # Joined, not formatted: awk's own escapes and braces stay as they are.
+    script = (
+        "{ " + shlex.join(_as_root(rule)) + " || echo '#failed'; } | awk '" + _SSHD_LOGINS + "'\n"
+    )
+    return ReadCommand(("sh", "-c", script), LOGINS_TIMEOUT_SECONDS, rule)
 
 
 def root_file_status(path: str) -> ReadCommand:
-    """Read the attributes of a file as root, through the read helper (SRV-05).
+    """Read the attributes of a file as root, as file_status does (SRV-05).
 
-    The helper prints them as file_status does, for a file on its allow list, and refuses anything
-    else with ROOT_HELPER_REFUSED. Run it only through RootReader, which asks for the user's leave.
+    The sudo rule names the path itself, so only a path SUDO_PATH matches can be read: any other
+    raises ValueError. Run it only through RootReader, which asks for the user's leave.
     """
-    return ReadCommand(("sudo", "-n", ROOT_HELPER, "stat", path), ROOT_FILE_TIMEOUT_SECONDS)
-
-
-def read_root_file(path: str) -> ReadCommand:
-    """Read a file as root, through the read helper (SRV-05).
-
-    The helper refuses a file off its allow list, and the contents of one that may hold secrets
-    even on it. Its contents must not leave the probe that parses it (CHK-06). Run it only through
-    RootReader, which asks for the user's leave.
-    """
-    return ReadCommand(("sudo", "-n", ROOT_HELPER, "read", path), ROOT_FILE_TIMEOUT_SECONDS)
+    if not SUDO_PATH.fullmatch(path):
+        raise ValueError("A file read as root must be a path a sudo rule can name")
+    rule = (STAT, "-L", "-c", FILE_STATUS_FORMAT, "--", path)
+    return ReadCommand(_as_root(rule), ROOT_FILE_TIMEOUT_SECONDS, rule)
 
 
 def file_status(path: str) -> ReadCommand:

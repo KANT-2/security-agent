@@ -154,9 +154,11 @@ vuln-agent scheduled-scan --notify email --notify slack
 vuln-agent scheduled-scan --notify email --advisories-only
 ```
 
-정기 점검은 수집한 뒤 서버가 바뀌었을 수 있을 때만 다시 수집합니다. 셸 접속(로그인 기록과 sshd 인증 기록), 패키지 데이터베이스 변경, 재부팅이 그 표시입니다. sshd 인증 기록은 root 읽기 도우미로 journal에서 읽으므로, 도우미나 journal이 없거나 **계속** 허락하지 않은 서버는 정기 점검마다 다시 수집합니다. 확인하지 못한 것은 바뀌지 않은 것으로 보지 않습니다.
+정기 점검은 수집한 뒤 서버가 바뀌었을 수 있을 때만 다시 수집합니다. 셸 접속(로그인 기록과 sshd 인증 기록), 패키지 데이터베이스 변경, 재부팅이 그 표시입니다. sshd 인증 기록은 sudo 규칙으로 journal에서 root로 읽으므로, 규칙이나 journal이 없거나 **계속** 허락하지 않은 서버는 정기 점검마다 다시 수집합니다. 확인하지 못한 것은 바뀌지 않은 것으로 보지 않습니다.
 
-도우미는 웹 화면의 **서버**에서 서버마다 **root 읽기 도우미**를 펼치거나 `vuln-agent root-helper NAME`으로 설치 스크립트를 받아, 검토한 뒤 서버에서 root로 실행해 설치합니다. 에이전트는 아무것도 설치하지 않습니다. 스크립트는 도우미(`/usr/local/libexec/vuln-agent-read`), 허용 목록(`/etc/vuln-agent/read-allow`), 와일드카드 없는 sudo 규칙(`/etc/sudoers.d/vuln-agent-read`)을 둡니다. 같은 화면에서 정기 점검이 sshd 인증 기록을 읽을지 정합니다.
+root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡니다. 웹 화면의 **서버**에서 서버마다 **sudo 규칙**을 펼치거나 `vuln-agent sudo-rules NAME`으로 규칙을 받아, 검토한 뒤 서버에서 root로 `visudo -f /etc/sudoers.d/vuln-agent-read`를 실행해 넣습니다. 규칙마다 프로그램(`/usr/sbin/sshd -T`, `/usr/bin/journalctl`, 파일마다 `/usr/bin/stat`)과 인자를 모두 정해 두어, 그 명령 말고는 root로 실행할 수 없습니다. 파일 내용은 root로 읽지 않습니다. 사실 목록의 파일이 바뀌면 규칙도 바뀌므로 다시 넣습니다. 같은 화면에서 정기 점검이 sshd 인증 기록을 읽을지, 점검이 sshd 설정을 읽을지 정합니다. 이전의 읽기 도우미를 설치한 서버는 규칙을 같은 파일에 넣으면 도우미의 sudo 규칙이 사라지고, 남은 `/usr/local/libexec/vuln-agent-read`와 `/etc/vuln-agent/read-allow`는 지워도 됩니다.
+
+처음 `vuln-agent db upgrade`를 하면 첫 사실 목록 40개가 들어갑니다. 중요 파일(`/etc/passwd`, `/etc/shadow`, `/etc/sudoers` 등)의 소유자·그룹·권한, telnet·FTP·r 계열·rpcbind·NFS 포트와 SSH 배너, vsftpd·rpcbind·nfs-server·snmpd의 실행 여부, sshd 설정 다섯 가지입니다. 파일 내용은 읽지 않고, sshd 설정만 root로 읽습니다.
 
 점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 
