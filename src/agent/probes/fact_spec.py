@@ -2,21 +2,10 @@ import posixpath
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
+from agent.access import SECRET_PATHS
 from agent.probes.fact_type import FactType
 
 Value = bool | int | str | tuple[bool | int | str, ...]
-
-# Files that may hold secrets: only their attributes are ever read (CHK-06).
-SECRET_PATHS = (
-    "/etc/shadow",
-    "/etc/gshadow",
-    "/etc/ssh/ssh_host_*_key",
-    "*/.ssh/id_*",
-    "*.key",
-    "*.pem",
-    "*/.env",
-    "*/.env.*",
-)
 
 
 @dataclass(frozen=True)

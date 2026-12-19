@@ -239,3 +239,67 @@ it('shows what comes from servers as text (SEC-06)', async () => {
   expect(await within(row).findByRole('status')).toHaveTextContent(system)
   expect(document.querySelector('.page b, .page i, .page img')).toBeNull()
 })
+
+const SCRIPT = "#!/bin/sh\n# Install the vuln-agent read helper on web1 (SRV-05).\nscan ALL=(root) NOPASSWD: /usr/local/libexec/vuln-agent-read\n"
+
+/** The panel with the read helper of a server. */
+function helperPanel(row: HTMLElement) {
+  return within(row).getByText('root 읽기 도우미').closest('details')!
+}
+
+it('shows the read helper script only when asked, for the administrator to install (SRV-05)', async () => {
+  const fetch = serve([WEB1], (path) => (path === '/api/servers/web1/root-helper' ? json({ server: 'web1', script: SCRIPT }) : undefined))
+  const user = userEvent.setup()
+  show()
+  const panel = helperPanel(await screen.findByRole('listitem', { name: 'web1' }))
+  expect(panel).not.toHaveAttribute('open')
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/servers/web1/root-helper')).toHaveLength(0)
+
+  await user.click(within(panel).getByText('root 읽기 도우미'))
+  const script = await within(panel).findByText(/Install the vuln-agent read helper/)
+  expect(script.textContent).toBe(SCRIPT)
+  await user.click(within(panel).getByRole('button', { name: '스크립트 복사' }))
+  expect(await navigator.clipboard.readText()).toBe(SCRIPT)
+})
+
+it('lets scheduled scans read sshd records only with always or deny (SRV-05, CHK-06)', async () => {
+  const servers: ServerSummary[] = [{ ...WEB1, sshd_logins: null }]
+  const fetch = serve(servers, (path, init) => {
+    if (path === '/api/servers/web1/root-helper') return json({ server: 'web1', script: SCRIPT })
+    if (path === '/api/servers/web1/sshd-logins' && init?.method === 'POST') {
+      const { decision } = JSON.parse(String(init.body))
+      servers[0] = { ...servers[0], sshd_logins: decision }
+      return json({ server: 'web1', fact: 'sshd logins', path: 'sshd authentication log', decision })
+    }
+  })
+  const user = userEvent.setup()
+  show()
+  const row = await screen.findByRole('listitem', { name: 'web1' })
+  expect(within(row).getByText('sshd 기록: 정하지 않음')).toBeInTheDocument()
+  const panel = helperPanel(row)
+  await user.click(within(panel).getByText('root 읽기 도우미'))
+  const sshd = within(panel).getByRole('region', { name: '정기 점검에서 sshd 인증 기록 읽기' })
+  expect(sshd).toHaveTextContent('정하지 않았습니다. 정기 점검마다 이 서버를 다시 수집합니다.')
+  expect(within(sshd).queryByRole('button', { name: '이번만' })).toBeNull()
+
+  await user.click(within(sshd).getByRole('button', { name: '계속 허용' }))
+  expect(await within(sshd).findByText(/계속 허용했습니다/)).toBeInTheDocument()
+  expect(within(sshd).getByRole('button', { name: '계속 허용' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(row).getByText('sshd 기록: 계속 허용')).toBeInTheDocument()
+  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')).toHaveLength(1)
+  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')[0][1]?.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
+})
+
+it('says why a decision on sshd records was not saved', async () => {
+  serve([WEB1], (path) => {
+    if (path === '/api/servers/web1/root-helper') return json({ detail: 'The user of web1 cannot be named in a sudo rule' }, 400)
+    if (path === '/api/servers/web1/sshd-logins') return json({ detail: 'Service unavailable' }, 503)
+  })
+  const user = userEvent.setup()
+  show()
+  const panel = helperPanel(await screen.findByRole('listitem', { name: 'web1' }))
+  await user.click(within(panel).getByText('root 읽기 도우미'))
+  expect(await within(panel).findByText('스크립트를 받지 못했습니다. The user of web1 cannot be named in a sudo rule')).toBeInTheDocument()
+  await user.click(within(panel).getByRole('button', { name: '거부' }))
+  expect(await within(panel).findByText('결정을 저장하지 못했습니다. Service unavailable')).toBeInTheDocument()
+})

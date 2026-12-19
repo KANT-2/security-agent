@@ -72,7 +72,7 @@ def debian(lab, app):
         str(commands.root_helper_version()): (0, "1\n"),
     }
     own = lab.authorized[0].get_fingerprint("sha256")
-    lab.answers[str(commands.sshd_logins())] = (0, f"{TAKEN + 5}\t{own}\n")
+    lab.answers[str(commands.sshd_logins())] = (0, f"since\t{TAKEN - 600}\n{TAKEN + 5}\t{own}\n")
     with lab.serving() as server:
         app.register(server)
         app.grants.decide(SSHD_LOGINS, RootDecision.ALWAYS)

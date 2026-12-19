@@ -21,6 +21,8 @@ REVIEWED = {
     "login_sessions": "sh",
     "root_helper_version": "sudo",
     "sshd_logins": "sudo",
+    "root_file_status": "sudo",
+    "read_root_file": "sudo",
     "file_status": None,
     "read_file": None,
     "service_status": None,

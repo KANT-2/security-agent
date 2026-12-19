@@ -11,7 +11,10 @@ AT = datetime.fromtimestamp(1797656323, UTC)
 
 
 def test_logins_are_read_as_times_and_keys():
-    logins = SshdLogins.parse([f"1797656000\t{OWN}", "1797656400\tpassword", ""])
+    logins = SshdLogins.parse(
+        ["since\t1797600000", f"1797656000\t{OWN}", "1797656400\tpassword", ""]
+    )
+    assert logins.since == datetime.fromtimestamp(1797600000, UTC)
     assert logins.logins == (
         (datetime.fromtimestamp(1797656000, UTC), OWN),
         (datetime.fromtimestamp(1797656400, UTC), "password"),
@@ -29,7 +32,15 @@ def test_logins_are_read_as_times_and_keys():
 )
 def test_only_others_since_the_snapshot_count(lines, others):
     """The agent's own key logs in for every scan; it says nothing of the server changing."""
-    assert SshdLogins.parse(lines).by_others_since(AT, OWN) is others
+    assert SshdLogins.parse(["since\t1797600000", *lines]).by_others_since(AT, OWN) is others
+
+
+def test_records_that_begin_after_the_snapshot_are_not_enough():
+    """CHK-04: a trimmed journal says nothing of the logins it lost."""
+    logins = SshdLogins.parse([f"since\t{int(AT.timestamp()) + 1}"])
+    with pytest.raises(UnknownError) as raised:
+        logins.by_others_since(AT, OWN)
+    assert raised.value.unknown.detail == "the records begin after the snapshot"
 
 
 @pytest.mark.parametrize(
@@ -45,5 +56,5 @@ def test_anything_but_a_time_and_a_key_is_refused(line):
     """The helper should leave users and addresses on the server; if it does not, nothing is
     kept and the snapshot is not trusted."""
     with pytest.raises(UnknownError) as raised:
-        SshdLogins.parse([line])
+        SshdLogins.parse(["since\t1797600000", line])
     assert "alice" not in str(raised.value) and "203.0.113.7" not in str(raised.value)

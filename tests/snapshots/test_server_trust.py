@@ -41,7 +41,7 @@ def unchanged(lab):
     lab.answers[str(commands.root_helper_version())] = (0, "1\n")
     lab.answers[str(commands.sshd_logins())] = (
         0,
-        f"{TAKEN - 7200}\t{'SHA256:' + 'b' * 43}\n{TAKEN + 60}\t{own}\n",
+        f"since\t{TAKEN - 86400}\n{TAKEN - 7200}\t{'SHA256:' + 'b' * 43}\n{TAKEN + 60}\t{own}\n",
     )
     return lab
 
@@ -88,8 +88,11 @@ def test_a_server_with_no_sign_of_change_keeps_its_snapshot(unchanged, collector
         ({"server_state": state(packages=PACKAGES + 600)}, "packages changed"),
         ({"login_sessions": f"{iso(TAKEN + 600)}\t{iso(TAKEN + 900)}\n"}, "shell login"),
         ({"login_sessions": f"{iso(TAKEN - 600)}\topen\n"}, "shell login"),
-        ({"sshd_logins": f"{TAKEN + 600}\t{'SHA256:' + 'b' * 43}\n"}, "shell login"),
-        ({"sshd_logins": f"{TAKEN + 600}\tpassword\n"}, "shell login"),
+        (
+            {"sshd_logins": f"since\t{TAKEN - 60}\n{TAKEN + 600}\t{'SHA256:' + 'b' * 43}\n"},
+            "shell login",
+        ),
+        ({"sshd_logins": f"since\t{TAKEN - 60}\n{TAKEN + 600}\tpassword\n"}, "shell login"),
     ],
 )
 def test_a_login_new_packages_or_a_boot_mean_collecting_again(unchanged, collector, answers, kind):
@@ -118,6 +121,16 @@ def test_records_that_cannot_be_read_mean_collecting_again(unchanged, collector,
     assert change.kind is ServerChangeKind.NOT_CONFIRMED
     assert change.detail.startswith(detail)
     assert "127.0.0.1" not in str(change)
+
+
+def test_sshd_records_that_begin_after_the_snapshot_are_not_enough(unchanged, collector):
+    """A journal trimmed since the snapshot may have lost a login (CHK-04)."""
+    unchanged.answers[str(commands.sshd_logins())] = (0, f"since\t{TAKEN + 60}\n")
+    change = changed(unchanged, collector)
+    assert change == ServerChange(
+        ServerChangeKind.NOT_CONFIRMED,
+        "sshd logins: collection failed, the records begin after the snapshot",
+    )
 
 
 def test_without_a_permanent_grant_the_snapshot_is_not_trusted(unchanged, collector, grants):

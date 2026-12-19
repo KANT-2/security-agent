@@ -1,14 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type ConnectionTest, deleteJson, getJson, postJson, type ServerSummary } from '../api/client'
+import {
+  type ConnectionTest,
+  deleteJson,
+  getJson,
+  postJson,
+  type RootDecision,
+  type RootGrantSummary,
+  type ServerSummary,
+} from '../api/client'
 import { RegisterServer } from './RegisterServer'
 import { ServerRow, type TestState } from './ServerRow'
 
 /**
  * The registered servers: the only ones the agent connects to (SRV-01, SEC-02). The administrator
  * registers a server after comparing its host key, authorizes the key the agent made for it, tests
- * the connection and removes it here. None of it goes through the model.
+ * the connection, installs the read helper, decides what it may read, and removes it here. None of
+ * it goes through the model.
  */
 export function ServersPage() {
   const { t } = useTranslation()
@@ -46,6 +55,12 @@ export function ServersPage() {
     await client.invalidateQueries({ queryKey: ['servers'] })
   }
 
+  async function decideSshd(name: string, decision: RootDecision) {
+    // The administrator's decision is saved through the server API, never by the model (SEC-06).
+    await postJson<RootGrantSummary>(`/api/servers/${encodeURIComponent(name)}/sshd-logins`, { decision })
+    await client.invalidateQueries({ queryKey: ['servers'] })
+  }
+
   async function registered(name: string) {
     // No test yet: the agent's key cannot log in until the administrator authorizes it (#115).
     setFresh(name)
@@ -75,6 +90,7 @@ export function ServersPage() {
                 fresh={server.name === fresh}
                 onTest={() => void test(server.name)}
                 onDelete={() => void remove(server.name)}
+                onDecideSshd={(decision) => decideSshd(server.name, decision)}
               />
             ))}
           </ul>
