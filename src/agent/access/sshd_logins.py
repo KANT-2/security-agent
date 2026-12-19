@@ -10,7 +10,7 @@ from agent.access.root_request import RootRequest
 from agent.results import UnknownError, UnknownReason
 
 # How the user's leave to read sshd's authentication records is asked and kept (SRV-05). They
-# are no fact of the catalog: the helper chooses the log file or the journal.
+# are no fact of the catalog: the command chooses the journal.
 FACT = "sshd logins"
 SOURCE = "sshd authentication log"
 
@@ -22,7 +22,7 @@ KEY = re.compile(r"SHA256:[A-Za-z0-9+/]{43}|password")
 class SshdLogins:
     """When sshd accepted logins to a server, by its clock, and with which key (CHK-06).
 
-    It holds no user names or addresses: the read helper leaves them on the server. Unlike the
+    It holds no user names or addresses: they are left on the server. Unlike the
     login records, it also has logins that ran a command and left without a session. `since` is
     when the records begin: nothing is known of logins before it.
     """
@@ -37,10 +37,10 @@ class SshdLogins:
 
     @classmethod
     async def read(cls, reader: RootReader, server: str) -> Self:
-        """Read them through the read helper, with the user's leave (SRV-05).
+        """Read them as root through the server's sudo rule, with the user's leave (SRV-05).
 
-        Raises UnknownError if the server has no helper, the user has not allowed it, or the
-        records cannot be read.
+        Raises UnknownError if the server has no sudo rule for it, the user has not allowed it, or
+        the records cannot be read.
         """
         result = await reader.run(cls.request(server), sshd_logins())
         if result.exit_code != 0:
@@ -49,7 +49,7 @@ class SshdLogins:
 
     @classmethod
     def parse(cls, lines: Iterable[str]) -> Self:
-        """Read what the helper printed. Raises UnknownError if it is not that."""
+        """Read what commands.sshd_logins printed. Raises UnknownError if it is not that."""
         since = None
         logins = []
         for line in lines:

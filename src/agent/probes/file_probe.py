@@ -1,5 +1,4 @@
-from agent.access import CommandResult, RootRequest, Target, commands
-from agent.access.commands import ROOT_HELPER_REFUSED
+from agent.access import NO_RULE, CommandResult, RootRequest, Target, commands
 from agent.probes.fact_spec import FactSpec, Value
 from agent.probes.fact_type import FactType
 from agent.probes.probe import Probe
@@ -76,13 +75,12 @@ async def _status(target: Target, spec: FactSpec) -> dict[str, Value] | None:
         result = await target.session.run(commands.file_status(spec.subject))
         if result.exit_code == 0 or DENIED not in result.stderr:
             return _parse(result, spec)
-    # The account may not reach it: only the helper can, with the user's leave (SRV-05).
+    # The account may not reach it: only root can, through the file's own sudo rule and with the
+    # user's leave (SRV-05).
+    if not commands.SUDO_PATH.fullmatch(spec.subject):
+        raise UnknownError(spec.name, UnknownReason.ROOT_REQUIRED, NO_RULE)
     request = RootRequest(target.server.name, spec.name, spec.subject)
     result = await target.root.run(request, commands.root_file_status(spec.subject))
-    if result.exit_code == ROOT_HELPER_REFUSED:
-        raise UnknownError(
-            spec.name, UnknownReason.ROOT_REQUIRED, "not on the read helper's allow list"
-        )
     return _parse(result, spec)
 
 

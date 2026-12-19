@@ -10,7 +10,7 @@ from pathlib import Path
 import uvicorn
 from dotenv import find_dotenv, load_dotenv
 
-from agent.access import HostKey, render_root_helper
+from agent.access import HostKey, render_sudo_rules
 from agent.application import Application
 from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
 from agent.checks import CheckError
@@ -117,8 +117,9 @@ async def reject_fact(app: Application, args: argparse.Namespace) -> None:
     print(f"Rejected {args.name}")
 
 
-async def print_root_helper(app: Application, args: argparse.Namespace) -> None:
-    print(render_root_helper(app.servers.get(args.name)))
+async def print_sudo_rules(app: Application, args: argparse.Namespace) -> None:
+    files = [spec.subject for spec in app.facts.all() if spec.probe == "file"]
+    print(render_sudo_rules(app.servers.get(args.name), files), end="")
 
 
 async def scan(app: Application, args: argparse.Namespace) -> None:
@@ -345,11 +346,15 @@ def build_parser() -> argparse.ArgumentParser:
         action.add_argument("name")
         action.set_defaults(handler=handler)
         if name == "accept":
-            action.add_argument("--root", action="store_true", help="read it with the root helper")
+            action.add_argument(
+                "--root", action="store_true", help="read it as root, through a sudo rule"
+            )
 
-    helper = commands.add_parser("root-helper", help="print the read helper to install on a server")
-    helper.add_argument("name")
-    helper.set_defaults(handler=print_root_helper)
+    rules = commands.add_parser(
+        "sudo-rules", help="print the sudo rules that let a server's scan account read as root"
+    )
+    rules.add_argument("name")
+    rules.set_defaults(handler=print_sudo_rules)
 
     scan_parser = commands.add_parser("scan", help="collect servers and report vulnerabilities")
     scan_parser.add_argument("names", nargs="*", metavar="NAME", help="default: all servers")

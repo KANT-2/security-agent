@@ -13,7 +13,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
 from agent import cli
-from agent.access import HostKey, OperatingSystem, commands
+from agent.access import HostKey, OperatingSystem, commands, render_sudo_rules
 from agent.advisories import OsvClient
 from agent.application import Application
 from agent.checks import Activation, Author, Check, CheckExample, CheckStore
@@ -461,6 +461,24 @@ def test_facts_are_listed_with_everything_the_administrator_decides_on(
 
     assert run("fact", "accept", "app.password", "--root") == 0
     facts.accept.assert_called_once_with("app.password", root=True)
+
+
+def test_sudo_rules_name_the_catalogs_files_and_connect_nowhere(app, run, monkeypatch, capsys):
+    """SRV-05: printed for the administrator to put on the server; nothing is installed."""
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = [
+        FactSpec("etc.shadow.mode", "file", "/etc/shadow", FactType.NUMBER, "mode"),
+        FactSpec("vsftpd.running", "service", "vsftpd", FactType.BOOLEAN, "running"),
+    ]
+    monkeypatch.setattr(app, "facts", facts)
+    server = Server("web1", "192.0.2.10", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA")
+    monkeypatch.setattr(app.servers, "get", lambda name: server)
+
+    assert run("sudo-rules", "web1") == 0
+    shown = capsys.readouterr().out
+    assert shown == render_sudo_rules(server, ["/etc/shadow"])
+    assert "-- /etc/shadow\n" in shown and "vsftpd" not in shown
+    assert "192.0.2.10" not in shown
 
 
 def test_database_is_upgraded_with_the_owner_and_partitions_made_as_the_app(

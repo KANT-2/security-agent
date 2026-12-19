@@ -8,8 +8,15 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from agent.access import CommandResult, RootReader, RootRequest, SshSession, Target, commands
-from agent.access.commands import ROOT_HELPER_REFUSED
+from agent.access import (
+    NO_RULE,
+    CommandResult,
+    RootReader,
+    RootRequest,
+    SshSession,
+    Target,
+    commands,
+)
 from agent.probes import FactSpec, FactType
 from agent.probes.file_probe import FileProbe
 from agent.results import UnknownError, UnknownReason
@@ -121,7 +128,7 @@ def test_secret_file_is_never_read(path):
 
 
 def test_what_the_account_cannot_reach_is_read_with_the_users_leave():
-    """SRV-05: the helper reads it, for exactly the request the user decides on."""
+    """SRV-05: root reads it through its sudo rule, for exactly the request the user decides on."""
     session = create_autospec(SshSession, instance=True)
     session.run.return_value = CommandResult(1, "", DENIED)
     root = create_autospec(RootReader, instance=True)
@@ -132,17 +139,18 @@ def test_what_the_account_cannot_reach_is_read_with_the_users_leave():
         RootRequest("web1", "f.mode", "/root/x"), commands.root_file_status("/root/x")
     )
 
-    # A fact that needs root goes to the helper first.
+    # A fact that needs root is read as root first.
     session.run.reset_mock()
     assert read(session, spec("/root/x", "mode", root=True), root) == 0o600
     session.run.assert_not_called()
 
-    # Off the helper's allow list, it is unknown and says why.
-    root.run.return_value = CommandResult(ROOT_HELPER_REFUSED, "", "vuln-agent-read: no\n")
+    # A path no sudo rule can name is not read as root, and nobody is asked about it.
+    root.run.reset_mock()
     with pytest.raises(UnknownError) as raised:
-        read(session, fact, root)
+        read(session, spec("/root/a b", "mode", root=True), root)
     assert raised.value.unknown.reason is UnknownReason.ROOT_REQUIRED
-    assert raised.value.unknown.detail == "not on the read helper's allow list"
+    assert raised.value.unknown.detail == NO_RULE
+    root.run.assert_not_called()
 
 
 def test_without_the_users_leave_it_is_unknown_for_the_user_to_be_asked():

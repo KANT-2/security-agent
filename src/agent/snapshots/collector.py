@@ -74,7 +74,7 @@ class Collector:
         databases with those of the snapshot, then looks for a login session open since it was
         taken, then for a login sshd accepted since then with a key other than the agent's. The
         first sign found is the answer. What cannot be read is NOT_CONFIRMED (CHK-04). sshd's
-        records are read through the read helper with a permanent grant only, as scheduled scans
+        records are read as root through a sudo rule, with a permanent grant only, as scheduled scans
         are (SRV-05). Nothing but times and key fingerprints leaves the server.
         """
         before = snapshot.state
@@ -111,7 +111,7 @@ class Collector:
         """The files of a snapshot that were not read for want of the user's leave (SRV-05).
 
         Only files the user has no decision on are given: a spent ONCE asks again, a DENY does
-        not. Files of a server without the read helper are left out, as no decision would let
+        not. Files a server has no sudo rule for are left out, as no decision would let
         them be read. Each request is built from the catalog, never from what the model wrote.
         Only files are read as root.
         """

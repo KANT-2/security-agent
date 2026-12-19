@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { ConnectionTest, RootDecision, ServerSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
-import { RootHelper } from './RootHelper'
+import { type RootUse, SudoRules } from './SudoRules'
 
 export type TestState =
   | { state: 'running' }
@@ -18,14 +18,14 @@ interface Props {
   fresh?: boolean
   onTest: () => void
   onDelete: () => void
-  onDecideSshd: (decision: RootDecision) => Promise<void>
+  onDecideRoot: (use: RootUse, decision: RootDecision) => Promise<void>
 }
 
 /**
  * One registered server, with its connection test. Names, systems and kernels come from the
  * registration and the server: they are shown as plain text, never as markup (SEC-06).
  */
-export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDecideSshd }: Props) {
+export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDecideRoot }: Props) {
   const { t } = useTranslation()
   const running = test?.state === 'running'
   return (
@@ -53,7 +53,12 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
         </div>
       </div>
       {server.authorized_key && <AuthorizedKey user={server.user} line={server.authorized_key} open={fresh} />}
-      <RootHelper server={server.name} decision={server.sshd_logins ?? null} onDecide={onDecideSshd} />
+      <SudoRules
+        server={server.name}
+        logins={server.sshd_logins ?? null}
+        settings={server.sshd_settings ?? null}
+        onDecide={onDecideRoot}
+      />
       {test && test.state !== 'running' && <TestResult test={test} />}
     </li>
   )

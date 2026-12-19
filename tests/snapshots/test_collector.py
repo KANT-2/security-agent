@@ -5,7 +5,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from agent.access import (
-    NO_HELPER,
+    NO_RULE,
     NOT_ALLOWED,
     OperatingSystem,
     RootDecision,
@@ -186,12 +186,12 @@ def test_files_left_unread_for_want_of_leave_are_asked_about(collector):
     ]
 
 
-def test_server_without_the_helper_asks_for_nothing(collector):
+def test_server_without_the_sudo_rule_asks_for_nothing(collector):
     """SRV-05: no decision would let the file be read, so the fact is just unknown."""
     collector.grants.decision.return_value = None
     snapshot = _missing(
         **{
-            PASSWORDS.name: (UnknownReason.ROOT_REQUIRED, NO_HELPER),
+            PASSWORDS.name: (UnknownReason.ROOT_REQUIRED, NO_RULE),
             SHADOW_MODE.name: (UnknownReason.PERMISSION_DENIED, ""),
         }
     )

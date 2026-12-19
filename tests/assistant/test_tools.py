@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import create_autospec
@@ -8,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.access import OperatingSystem
+from agent.access import OperatingSystem, RootGrantStore, commands
 from agent.advisories import AdvisoryMatcher, AdvisoryUpdater
 from agent.assistant import Assistant, Redactor, build_tools
 from agent.checks import Author, Check, CheckError, CheckStore
@@ -254,3 +255,80 @@ def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_l
     # A faulty language put the value in its error: only the error's type is kept.
     assert "check small (version 1): check failed (TypeError)" in replies[4]
     assert "check token (version 1): root required" in replies[5]
+
+
+# What sshd -T prints on the test server: a command with a password among the settings.
+SSHD_SETTINGS = (
+    "port 22\n"
+    "permitrootlogin yes\n"
+    "passwordauthentication yes\n"
+    "maxauthtries 6\n"
+    "authorizedkeyscommand /usr/local/bin/keys --token hunter2-in-sshd-config\n"
+    "authorizedkeyscommanduser nobody\n"
+)
+
+
+def test_a_password_in_a_servers_settings_goes_nowhere(lab, add_model, fact_language, caplog):
+    """CHK-06, SEC-04: not in the snapshot, the logs, the report or the requests to the model."""
+    password = "hunter2-in-sshd-config"
+    lab.answers |= {
+        str(commands.sudo_allows(commands.sshd_settings().sudo)): (0, f"{commands.SSHD} -T\n"),
+        str(commands.sshd_settings()): (0, SSHD_SETTINGS),
+    }
+    entries = [
+        FactSpec(
+            "sshd.permit_root_login",
+            "sshd",
+            "",
+            FactType.CHOICE,
+            "permitrootlogin",
+            choices=("yes", "prohibit-password", "no"),
+            root=True,
+        ),
+        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.NUMBER, "maxauthtries", root=True),
+    ]
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = entries
+    grants = create_autospec(RootGrantStore, instance=True)
+    grants.use.return_value = True
+    written = Check("root-login", "sshd.permit_root_login == 'yes'", Author.MODEL, 1)
+    checks = create_autospec(CheckStore, instance=True)
+    checks.active_for.return_value = []
+    checks.get.return_value = written
+    stored = {}
+    snapshots = create_autospec(SnapshotStore, instance=True)
+    snapshots.save.side_effect = lambda saved: stored.update({saved.server: saved})
+    snapshots.latest.side_effect = stored.get
+    matcher = create_autospec(AdvisoryMatcher, instance=True)
+    matcher.match.side_effect = lambda name, found: ServerReport(name, unknowns=found.unknowns)
+    model = add_model(
+        "a",
+        tool_call("scan_server", server="web1"),
+        tool_call("run_check", name="root-login", server="web1"),
+        AIMessage("Root may log in over SSH on web1."),
+    )
+    caplog.set_level(logging.DEBUG)
+    with lab.serving() as server:
+        servers = create_autospec(ServerStore, instance=True)
+        servers.get.return_value = server
+        servers.all.return_value = [server]
+        scanner = Scanner(
+            servers,
+            Collector(facts, grants),
+            snapshots,
+            create_autospec(AdvisoryUpdater, instance=True),
+            Evaluator(matcher, checks, fact_language),
+        )
+        tools = build_tools(servers, facts, checks, scanner)
+        assistant = Assistant(model, tools, Redactor(servers), InMemorySaver())
+        reply = asyncio.run(assistant.ask("t", "Is root login allowed on web1?"))
+
+    snapshot = stored["web1"]
+    assert snapshot.facts == {"sshd.permit_root_login": "yes", "sshd.max_auth_tries": 6}
+    replies = [m.content for m in add_model.sent[-1] if isinstance(m, ToolMessage)]
+    assert "root-login (version 1): vulnerable" in replies[1]
+    sent = json.dumps(
+        [[m.model_dump() for m in messages] for messages in add_model.sent], default=str
+    )
+    for place in (repr(snapshot), caplog.text, "\n".join(replies), reply.text, sent):
+        assert password not in place

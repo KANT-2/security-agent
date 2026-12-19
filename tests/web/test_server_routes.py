@@ -7,8 +7,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.access import RootRequest
+from agent.access import SUDO_FILE, RootRequest, render_sudo_rules
 from agent.application import Application
+from agent.probes import FactSpec, FactType
 from agent.web import create_app
 
 GUARD = {"X-Vuln-Agent": "1"}
@@ -80,6 +81,7 @@ def test_server_is_listed_and_tested_after_its_host_key_is_compared(
             "port": server.port,
             "authorized_key": line,
             "sshd_logins": None,
+            "sshd_settings": None,
         }
         assert saved.json() == listed
         assert client.get("/api/servers").json() == [listed]
@@ -295,19 +297,26 @@ def test_key_that_cannot_be_deleted_is_reported_after_removing(client, applicati
     assert application.servers.all() == []
 
 
-def test_the_read_helper_is_shown_and_sshd_records_allowed_for_a_registered_server(
+def test_the_sudo_rules_are_shown_and_sshd_records_allowed_for_a_registered_server(
     client, application, lab
 ):
-    """SRV-05: the script is printed for the administrator to install; nothing is installed.
+    """SRV-05: the rules are shown for the administrator to put on the server; nothing is
+    installed. They name the catalog's files.
 
     Scheduled scans read sshd's records only with a permanent decision (CHK-06).
     """
     with lab.serving() as server:
         client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
-    shown = client.get("/api/servers/web1/root-helper").json()
-    assert shown["server"] == "web1"
-    assert "scan ALL=(root) NOPASSWD: /usr/local/libexec/vuln-agent-read\n" in shown["script"]
-    assert "127.0.0.1" not in shown["script"]
+    application.facts.add(FactSpec("root.ssh.mode", "file", "/root/.ssh", FactType.NUMBER, "mode"))
+    shown = client.get("/api/servers/web1/sudo-rules").json()
+    assert (shown["server"], shown["file"]) == ("web1", SUDO_FILE)
+    files = [s.subject for s in application.facts.all() if s.probe == "file"]
+    assert files
+    assert shown["rules"] == render_sudo_rules(application.servers.get("web1"), files)
+    assert "scan ALL=(root) NOPASSWD: /usr/sbin/sshd -T\n" in shown["rules"]
+    for path in files:
+        assert f" -- {path}\n" in shown["rules"]
+    assert "127.0.0.1" not in shown["rules"]
     assert lab.attempts == []
 
     once = client.post("/api/servers/web1/sshd-logins", json={"decision": "once"})
@@ -328,9 +337,33 @@ def test_the_read_helper_is_shown_and_sshd_records_allowed_for_a_registered_serv
     assert client.get("/api/servers").json()[0]["sshd_logins"] == "deny"
 
 
-@pytest.mark.parametrize("path", ["root-helper", "sshd-logins"])
-def test_the_read_helper_names_only_a_registered_server(client, path):
-    if path == "root-helper":
+def test_sshd_settings_are_allowed_for_every_scan_with_one_decision(client, application, lab):
+    """CHK-01, SRV-05: one decision lets scans, scheduled ones too, read every sshd setting."""
+    with lab.serving() as server:
+        client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
+    once = client.post("/api/servers/web1/sshd-settings", json={"decision": "once"})
+    assert once.status_code == 400
+    assert client.get("/api/servers").json()[0]["sshd_settings"] is None
+
+    saved = client.post("/api/servers/web1/sshd-settings", json={"decision": "always"})
+    assert saved.json() == {
+        "server": "web1",
+        "fact": "sshd settings",
+        "path": "sshd -T",
+        "decision": "always",
+    }
+    listed = client.get("/api/servers").json()[0]
+    assert (listed["sshd_settings"], listed["sshd_logins"]) == ("always", None)
+    request = RootRequest("web1", "sshd settings", "sshd -T")
+    assert application.grants.use(request, scheduled=True)
+    assert application.grants.use(request, scheduled=False)
+    client.post("/api/servers/web1/sshd-settings", json={"decision": "deny"})
+    assert client.get("/api/servers").json()[0]["sshd_settings"] == "deny"
+
+
+@pytest.mark.parametrize("path", ["sudo-rules", "sshd-logins", "sshd-settings"])
+def test_reading_as_root_names_only_a_registered_server(client, path):
+    if path == "sudo-rules":
         response = client.get(f"/api/servers/10.0.0.9/{path}")
     else:
         response = client.post(f"/api/servers/10.0.0.9/{path}", json={"decision": "always"})
@@ -341,9 +374,11 @@ def test_sshd_records_are_allowed_only_with_the_header(application, lab, client)
     with lab.serving() as server:
         client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
     bare = TestClient(create_app(application, hosts=["testserver"]))
-    response = bare.post("/api/servers/web1/sshd-logins", json={"decision": "always"})
-    assert response.status_code == 403
-    assert client.get("/api/servers").json()[0]["sshd_logins"] is None
+    for path in ("sshd-logins", "sshd-settings"):
+        response = bare.post(f"/api/servers/web1/{path}", json={"decision": "always"})
+        assert response.status_code == 403
+    listed = client.get("/api/servers").json()[0]
+    assert (listed["sshd_logins"], listed["sshd_settings"]) == (None, None)
 
 
 def _fingerprint(lab):

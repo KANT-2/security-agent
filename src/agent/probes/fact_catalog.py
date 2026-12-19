@@ -1,6 +1,6 @@
 import psycopg
 
-from agent.access import SERVICE_NAME
+from agent.access import SERVICE_NAME, commands
 from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
 from agent.probes.fact_type import FactType
@@ -8,6 +8,7 @@ from agent.probes.file_probe import FILE_ATTRIBUTES, FILE_KINDS
 from agent.probes.http_probe import HEADER, HEADER_SHAPES, HTTP_SUBJECT, SECRET_HEADERS
 from agent.probes.registry import get_probe
 from agent.probes.service_probe import SERVICE_STATES
+from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
 from agent.probes.tcp_probe import PORT, TCP_STATES
 from agent.storage import Database
 
@@ -69,7 +70,7 @@ class FactCatalog:
         return self._with_state("proposed")
 
     def accept(self, name: str, *, root: bool = False, actor: int | None = None) -> None:
-        """Move a proposal into the catalog, reading it with the root helper if `root` (SRV-05).
+        """Move a proposal into the catalog, reading it as root if `root` (SRV-05).
 
         Raises FactError if there is no such proposal.
         """
@@ -150,6 +151,9 @@ def _validate(spec: FactSpec) -> None:
         _validate_shape(spec, FILE_ATTRIBUTES, "a file attribute")
         if not spec.subject.startswith("/"):
             raise FactError("A file is named by its absolute path")
+        if not commands.SUDO_PATH.fullmatch(spec.subject):
+            # Its sudo rule names the path as it is, for when it is read as root (SRV-05).
+            raise FactError("A file path is letters, digits and . _ + - / only")
         if not set(spec.choices) <= set(FILE_KINDS):
             raise FactError(f"The kinds of file are {', '.join(FILE_KINDS)}")
     if spec.probe == "service":
@@ -162,6 +166,8 @@ def _validate(spec: FactSpec) -> None:
             raise FactError("A TCP fact is named by its port alone: the address is the server's")
     if spec.probe == "http":
         _validate_http(spec)
+    if spec.probe == "sshd":
+        _validate_sshd(spec)
 
 
 def _validate_http(spec: FactSpec) -> None:
@@ -178,6 +184,18 @@ def _validate_http(spec: FactSpec) -> None:
         raise FactError(f"{spec.key!r} is not a header that can be read")
     elif spec.type not in HEADER_SHAPES or spec.many:
         raise FactError("A header is read as its presence (boolean) or its value (text, version)")
+
+
+def _validate_sshd(spec: FactSpec) -> None:
+    """A setting as sshd -T names it, read from no file: sshd itself says where (CHK-01)."""
+    if spec.subject or spec.parser:
+        raise FactError("An sshd fact names its setting in the key alone, such as permitrootlogin")
+    if not SSHD_KEY.fullmatch(spec.key):
+        raise FactError(
+            "An sshd setting is named as sshd -T names it: lowercase, such as maxauthtries"
+        )
+    if spec.type not in SSHD_SHAPES:
+        raise FactError(f"An sshd setting is read as one of {', '.join(map(str, SSHD_SHAPES))}")
 
 
 def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
