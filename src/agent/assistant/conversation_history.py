@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +16,7 @@ from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
 from agent.assistant.transcript_part import TranscriptPart
+from agent.assistant.verdict_middleware import REPORT
 from agent.storage import PostgresCheckpointer
 
 # LangGraph keeps the requests a run is waiting on as pending writes to this channel.
@@ -248,7 +250,12 @@ def _entries(messages: list[AnyMessage]) -> tuple[TranscriptEntry, ...]:
     outcomes = {m.tool_call_id: ToolOutcome.of(m) for m in messages if isinstance(m, ToolMessage)}
     entries: list[TranscriptEntry] = []
     for message in messages:
-        if (ids := result_ids(message)) is not None:
+        if isinstance(message, ToolMessage):
+            # The verdict a tool made, kept as JSON beside its text (VerdictMiddleware).
+            if isinstance(message.artifact, dict) and entries and entries[-1].role == "agent":
+                report = REPORT.validate_python(message.artifact)
+                entries[-1] = replace(entries[-1], reports=(*entries[-1].reports, report))
+        elif (ids := result_ids(message)) is not None:
             # Filled in with the results themselves by _with_results.
             entries += [TranscriptEntry("result", (), result_id=i) for i in ids]
         elif isinstance(message, HumanMessage):
@@ -260,7 +267,7 @@ def _entries(messages: list[AnyMessage]) -> tuple[TranscriptEntry, ...]:
                 for call in message.tool_calls
             ]
             if entries and entries[-1].role == "agent":
-                entries[-1] = TranscriptEntry("agent", entries[-1].parts + tuple(parts))
+                entries[-1] = replace(entries[-1], parts=entries[-1].parts + tuple(parts))
             elif parts:
                 entries.append(TranscriptEntry("agent", tuple(parts)))
     return tuple(entries)

@@ -1,10 +1,11 @@
 import asyncio
+import json
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
 import pytest
 from langchain.tools import tool
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt
 
@@ -30,6 +31,23 @@ async def scan_server(server: str) -> str:
     return "raw output from 10.0.0.1"
 
 
+CHECKED = ServerReport(
+    "web1",
+    findings=(
+        Finding(
+            "web1", "CVE-2026-1", "Debian:12", "openssl", "3.0.1", FixStatus.AVAILABLE, "3.0.2"
+        ),
+    ),
+    collected_at=datetime(2026, 12, 20, 9, 0, tzinfo=UTC),
+)
+
+
+@tool(response_format="content_and_artifact")
+async def run_check(name: str, server: str) -> tuple[str, ServerReport]:
+    """Run a check on a server."""
+    return "web1: openssl 3.0.1 is vulnerable (CVE-2026-1)", CHECKED
+
+
 @tool
 async def ask(question: str) -> str:
     """Ask the user."""
@@ -45,10 +63,13 @@ def chat(add_model, monkeypatch):
     saver = InMemorySaver()
 
     def say(thread_id, message, *replies, results=()):
-        assistant = Assistant(add_model("a", *replies), [scan_server, ask], redactor, saver)
+        assistant = Assistant(
+            add_model("a", *replies), [scan_server, run_check, ask], redactor, saver
+        )
         return asyncio.run(assistant.ask(thread_id, message, results=results))
 
     say.history = ConversationHistory(saver)
+    say.saver = saver
     say.sent = add_model.sent
     return say
 
@@ -92,6 +113,33 @@ def test_transcript_shows_text_and_tool_names_but_no_tool_output(chat):
     )
     assert "raw output" not in repr(transcript)
     assert transcript.requests == ()
+
+
+def test_transcript_shows_the_verdicts_code_made_with_the_answer(chat):
+    checking = AIMessage(
+        "",
+        tool_calls=[{"name": "run_check", "args": {"name": "tls", "server": "web1"}, "id": "c1"}],
+    )
+    chat("t", "Check web1", checking, AIMessage("Safe"))
+    _, answer = asyncio.run(chat.history.transcript("t")).entries
+
+    # The model wrote "Safe"; the verdict shown with its answer is the one code made (AGT-03).
+    assert answer.reports == (CHECKED,)
+    assert [part.text for part in answer.parts if part.kind == "text"] == ["Safe"]
+    assert chat.sent[-1][-1].content == "web1: openssl 3.0.1 is vulnerable (CVE-2026-1)"
+    # The checkpoint keeps the report as plain JSON values, not objects.
+    saved = chat.saver.get_tuple({"configurable": {"thread_id": "t", "checkpoint_ns": ""}})
+    [kept] = [
+        m for m in saved.checkpoint["channel_values"]["messages"] if isinstance(m, ToolMessage)
+    ]
+    assert json.loads(json.dumps(kept.artifact)) == kept.artifact
+    assert kept.artifact["server"] == "web1"
+
+
+def test_answers_without_verdicts_have_none(chat):
+    chat("t", "Scan web1", call("scan_server", server="web1"), AIMessage("Done"))
+    _, answer = asyncio.run(chat.history.transcript("t")).entries
+    assert answer.reports == ()
 
 
 def test_transcript_keeps_the_requests_still_waiting(chat):

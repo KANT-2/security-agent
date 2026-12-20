@@ -4,6 +4,7 @@ from typing import Literal
 
 from agent.assistant.posted_result import PostedResult
 from agent.assistant.transcript_part import TranscriptPart
+from agent.results import ServerReport
 
 
 @dataclass(frozen=True)
@@ -12,7 +13,8 @@ class TranscriptEntry:
     result a scheduled job posted in a main conversation (WEB-02).
 
     A result has no parts: `result` holds it, `result_id` names it and `posted_at` is when it
-    was posted.
+    was posted. An answer's `reports` are the verdicts its tools made, in order, as code made them
+    (AGT-03): shown apart from its text.
     """
 
     role: Literal["user", "agent", "result"]
@@ -20,3 +22,4 @@ class TranscriptEntry:
     result: PostedResult | None = None
     result_id: int | None = None
     posted_at: datetime | None = None
+    reports: tuple[ServerReport, ...] = ()

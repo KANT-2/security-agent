@@ -147,6 +147,25 @@ const agent = (...parts: [string, string][]) => ({
   role: 'agent',
   parts: parts.map(([kind, value]) => (kind === 'tool' ? { kind, text: '', tool: value } : { kind, text: value, tool: '' })),
 })
+/** The verdicts a tool made on a server, as the server sends them. */
+function report(server: string, checks: [string, number, string, string?][], unknowns: [string, string][] = []) {
+  return {
+    server,
+    findings: [],
+    check_results: checks.map(([check, version, status, reason]) => ({
+      server,
+      check,
+      status,
+      detail: '',
+      unknown: reason ? { subject: check, reason, detail: '' } : null,
+      version,
+    })),
+    unknowns: unknowns.map(([subject, reason]) => ({ subject, reason, detail: '' })),
+    collected_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+    not_covered: [],
+  }
+}
+
 const conversations = new Map<string, { title: string; updated: number; entries: object[] }>([
   [
     'preview-ssh',
@@ -155,10 +174,13 @@ const conversations = new Map<string, { title: string; updated: number; entries:
       updated: Date.now() - DAY,
       entries: [
         user('db1의 SSH 설정 점검 결과 설명해 줘'),
-        agent(
-          ['tool', 'scan_server'],
-          ['text', 'db1의 최신 스냅숏에서 `PermitRootLogin`이 `yes`라서 **취약**입니다. root로 바로 로그인할 수 있으니 `no`나 `prohibit-password`로 바꾸기를 권합니다.'],
-        ),
+        {
+          ...agent(
+            ['tool', 'scan_server'],
+            ['text', 'db1의 최신 스냅숏에서 `PermitRootLogin`이 `yes`라서 **취약**입니다. root로 바로 로그인할 수 있으니 `no`나 `prohibit-password`로 바꾸기를 권합니다.'],
+          ),
+          reports: [report('db1', [['sshd_root_login', 1, 'vulnerable'], ['sshd_password_auth', 1, 'ok']])],
+        },
       ],
     },
   ],
@@ -378,7 +400,7 @@ function rootReport(): Event[] {
     ...tool('scan_server'),
     ...words(`수집을 마쳤습니다. root 권한이 필요한 항목은 이렇습니다.\n\n| 사실 | 결과 |\n|---|---|\n${lines.join('\n')}\n\n`),
     ...words(read.length ? '읽은 값으로 판정한 결과 새로 취약한 항목은 없습니다.' : '허용한 파일이 없어 이 항목들은 판정하지 못했습니다.'),
-    ['end', { reports: [], stop_reason: '' }],
+    ['end', { reports: [report('db1', [], unread.map((f) => [f.fact, 'root required']))], stop_reason: '' }],
   ]
 }
 
@@ -389,7 +411,7 @@ function secondTurn(answers: Record<string, string[]> = {}): Event[] {
     ...words(`telnet_open 2판은 ${decided}. ${servers}을(를) 다시 수집합니다.`),
     ...tool('scan_server'),
     ...words('\n\n수집을 마쳤습니다. 새 스냅숏에서도 web1의 2323번 포트가 열려 있어 **취약**입니다. 확인할 수 없었던 항목은 없습니다.'),
-    ['end', { reports: [], stop_reason: '' }],
+    ['end', { reports: [report('web1', [['telnet_open', 2, 'vulnerable']])], stop_reason: '' }],
   ]
 }
 

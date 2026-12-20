@@ -123,7 +123,7 @@ export function useConversations(choice: ModelChoice) {
       ...thread,
       busy: true,
       failure: null,
-      items: [...thread.items, { kind: 'agent', id: turn, parts: [], error: null }],
+      items: [...thread.items, { kind: 'agent', id: turn, parts: [], reports: [], error: null }],
     }))
     let finished = false
     // Text comes in many small pieces, often several a frame: the screen takes them once a frame.
@@ -163,6 +163,9 @@ export function useConversations(choice: ModelChoice) {
           }
           case 'end': {
             finished = true
+            // The verdicts of code, shown under the answer whatever the model wrote (AGT-03).
+            const { reports } = event.data
+            if (reports.length > 0) updateTurn(id, turn, (t) => ({ ...t, reports }))
             const reason = event.data.stop_reason
             // A hook stopped the turn before the model, for example as a duplicate.
             if (reason) updateTurn(id, turn, (t) => ({ ...t, error: reason }))
@@ -183,7 +186,10 @@ export function useConversations(choice: ModelChoice) {
       show()
       updateTurn(id, turn, (t) => ({ ...t, parts: t.parts.map((part) => ended(part, finished)) }))
       updateItems(id, (items) =>
-        items.filter((item) => !(item.kind === 'agent' && item.id === turn && item.parts.length === 0 && !item.error)),
+        items.filter(
+          (item) =>
+            !(item.kind === 'agent' && item.id === turn && item.parts.length === 0 && item.reports.length === 0 && !item.error),
+        ),
       )
       update(id, (thread) => ({ ...thread, busy: false }))
       void queryClient.invalidateQueries({ queryKey: ['conversations'] })

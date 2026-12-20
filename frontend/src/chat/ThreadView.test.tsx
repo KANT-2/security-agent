@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals())
 function conversation(turns: number): Thread {
   const items: Item[] = Array.from({ length: turns }, (_, i): Item[] => [
     { kind: 'user', id: `u${i}`, text: `Question ${i}` },
-    { kind: 'agent', id: `a${i}`, parts: [{ kind: 'text', text: `Answer ${i}` }], error: null },
+    { kind: 'agent', id: `a${i}`, parts: [{ kind: 'text', text: `Answer ${i}` }], reports: [], error: null },
   ]).flat()
   return { id: 'long', title: 'Long', items, busy: false, failure: null, missing: null, loaded: true }
 }
