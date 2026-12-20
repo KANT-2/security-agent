@@ -20,7 +20,8 @@ class UserStore:
 
     Anyone may sign up, but only an approved administrator approves, disables or changes the role
     of a user. These are never tools of the model (SEC-06). Every change is kept in user_events,
-    which the app role cannot change. How users prove who they are is undecided (WEB-01).
+    which the app role cannot change. Users prove who they are with a password and an
+    authenticator app (Authenticator, WEB-01).
     """
 
     def __init__(self, database: Database) -> None:
@@ -28,17 +29,8 @@ class UserStore:
 
     def sign_up(self, login: str) -> User:
         """Add a user who waits for an administrator. Raises UserError if the login is taken."""
-        _check_login(login)
         with self.database.transaction() as connection:
-            try:
-                row = connection.execute(
-                    f"INSERT INTO users (login) VALUES (%s) RETURNING {COLUMNS}", (login,)
-                ).fetchone()
-            except psycopg.errors.UniqueViolation:
-                raise UserError(f"The login {login!r} is taken") from None
-            user = user_from_row(row)
-            _record(connection, user.id, UserAction.SIGN_UP)
-        return user
+            return add_pending(connection, login)
 
     def create_admin(self, login: str) -> User:
         """Add the first administrator, approved by nobody, from the command line.
@@ -61,7 +53,7 @@ class UserStore:
             except psycopg.errors.UniqueViolation:
                 raise UserError(f"The login {login!r} is taken") from None
             user = user_from_row(row)
-            _record(connection, user.id, UserAction.CREATE_ADMIN, role=Role.ADMIN)
+            record_event(connection, user.id, UserAction.CREATE_ADMIN, role=Role.ADMIN)
         return user
 
     def get(self, user_id: int) -> User:
@@ -114,7 +106,7 @@ class UserStore:
                 f" WHERE id = %s RETURNING {COLUMNS}",
                 (actor, user_id),
             ).fetchone()
-            _record(connection, user_id, UserAction.APPROVE, actor)
+            record_event(connection, user_id, UserAction.APPROVE, actor)
         return user_from_row(row)
 
     def disable(self, user_id: int, actor: int) -> User:
@@ -133,7 +125,7 @@ class UserStore:
                 f"UPDATE users SET status = 'disabled' WHERE id = %s RETURNING {COLUMNS}",
                 (user_id,),
             ).fetchone()
-            _record(connection, user_id, UserAction.DISABLE, actor)
+            record_event(connection, user_id, UserAction.DISABLE, actor)
         return user_from_row(row)
 
     def set_role(self, user_id: int, role: Role, actor: int) -> User:
@@ -149,7 +141,7 @@ class UserStore:
                 f"UPDATE users SET role = %s WHERE id = %s RETURNING {COLUMNS}",
                 (role.value, user_id),
             ).fetchone()
-            _record(connection, user_id, UserAction.ROLE, actor, role=role)
+            record_event(connection, user_id, UserAction.ROLE, actor, role=role)
         return user_from_row(row)
 
     def events(self, user_id: int) -> list[UserEvent]:
@@ -164,6 +156,22 @@ class UserStore:
             UserEvent(uid, UserAction(action), at, actor, Role(role) if role else None)
             for uid, action, at, actor, role in rows
         ]
+
+
+def add_pending(connection: psycopg.Connection, login: str) -> User:
+    """Add a user who waits for an administrator, in the caller's transaction."""
+    _check_login(login)
+    try:
+        # A savepoint, so a taken login leaves the caller's transaction usable.
+        with connection.transaction():
+            row = connection.execute(
+                f"INSERT INTO users (login) VALUES (%s) RETURNING {COLUMNS}", (login,)
+            ).fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise UserError(f"The login {login!r} is taken") from None
+    user = user_from_row(row)
+    record_event(connection, user.id, UserAction.SIGN_UP)
+    return user
 
 
 def _check_login(login: str) -> None:
@@ -215,7 +223,7 @@ def _keep_an_admin(connection: psycopg.Connection) -> None:
         raise UserError("This would leave no administrator")
 
 
-def _record(
+def record_event(
     connection: psycopg.Connection,
     user_id: int,
     action: UserAction,
