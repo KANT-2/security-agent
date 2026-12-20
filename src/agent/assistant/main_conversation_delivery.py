@@ -28,6 +28,9 @@ class MainConversationDelivery(ChatDelivery):
         self._recipient = recipient
         self._summarizer = summarizer
 
+    def can_post(self) -> bool:
+        return self._recipient() is not None
+
     async def deliver(self, reports: Sequence[ServerReport]) -> None:
         user = self._recipient()
         if user is None:

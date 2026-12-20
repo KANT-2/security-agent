@@ -160,8 +160,11 @@ def test_without_a_summary_the_result_says_why_and_names_no_model(mains, users):
 
 
 def test_without_a_user_nothing_is_posted(mains, store, users, database):
+    """The scheduled scan asks first: without channels it does not scan (OPS-01)."""
     summarizer = create_autospec(ResultSummarizer, instance=True)
     delivery = MainConversationDelivery(mains, lambda: None, summarizer)
+    assert not delivery.can_post()
+    assert MainConversationDelivery(mains, lambda: users[0], summarizer).can_post()
     asyncio.run(delivery.deliver([REPORT]))
     asyncio.run(delivery.failed("OSError"))
     summarizer.summarize.assert_not_awaited()

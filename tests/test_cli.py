@@ -293,7 +293,9 @@ def test_a_scheduled_scan_posts_its_results_in_the_main_conversation(
     fixed = _vulnerable_openssh(app, lab, osv)
     with lab.serving() as server:
         app.register(server)
-        assert run("scheduled-scan", "--notify", "email") == 0
+        # No channel: the chat alone tells the results (OPS-01).
+        assert run("scheduled-scan") == 0
+    scheduled_scan.send_all.assert_not_awaited()
 
     [posted] = app.main_conversations.results(app.main_conversations.of(admin))
     result = PostedResult.from_json(posted.content)
@@ -387,8 +389,18 @@ def test_scheduled_scan_accepts_only_known_channels(app, run, capsys):
     app.scheduled_scan.run = AsyncMock(return_value=[])
     assert run("scheduled-scan", "--notify", "email", "--notify", "slack") == 0
     app.scheduled_scan.run.assert_awaited_once_with(["email", "slack"], collect=True)
+    assert run("scheduled-scan") == 0
+    app.scheduled_scan.run.assert_awaited_with([], collect=True)
     with pytest.raises(SystemExit):
         run("scheduled-scan", "--notify", "fax")
+
+
+def test_a_scheduled_scan_nobody_would_hear_of_is_refused(app, run, capsys):
+    """OPS-01: no channel and no administrator to post to, so nothing is scanned."""
+    app.scanner.refresh = AsyncMock()
+    assert run("scheduled-scan") == 1
+    assert "Nobody would hear of the results" in capsys.readouterr().err
+    app.scanner.refresh.assert_not_awaited()
 
 
 def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
@@ -422,13 +434,21 @@ def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, c
     assert ("vuln-agent user create-admin LOGIN" in capsys.readouterr().out) is not admin
 
 
-def test_web_interface_runs_no_scheduled_scan_without_channels(app, run, monkeypatch, capsys):
-    """OPS-01: nobody would hear of what it found."""
+@pytest.mark.parametrize("admin", [True, False])
+def test_web_interface_runs_the_scheduled_scan_without_channels(
+    app, run, monkeypatch, capsys, admin
+):
+    """OPS-01, WEB-02: the main conversation tells the results. Without an administrator, the
+    start says that nobody would hear of them."""
+    if admin:
+        app.users.create_admin("admin")
     monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
-    app.scan_timer = Mock()
+    app.scan_timer = Mock(return_value=Mock(run_forever=AsyncMock()))
     assert run("web") == 0
-    app.scan_timer.assert_not_called()
-    assert "Scheduled scans are off" in capsys.readouterr().out
+    app.scan_timer.assert_called_once_with([], 3.0)
+    out = capsys.readouterr().out
+    assert ("They post their results in the main conversation." in out) is admin
+    assert ("Scheduled scans have nobody to tell" in out) is not admin
 
 
 def test_web_interface_runs_the_scheduled_scan_while_it_serves(app, run, monkeypatch, capsys):
@@ -453,7 +473,8 @@ def test_web_interface_runs_the_scheduled_scan_while_it_serves(app, run, monkeyp
     assert run("web") == 0
     app.scan_timer.assert_called_once_with(["console"], 0.5)
     assert states == ["running", "serving", "stopped"]
-    assert "every 0.5 hours and tell: console" in capsys.readouterr().out
+    # No administrator: only the channel tells.
+    assert "every 0.5 hours. They tell: console." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
