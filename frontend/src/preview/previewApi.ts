@@ -7,6 +7,67 @@ import type { ToolOutcome } from '../api/events'
 
 type Event = [name: string, data: object, delay?: number]
 
+// `?preview&signin` starts signed out, to see the sign-in pages; `&user` signs in as an
+// ordinary user, who sees no administrator pages or decisions.
+const search = new URLSearchParams(location.search)
+let signedIn = !search.has('signin')
+const ADMIN = !search.has('user')
+
+// The QR code of a made-up secret, made by the server's encoder (segno).
+const PREVIEW_SECRET = 'PREVIEWAAAAPREVIEWAAAAPREVIEWAAA'
+const PREVIEW_QR = [
+  '11111110100110100100000100001001001111111',
+  '10000010001110111101000011101001101000001',
+  '10111010011010100000111010110100001011101',
+  '10111010111001101110111111110000101011101',
+  '10111010100100000111010001001110001011101',
+  '10000010111001100101011001100101001000001',
+  '11111110101010101010101010101010101111111',
+  '00000000100110000100011110011111000000000',
+  '10001011110101010101110010101111111111001',
+  '10110101100010111000000101111010100110001',
+  '01111010111100000100100101011000011001101',
+  '11100000010001101100110110010101001101001',
+  '00010011110000111001001111000100010100010',
+  '00011101100011100001110011111010001011100',
+  '10110111001011010000111101110000001001001',
+  '11111000111011101100010010100101101011010',
+  '10010011101010000111111011000000010101010',
+  '00111001100110111000011111101011011111000',
+  '01010111101100101100100110110010100001001',
+  '11000000101000111110101100011100000101000',
+  '01011010001101011011101010011101110001100',
+  '11011001000100000001010000001110011110001',
+  '01101011100011001110110111110010111000001',
+  '10110100001100111100010100110110101011010',
+  '11101111010010110111111110011101010011000',
+  '00000100010010111010000101011000100110111',
+  '01010110110111111000111110110110001010001',
+  '01010001010001011101110110100110000001010',
+  '10010010011011010001101001010100110000010',
+  '10001100111011000111000111011000001111010',
+  '00101011010000000111001110010110101001101',
+  '00010100000100001111110110111110111111001',
+  '11101110110111101100011111010001111111010',
+  '00000000111111001100001001101001100010111',
+  '11111110101000101010111111011110101011011',
+  '10000010011011000001010100100101100011001',
+  '10111010111011111001100010101101111110110',
+  '10111010011000100011001001010010110000001',
+  '10111010011111110100111101111110010000101',
+  '10000010000110111010010010010100111100011',
+  '11111110111100011101111000000100111011010',
+]
+
+const RECOVERY = ['K7QPM-WX3RT', 'H2NVD-8EJYC', 'R4TBZ-QM6KP', 'F9WXA-3HDNE', 'M5JRT-2CQVB', 'P8KZE-W7NAF', 'D3HMV-X9QTR', 'Y6BCP-4KJWE', 'T2RNQ-H5MZD', 'W9EFK-6TPXA']
+
+let users = [
+  { id: 1, login: 'admin', role: 'admin', status: 'approved', created_at: '2026-12-01T09:00:00Z', approved_at: null, can_sign_in: true },
+  { id: 2, login: 'kim', role: 'user', status: 'approved', created_at: '2026-12-10T09:00:00Z', approved_at: '2026-12-10T10:00:00Z', can_sign_in: true },
+  { id: 3, login: 'lee', role: 'user', status: 'pending', created_at: '2026-12-19T09:00:00Z', approved_at: null, can_sign_in: true },
+  { id: 4, login: 'park', role: 'user', status: 'approved', created_at: '2026-11-20T09:00:00Z', approved_at: '2026-11-20T10:00:00Z', can_sign_in: false },
+]
+
 const PREVIOUS = `# Telnet must not listen.
 facts["port.23.open"] == true`
 
@@ -127,6 +188,37 @@ export function installPreviewApi() {
 }
 
 function answer(path: string, method: string, body: Record<string, unknown>): Response {
+  if (path === '/api/auth') {
+    return json({ production: true, user: signedIn ? { login: ADMIN ? 'admin' : 'kim', admin: ADMIN } : null })
+  }
+  if (path === '/api/auth/enroll') return json({ token: 'preview', secret: PREVIEW_SECRET, qr: PREVIEW_QR })
+  if (path === '/api/auth/sign-in') {
+    // A code of zeros stands for a wrong one.
+    if (body.code === '000000') return json({ detail: 'The login, password or code is wrong', outcome: 'wrong' }, 401)
+    signedIn = true
+    return json({ production: true, user: { login: String(body.login), admin: ADMIN } })
+  }
+  if (path === '/api/auth/sign-up') return json({ codes: RECOVERY }, 201)
+  if (path === '/api/auth/set-up') return json({ codes: RECOVERY })
+  if (path === '/api/auth/sign-out') {
+    signedIn = false
+    return new Response(null, { status: 204 })
+  }
+  if (path === '/api/users') return json(users)
+  const change = /^\/api\/users\/(\d+)\/([a-z-]+)$/.exec(path)
+  if (change) {
+    const id = Number(change[1])
+    const login = users.find((u) => u.id === id)?.login ?? ''
+    if (change[2] === 'setup-code') return json({ login, code: 'QX7M-2KPD-W9RT-HC4N', hours: 24 })
+    const changed = (u: (typeof users)[number]) =>
+      change[2] === 'approve'
+        ? { ...u, status: 'approved' }
+        : change[2] === 'disable'
+          ? { ...u, status: 'disabled' }
+          : { ...u, role: String(body.role) }
+    users = users.map((u) => (u.id === id ? changed(u) : u))
+    return json(users.find((u) => u.id === id))
+  }
   if (path === '/api/models') return json(MODELS)
   if (path === '/api/chat' && method === 'POST') return json({ id: crypto.randomUUID().replaceAll('-', '') })
   if (path === '/api/chat') {

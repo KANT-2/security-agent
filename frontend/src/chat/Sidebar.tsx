@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { PanelLeftClose, Server, Settings, SquarePen, Trash2 } from 'lucide-react'
+import { LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -26,9 +26,17 @@ interface Props {
   /** Whether the settings page is open. */
   settingsOpen?: boolean
   onSettings?: () => void
+  /** Whether the users page is open. */
+  usersOpen?: boolean
+  /** The users page, for administrators only. */
+  onUsers?: () => void
+  /** The signed-in user's login, shown with signing out. */
+  account?: string | null
+  onSignOut?: () => Promise<void>
   failed: string | null
   onNew: () => void
-  onServers: () => void
+  /** The servers page, for administrators only. */
+  onServers?: () => void
   onOpen: (id: string) => void
   onDelete: (id: string, title: string) => void
   onClose: () => void
@@ -92,10 +100,18 @@ export function Sidebar(props: Props) {
         <SquarePen size={17} aria-hidden="true" />
         {t('sidebar.newChat')}
       </button>
-      <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
-        <Server size={17} aria-hidden="true" />
-        {t('sidebar.servers')}
-      </button>
+      {onServers && (
+        <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
+          <Server size={17} aria-hidden="true" />
+          {t('sidebar.servers')}
+        </button>
+      )}
+      {props.onUsers && (
+        <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
+          <Users size={17} aria-hidden="true" />
+          {t('sidebar.users')}
+        </button>
+      )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>
         {groups(conversations.slice(0, limit), t).map(({ label, items }) => (
           <section key={label}>
@@ -131,6 +147,14 @@ export function Sidebar(props: Props) {
           <Settings size={17} aria-hidden="true" />
           {t('sidebar.settings')}
         </button>
+      )}
+      {props.onSignOut && (
+        <div className="account">
+          <span className="account-login">{props.account}</span>
+          <button type="button" className="icon-button" aria-label={t('sidebar.signOut')} title={t('sidebar.signOut')} onClick={() => void props.onSignOut?.()}>
+            <LogOut size={16} aria-hidden="true" />
+          </button>
+        </div>
       )}
       <p className="sidebar-note">{t('sidebar.note')}</p>
     </aside>

@@ -60,6 +60,7 @@ from agent.users import (
     PreferenceStore,
     SecretBox,
     SessionStore,
+    UserStatus,
     UserStore,
 )
 
@@ -78,9 +79,10 @@ class Application:
         # A password and an authenticator app, both required (WEB-01). The key that seals the
         # apps' secrets stays in the data directory, apart from the database.
         self.sessions = SessionStore(database)
+        self.credentials = CredentialStore(database)
         self.authenticator = Authenticator(
             self.users,
-            CredentialStore(database),
+            self.credentials,
             self.sessions,
             LoginAttemptLog(database),
             SecretBox(data / "otp.key"),
@@ -122,7 +124,7 @@ class Application:
             self.suppressions,
             MainConversationDelivery(
                 self.main_conversations,
-                self.result_recipient,
+                self.result_recipients,
                 ResultSummarizer(self.task_agent, summary_tokens),
             ),
         )
@@ -234,24 +236,28 @@ class Application:
         )
 
     def page_user(self) -> int | None:
-        """Who the web page stands for until sign-in is decided (WEB-01): the first administrator.
+        """Who the web page stands for in development, where nobody signs in (WEB-01).
 
-        The page opens only on this computer, and whoever opens it already makes the
-        administrator's decisions there, such as registering servers. So their turns are recorded
-        and their answer settings kept as this administrator's (#69, #47). None until one is made
-        with `vuln-agent user create-admin`: turns are then neither recorded nor remembered.
+        With VULN_AGENT_PRODUCTION=false the page opens without signing in, on this computer
+        only, and whoever opens it makes the administrator's decisions. So their turns are
+        recorded and their answer settings kept as the first administrator's (#69, #47). None
+        until one is made with `vuln-agent user create-admin`: turns are then neither recorded nor
+        remembered. In production the signed-in user is the page's user instead.
         """
         admin = self.users.first_admin()
         return admin.id if admin else None
 
-    def result_recipient(self) -> int | None:
+    def result_recipients(self) -> list[int]:
         """Who receives scheduled scan results in their main conversation (WEB-02).
 
-        The page's user, unless they turned it off on the settings page. None means the chat
-        tells nobody: without a channel, the scheduled scan then does not run (OPS-01).
+        Every approved user, but those who turned it off on the settings page. None means the
+        chat tells nobody: without a channel, the scheduled scan then does not run (OPS-01).
         """
-        user = self.page_user()
-        return user if user is not None and self.result_deliveries.receives(user) else None
+        return [
+            user.id
+            for user in self.users.all()
+            if user.status is UserStatus.APPROVED and self.result_deliveries.receives(user.id)
+        ]
 
     def archive_conversation(self, thread_id: str) -> None:
         """Hide a deleted conversation's record from its user. Its messages are kept (#69)."""

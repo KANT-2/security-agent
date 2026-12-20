@@ -4,6 +4,120 @@
  */
 
 export interface paths {
+    "/api/auth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page Session
+         * @description Who the page is for. Never 401: the page asks to sign in when `user` is None.
+         */
+        get: operations["page_session_api_auth_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enroll
+         * @description A new authenticator app secret for signing up or setting up. Nothing is saved.
+         */
+        post: operations["enroll_api_auth_enroll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sign-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Up
+         * @description Ask for an account. It waits for an administrator's approval before it can sign in.
+         */
+        post: operations["sign_up_api_auth_sign_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign In */
+        post: operations["sign_in_api_auth_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Out */
+        post: operations["sign_out_api_auth_sign_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Up
+         * @description Set a new password and authenticator app with a setup code. Every session ends.
+         */
+        post: operations["set_up_api_auth_set_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -17,6 +131,9 @@ export interface paths {
         /**
          * Create
          * @description A conversation id made by the server: the browser does not choose one (#48).
+         *
+         *     In production its record is made now with its user, so it is theirs from the start; its
+         *     first turn gives it a title (WEB-01).
          */
         post: operations["create_api_chat_post"];
         delete?: never;
@@ -55,6 +172,8 @@ export interface paths {
         /**
          * Main Events
          * @description A `main` event with the main conversation's info at once, and whenever it changes.
+         *
+         *     The stream ends when the user's session does, as when they sign out or are disabled.
          */
         get: operations["main_events_api_chat_main_events_get"];
         put?: never;
@@ -468,6 +587,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users_api_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Let a waiting or disabled user sign in.
+         */
+        post: operations["approve_api_users__user_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable
+         * @description Stop a user from signing in. Their sessions stop working at once.
+         */
+        post: operations["disable_api_users__user_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Role */
+        post: operations["set_role_api_users__user_id__role_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/setup-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Setup Code
+         * @description A one-time code for the user to set a new password and authenticator app with.
+         */
+        post: operations["setup_code_api_users__user_id__setup_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -587,6 +800,31 @@ export interface components {
              * Format: date-time
              */
             updated: string;
+        };
+        /**
+         * EnrollmentInfo
+         * @description A new authenticator app secret, not saved yet (WEB-01).
+         *
+         *     `qr` is the QR code of its otpauth address, as rows of `1` for dark modules and `0` for light
+         *     ones, without the quiet zone: apps such as Google Authenticator scan it. `secret` is the same
+         *     secret in base32, for typing into an app instead. `token` is the secret sealed by the server:
+         *     send it back with the app's first code within 15 minutes.
+         */
+        EnrollmentInfo: {
+            /** Token */
+            token: string;
+            /** Secret */
+            secret: string;
+            /** Qr */
+            qr: string[];
+        };
+        /**
+         * EnrollmentRequest
+         * @description The login an authenticator app is added for: its name in the app.
+         */
+        EnrollmentRequest: {
+            /** Login */
+            login: string;
         };
         /**
          * ExampleSummary
@@ -720,6 +958,29 @@ export interface components {
             id: string;
         };
         /**
+         * PageSession
+         * @description Whether the page needs signing in, and who it is for (WEB-01).
+         *
+         *     In production `user` is None until someone signs in. In development (`production` false)
+         *     nobody signs in and `user` is the first administrator, None until there is one.
+         */
+        PageSession: {
+            /** Production */
+            production: boolean;
+            user: components["schemas"]["PageUser"] | null;
+        };
+        /**
+         * PageUser
+         * @description The user the page is for (WEB-01). `admin` users see the servers and the users pages and
+         *     make the administrator's decisions.
+         */
+        PageUser: {
+            /** Login */
+            login: string;
+            /** Admin */
+            admin: boolean;
+        };
+        /**
          * PostedResult
          * @description What a scheduled job posted in a main conversation (WEB-02).
          *
@@ -748,6 +1009,14 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /**
+         * RecoveryCodes
+         * @description One-time codes to sign in with instead of the authenticator app. Shown only this once.
+         */
+        RecoveryCodes: {
+            /** Codes */
+            codes: string[];
         };
         /**
          * ResultChoice
@@ -779,6 +1048,15 @@ export interface components {
             answers?: {
                 [key: string]: string[];
             };
+        };
+        /**
+         * Role
+         * @enum {string}
+         */
+        Role: "admin" | "user";
+        /** RoleChoice */
+        RoleChoice: {
+            role: components["schemas"]["Role"];
         };
         /**
          * RootChoice
@@ -928,6 +1206,60 @@ export interface components {
             sshd_settings?: components["schemas"]["RootDecision"] | null;
         };
         /**
+         * SetUpForm
+         * @description A one-time setup code from an administrator, with a new password and authenticator app.
+         */
+        SetUpForm: {
+            /** Login */
+            login: string;
+            /** Setup Code */
+            setup_code: string;
+            /** Password */
+            password: string;
+            /** Token */
+            token: string;
+            /** Code */
+            code: string;
+        };
+        /**
+         * SetupCodeInfo
+         * @description A one-time setup code, shown only this once. The user's earlier code stops working.
+         */
+        SetupCodeInfo: {
+            /** Login */
+            login: string;
+            /** Code */
+            code: string;
+            /** Hours */
+            hours: number;
+        };
+        /**
+         * SignInForm
+         * @description A password and a code: the authenticator app's, or one of the recovery codes (WEB-01).
+         */
+        SignInForm: {
+            /** Login */
+            login: string;
+            /** Password */
+            password: string;
+            /** Code */
+            code: string;
+        };
+        /**
+         * SignUpForm
+         * @description A new user: a login, a password, and the authenticator app with its first code.
+         */
+        SignUpForm: {
+            /** Login */
+            login: string;
+            /** Password */
+            password: string;
+            /** Token */
+            token: string;
+            /** Code */
+            code: string;
+        };
+        /**
          * Status
          * @enum {string}
          */
@@ -1050,15 +1382,46 @@ export interface components {
          *     `receive_results` is whether scheduled scan results are posted in the user's main
          *     conversation (WEB-02). `channels` are the notification channels that tell them too, and
          *     `interval_hours` how often this server scans, None when it runs no scheduled scans: with
-         *     nobody receiving results and no channel, the scan waits (OPS-01).
+         *     nobody receiving results and no channel, the scan waits (OPS-01). `others_receive` is whether
+         *     another user receives them, so that turning them off here does not stop the scan.
          */
         UserSettings: {
             /** Receive Results */
             receive_results: boolean;
+            /** Others Receive */
+            others_receive: boolean;
             /** Channels */
             channels: string[];
             /** Interval Hours */
             interval_hours: number | null;
+        };
+        /**
+         * UserStatus
+         * @description Only APPROVED users may sign in. A user is never deleted: DISABLED takes its place.
+         * @enum {string}
+         */
+        UserStatus: "pending" | "approved" | "disabled";
+        /**
+         * UserSummary
+         * @description A user on the users page (WEB-01). `can_sign_in` is whether they have set a password and
+         *     an authenticator app: one who has not needs a setup code.
+         */
+        UserSummary: {
+            /** Id */
+            id: number;
+            /** Login */
+            login: string;
+            role: components["schemas"]["Role"];
+            status: components["schemas"]["UserStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Approved At */
+            approved_at: string | null;
+            /** Can Sign In */
+            can_sign_in: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -1082,6 +1445,176 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    page_session_api_auth_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageSession"];
+                };
+            };
+        };
+    };
+    enroll_api_auth_enroll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_up_api_auth_sign_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignUpForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_api_auth_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageSession"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_out_api_auth_sign_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_up_api_auth_set_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUpForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     summaries_api_chat_get: {
         parameters: {
             query?: never;
@@ -1835,6 +2368,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelSummary"][];
+                };
+            };
+        };
+    };
+    list_users_api_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSummary"][];
+                };
+            };
+        };
+    };
+    approve_api_users__user_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_api_users__user_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_role_api_users__user_id__role_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_code_api_users__user_id__setup_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupCodeInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

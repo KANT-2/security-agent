@@ -28,10 +28,12 @@ class ConversationRecorder:
     """Stores what a turn added to a user's conversation: its messages, tool calls and model
     calls (#69).
 
-    Only turns with a user are stored: a conversation belongs to a user, and who else may read it
-    is undecided (#120). Until sign-in is decided, the web page's turns are the first
-    administrator's (Application.page_user). A record is only a record, so failing to store it never stops the
-    answer: the failure is logged with its type alone, as its message can hold connection details.
+    Only turns with a user are stored: a conversation belongs to a user, and only that user reads
+    it on the page (WEB-01). The web page's turns are the signed-in user's, or in development the
+    first administrator's (Application.page_user). A conversation the page started for its user
+    has an empty title until its first turn gives one. A record is only a record, so failing to
+    store it never stops the answer: the failure is logged with its type alone, as its message can
+    hold connection details.
     Everything is redacted by the stores before it is kept (SEC-04).
     """
 
@@ -120,6 +122,9 @@ class ConversationRecorder:
             # A thread is one user's conversation: another user's turn is not mixed into it.
             logger.warning("Did not store a turn of another user's conversation")
             return None
+        if not conversation.title:
+            # Started by the page before its first turn, to say whose it is (WEB-01).
+            self.conversations.rename(conversation.id, _title(new))
         return conversation
 
     def _tool_calls(

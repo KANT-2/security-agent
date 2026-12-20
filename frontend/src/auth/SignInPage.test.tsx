@@ -1,0 +1,167 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import App from '../App'
+
+const QR = ['1110', '1000', '0001', '0111']
+const CODES = ['K7QPM-WX3RT', 'H2NVD-8EJYC']
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status })
+}
+
+/** A fake server in production: signed out until a sign-in with code 123456. */
+function serve({ signedIn = null as null | { login: string; admin: boolean }, production = true } = {}) {
+  let user = signedIn
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    if (path === '/api/auth') return json({ production, user })
+    if (path === '/api/auth/sign-in') {
+      if (body.code === '111111') return json({ detail: 'An administrator has not approved this account yet', outcome: 'pending' }, 403)
+      if (body.code === '222222') return json({ detail: 'Too many failed attempts', outcome: 'locked' }, 429)
+      if (body.code !== '123456') return json({ detail: 'The login, password or code is wrong', outcome: 'wrong' }, 401)
+      user = { login: body.login, admin: false }
+      return json({ production: true, user })
+    }
+    if (path === '/api/auth/sign-out') {
+      user = null
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/api/auth/enroll') return json({ token: 'sealed', secret: 'JBSWY3DPEHPK3PXP', qr: QR })
+    if (path === '/api/auth/sign-up') return json({ codes: CODES }, 201)
+    if (path === '/api/auth/set-up') return json({ codes: CODES })
+    if (!user && production) return json({ detail: 'Sign in to use this page' }, 401)
+    if (path === '/api/models' || path === '/api/chat') return json([])
+    if (path === '/api/chat/main') return json({ detail: 'There is no administrator yet' }, 404)
+    throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+function sent(fetch: ReturnType<typeof serve>, path: string) {
+  return fetch.mock.calls.filter(([p]) => p === path).map(([, init]) => JSON.parse(String(init?.body)))
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  window.history.replaceState(null, '', '/')
+})
+
+async function fillSignIn(code: string) {
+  await userEvent.type(await screen.findByLabelText('로그인 이름'), 'kim')
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'correct horse battery')
+  await userEvent.type(screen.getByLabelText('인증 코드'), code)
+  await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+}
+
+it('asks to sign in first, then opens the chat with signing out (WEB-01)', async () => {
+  const fetch = serve()
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '로그인', level: 1 })).toBeInTheDocument()
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/auth'])
+
+  await fillSignIn('123456')
+  expect(await screen.findByRole('button', { name: '새 대화' })).toBeInTheDocument()
+  expect(sent(fetch, '/api/auth/sign-in')).toEqual([{ login: 'kim', password: 'correct horse battery', code: '123456' }])
+  expect(screen.getByText('kim')).toBeInTheDocument()
+  // An ordinary user is not shown the administrator's pages.
+  expect(screen.queryByRole('button', { name: '서버' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '사용자' })).toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+  expect(await screen.findByRole('heading', { name: '로그인', level: 1 })).toBeInTheDocument()
+  expect(screen.getByLabelText('로그인 이름')).toHaveValue('')
+})
+
+it.each([
+  ['000000', '로그인 이름, 비밀번호 또는 코드가 맞지 않습니다.'],
+  ['111111', '관리자가 아직 가입을 승인하지 않았습니다.'],
+  ['222222', '실패가 많아 잠시 막았습니다. 15분 뒤에 다시 하세요.'],
+])('says why signing in was refused in its own words (%s)', async (code, said) => {
+  serve()
+  render(<App />)
+  await fillSignIn(code)
+  expect(await screen.findByRole('alert')).toHaveTextContent(said)
+  expect(screen.getByLabelText('비밀번호')).toHaveValue('')
+})
+
+it('signs up with the QR code for the authenticator app, then shows the recovery codes once', async () => {
+  const fetch = serve()
+  window.history.replaceState(null, '', '/#/sign-up')
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '가입', level: 1 })).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('로그인 이름'), 'kim')
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'short')
+  await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'short')
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('비밀번호는 12자에서 128자까지입니다.')
+  await userEvent.clear(screen.getByLabelText('비밀번호'))
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'correct horse battery')
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('두 비밀번호가 다릅니다.')
+  expect(sent(fetch, '/api/auth/enroll')).toEqual([])
+  await userEvent.clear(screen.getByLabelText('비밀번호 확인'))
+  await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'correct horse battery')
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+
+  // The QR code is drawn here from the server's rows, with the same secret to type in instead.
+  const qr = await screen.findByRole('img', { name: '인증 앱에 등록할 QR 코드' })
+  expect(qr.tagName.toLowerCase()).toBe('svg')
+  expect(qr.querySelector('path')?.getAttribute('d')).toContain('M4 4h1v1h-1z')
+  expect(screen.getByText('JBSW Y3DP EHPK 3PXP')).toBeInTheDocument()
+  expect(sent(fetch, '/api/auth/enroll')).toEqual([{ login: 'kim' }])
+  await userEvent.type(screen.getByLabelText('앱에 나온 코드'), '654321')
+  await userEvent.click(screen.getByRole('button', { name: '확인' }))
+  expect(sent(fetch, '/api/auth/sign-up')).toEqual([
+    { login: 'kim', password: 'correct horse battery', token: 'sealed', code: '654321' },
+  ])
+
+  const codes = await screen.findByRole('list')
+  expect(within(codes).getAllByRole('listitem').map((item) => item.textContent)).toEqual(CODES)
+  const next = screen.getByRole('button', { name: '계속' })
+  expect(next).toBeDisabled()
+  await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 적어 두었습니다'))
+  await userEvent.click(next)
+  expect(screen.getByRole('heading', { name: '가입을 요청했습니다' })).toBeInTheDocument()
+  expect(screen.queryByText(CODES[0])).toBeNull()
+})
+
+it('sets a new password and app with a setup code from #/set-up', async () => {
+  const fetch = serve()
+  window.history.replaceState(null, '', '/#/set-up')
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '설정 코드로 다시 정하기', level: 1 })).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('로그인 이름'), 'kim')
+  await userEvent.type(screen.getByLabelText('설정 코드'), 'qx7m-2kpd-w9rt-hc4n')
+  await userEvent.type(screen.getByLabelText('새 비밀번호'), 'staple of another horse')
+  await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'staple of another horse')
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  await userEvent.type(await screen.findByLabelText('앱에 나온 코드'), '654321')
+  await userEvent.click(screen.getByRole('button', { name: '확인' }))
+  await screen.findByRole('heading', { name: '복구 코드' })
+  expect(sent(fetch, '/api/auth/set-up')).toEqual([
+    { login: 'kim', password: 'staple of another horse', token: 'sealed', code: '654321', setup_code: 'qx7m-2kpd-w9rt-hc4n' },
+  ])
+})
+
+it('goes back to signing in when a session ends', async () => {
+  serve({ signedIn: { login: 'kim', admin: false } })
+  render(<App />)
+  expect(await screen.findByRole('button', { name: '새 대화' })).toBeInTheDocument()
+  // The server ends the session, as after 12 hours: the next request is refused.
+  vi.mocked(fetch).mockImplementation(async (path) =>
+    path === '/api/auth' ? json({ production: true, user: null }) : json({ detail: 'Sign in to use this page' }, 401),
+  )
+  await userEvent.click(screen.getByRole('button', { name: '설정' }))
+  expect(await screen.findByRole('heading', { name: '로그인', level: 1 })).toBeInTheDocument()
+})
+
+it('says that development needs no sign-in, and acts as the first administrator', async () => {
+  serve({ production: false, signedIn: { login: 'admin', admin: true } })
+  render(<App />)
+  expect(await screen.findByText(/개발 모드: 로그인 없이 열려 있고/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '서버' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '로그아웃' })).toBeNull()
+})

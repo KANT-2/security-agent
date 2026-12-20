@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
 from agent.access import (
@@ -14,8 +16,10 @@ from agent.application import Application
 from agent.probes import FactError
 from agent.results import UnknownError
 from agent.servers import Server, ServerError
+from agent.users import User
 from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
+from agent.web.page_access import PageAccess
 from agent.web.root_choice import RootChoice
 from agent.web.root_grant_summary import RootGrantSummary
 from agent.web.server_form import ServerForm
@@ -24,15 +28,22 @@ from agent.web.server_summary import ServerSummary
 from agent.web.sudo_rules_text import SudoRulesText
 
 
-def server_router(application: Application) -> APIRouter:
+def server_router(application: Application, access: PageAccess | None = None) -> APIRouter:
     """Registered servers: registering, testing and removing them (SRV-01, SRV-02), and what
     they may read as root (SRV-05).
 
-    These are the administrator's decisions, and no tool of the model reaches them. Until sign-in
-    is decided (WEB-01), whoever opens the page on this computer makes them, as with check
-    activation, and the history records no actor. Registering is the one place an address is
-    taken from the browser: everything else names a registered server (SEC-02).
+    These are the administrator's decisions, and no tool of the model reaches them: the app
+    serves them to administrators only, and the history records which one made each (WEB-01). In
+    development, the first administrator the page stands for. Registering is the one place an
+    address is taken from the browser: everything else names a registered server (SEC-02).
+    Without `access` the page is in development.
     """
+    page = access or PageAccess(application, production=False)
+
+    def actor(user: Annotated[User | None, Depends(page.admin)]) -> int | None:
+        return user.id if user else None
+
+    Actor = Annotated[int | None, Depends(actor)]
     router = APIRouter(prefix="/api/servers", tags=["servers"])
 
     def summary(server: Server) -> ServerSummary:
@@ -65,7 +76,7 @@ def server_router(application: Application) -> APIRouter:
         )
 
     @router.post("", status_code=201)
-    async def register(registration: ServerRegistration) -> ServerSummary:
+    async def register(registration: ServerRegistration, admin: Actor) -> ServerSummary:
         """Step two: save the server if it presents the host key the administrator compared.
 
         The host key is read from the server again rather than taken from the browser, so the key
@@ -87,6 +98,7 @@ def server_router(application: Application) -> APIRouter:
             registration.user,
             host_key.public_key,
             registration.port,
+            actor=admin,
         )
         return summary(server)
 
@@ -109,12 +121,12 @@ def server_router(application: Application) -> APIRouter:
         )
 
     @router.delete("/{name}", status_code=204)
-    def unregister(name: str) -> None:
+    def unregister(name: str, admin: Actor) -> None:
         """Remove a server, its own activations (SRV-04) and the key the agent made for it."""
-        application.unregister(name)
+        application.unregister(name, actor=admin)
 
     @router.post("/{name}/root/{fact}")
-    def decide_root(name: str, fact: str, choice: RootChoice) -> RootGrantSummary:
+    def decide_root(name: str, fact: str, choice: RootChoice, admin: Actor) -> RootGrantSummary:
         """Save the user's decision on reading the file of a fact as root (SRV-05).
 
         This is the user's decision, so resuming a conversation does not stand for it (SEC-06).
@@ -126,7 +138,7 @@ def server_router(application: Application) -> APIRouter:
         if spec.probe != "file":
             raise FactError(f"{spec.name} is not read from a file")
         request = RootRequest(server, spec.name, spec.subject)
-        application.grants.decide(request, choice.decision)
+        application.grants.decide(request, choice.decision, actor=admin)
         return RootGrantSummary(
             server=server, fact=spec.name, path=spec.subject, decision=choice.decision
         )
@@ -142,7 +154,7 @@ def server_router(application: Application) -> APIRouter:
         return SudoRulesText(server=server.name, file=SUDO_FILE, rules=rules)
 
     @router.post("/{name}/sshd-logins")
-    def decide_sshd_logins(name: str, choice: RootChoice) -> RootGrantSummary:
+    def decide_sshd_logins(name: str, choice: RootChoice, admin: Actor) -> RootGrantSummary:
         """Save whether scheduled scans may read sshd's authentication records (SRV-05, CHK-06).
 
         Only scheduled scans read them, to tell whether a snapshot can still be trusted, and they
@@ -154,13 +166,13 @@ def server_router(application: Application) -> APIRouter:
                 "Only scheduled scans read sshd's records, and they need always or deny"
             )
         request = SshdLogins.request(application.servers.get(name).name)
-        application.grants.decide(request, choice.decision)
+        application.grants.decide(request, choice.decision, actor=admin)
         return RootGrantSummary(
             server=request.server, fact=request.fact, path=request.path, decision=choice.decision
         )
 
     @router.post("/{name}/sshd-settings")
-    def decide_sshd_settings(name: str, choice: RootChoice) -> RootGrantSummary:
+    def decide_sshd_settings(name: str, choice: RootChoice, admin: Actor) -> RootGrantSummary:
         """Save whether scans may read sshd's settings with sshd -T as root.
 
         One decision covers every sshd setting of the catalog (CHK-01, SRV-05). Every scan reads
@@ -169,7 +181,7 @@ def server_router(application: Application) -> APIRouter:
         if choice.decision == RootDecision.ONCE:
             raise ValueError("Every scan reads sshd's settings, so they need always or deny")
         request = SshdSettings.request(application.servers.get(name).name)
-        application.grants.decide(request, choice.decision)
+        application.grants.decide(request, choice.decision, actor=admin)
         return RootGrantSummary(
             server=request.server, fact=request.fact, path=request.path, decision=choice.decision
         )

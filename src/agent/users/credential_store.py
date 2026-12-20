@@ -31,6 +31,12 @@ class CredentialStore:
     def __init__(self, database: Database) -> None:
         self.database = database
 
+    def holders(self) -> set[int]:
+        """The users who have set a password and an authenticator app, so they can sign in."""
+        with self.database.transaction() as connection:
+            rows = connection.execute("SELECT DISTINCT user_id FROM user_credentials").fetchall()
+        return {user_id for (user_id,) in rows}
+
     def current(self, user_id: int) -> Credential | None:
         with self.database.transaction() as connection:
             row = connection.execute(CURRENT, (user_id,)).fetchone()

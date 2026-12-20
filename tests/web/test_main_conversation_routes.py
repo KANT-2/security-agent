@@ -33,7 +33,7 @@ def admin(application):
 
 
 def client(application, scan_hours=None):
-    app = create_app(application, hosts=["testserver"], scan_hours=scan_hours)
+    app = create_app(application, hosts=["testserver"], scan_hours=scan_hours, production=False)
     return TestClient(app, headers=GUARD)
 
 

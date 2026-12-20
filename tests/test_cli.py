@@ -409,7 +409,7 @@ def test_a_scheduled_scan_nobody_would_hear_of_is_refused(app, run, capsys, admi
 
 
 def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
-    """WEB-01: until users and login are decided."""
+    """WEB-01: others come through a proxy in front, and the page needs signing in."""
     configs = []
 
     async def serve(server):
@@ -421,13 +421,44 @@ def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
     assert (config.host, config.port) == ("127.0.0.1", 8123)
     # A proxy's name is accepted; it still listens only on this computer.
     client = TestClient(config.app, headers={"X-Vuln-Agent": "1"})
-    response = client.get("/api/models", headers={"Host": "abc-8123.devtunnels.ms"})
-    assert response.status_code == 200
+    proxied = {"Host": "abc-8123.devtunnels.ms"}
+    assert client.get("/api/auth", headers=proxied).json() == {"production": True, "user": None}
+    assert client.get("/api/models", headers=proxied).status_code == 401
+
+
+@pytest.mark.parametrize("production", ["", "true", "false"])
+def test_web_interface_needs_signing_in_unless_in_development(
+    app, run, monkeypatch, capsys, production
+):
+    """WEB-01: unset means production. Development says so when it starts, and the page is the
+    first administrator's without signing in."""
+    monkeypatch.setenv("VULN_AGENT_PRODUCTION", production)
+    configs = []
+
+    async def serve(server):
+        configs.append(server.config)
+
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    app.users.create_admin("admin")
+    assert run("web") == 0
+    development = production == "false"
+    assert ("Development mode" in capsys.readouterr().out) is development
+    client = TestClient(configs[0].app, base_url="http://127.0.0.1")
+    assert client.get("/api/models").status_code == (200 if development else 401)
+    user = {"login": "admin", "admin": True} if development else None
+    assert client.get("/api/auth").json() == {"production": not development, "user": user}
+
+
+def test_web_interface_refuses_an_unknown_mode(app, run, monkeypatch, capsys):
+    monkeypatch.setenv("VULN_AGENT_PRODUCTION", "dev")
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
+    assert run("web") == 1
+    assert "VULN_AGENT_PRODUCTION must be true or false" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("admin", [False, True])
-def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, capsys, admin):
-    """#69, #47: the page keeps records and answer settings as the first administrator's."""
+def test_web_interface_says_when_there_is_no_administrator(app, run, monkeypatch, capsys, admin):
+    """WEB-01: nobody could sign in, or in development turns would not be recorded (#69)."""
     if admin:
         app.users.create_admin("admin")
 
@@ -443,18 +474,20 @@ def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, c
 def test_web_interface_runs_the_scheduled_scan_without_channels(
     app, run, monkeypatch, capsys, admin
 ):
-    """OPS-01, WEB-02: the main conversation tells the results. Without an administrator, or
-    with one who stopped them in the settings, the start says that nobody would hear of them."""
+    """OPS-01, WEB-02: the main conversations tell the results. Without an approved user, or
+    with users who all stopped them in the settings, the start says nobody would hear of them."""
     if admin:
         user = app.users.create_admin("admin").id
         app.result_deliveries.choose(user, admin == "receiving")
+    # Waiting for approval, so not told.
+    app.users.sign_up("kim")
     monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
     app.scan_timer = Mock(return_value=Mock(run_forever=AsyncMock()))
     assert run("web") == 0
     app.scan_timer.assert_called_once_with([], 3.0)
     out = capsys.readouterr().out
     told = admin == "receiving"
-    assert ("They post their results in the main conversation." in out) is told
+    assert ("They post their results in the main conversation of 1 user." in out) is told
     assert ("Scheduled scans have nobody to tell" in out) is not told
 
 
@@ -505,6 +538,8 @@ def test_web_interface_keeps_conversations_in_the_database(app, run, monkeypatch
 
     On Windows the loop is a SelectorEventLoop, as psycopg cannot run async on the default one.
     """
+    # Listed without signing in, as the development page does.
+    monkeypatch.setenv("VULN_AGENT_PRODUCTION", "false")
     given = []
     listed = []
     create_app = cli.create_app

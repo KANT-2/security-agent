@@ -110,6 +110,20 @@ def scan_channels() -> list[str]:
     return [name.strip() for name in value.split(",") if name.strip()]
 
 
+def production() -> bool:
+    """Whether the web page needs signing in: true unless VULN_AGENT_PRODUCTION is false (WEB-01).
+
+    False is for developing on this computer: nobody signs in, and the page stands for the first
+    administrator. Left unset, the page needs signing in.
+    """
+    value = os.getenv("VULN_AGENT_PRODUCTION", "").strip().lower()
+    if value in ("", "true"):
+        return True
+    if value == "false":
+        return False
+    raise ValueError("VULN_AGENT_PRODUCTION must be true or false")
+
+
 def upgrade_test_runtime() -> str | None:
     """The container runtime that simulates upgrades (#60): docker or podman, or None if unset.
 

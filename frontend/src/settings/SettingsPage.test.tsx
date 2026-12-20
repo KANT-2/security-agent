@@ -6,7 +6,7 @@ import type { UserSettings } from '../api/client'
 import { ChatApp } from '../chat/ChatApp'
 import { SettingsPage } from './SettingsPage'
 
-const SETTINGS: UserSettings = { receive_results: true, channels: [], interval_hours: 3 }
+const SETTINGS: UserSettings = { receive_results: true, others_receive: false, channels: [], interval_hours: 3 }
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status })
@@ -74,7 +74,7 @@ it('asks first when stopping results would stop the scheduled scan (OPS-01)', as
   expect(screen.getByText(/끄면 결과를 받는 곳이 없어 정기 점검이 멈춥니다/)).toBeInTheDocument()
 
   await userEvent.click(toggle)
-  expect(confirm).toHaveBeenCalledWith('알림 채널이 없어서 끄면 정기 점검이 멈춥니다. 끌까요?')
+  expect(confirm).toHaveBeenCalledWith('알림 채널이 없고 결과를 받는 다른 사용자도 없어서, 끄면 정기 점검이 멈춥니다. 끌까요?')
   expect(toggle).toBeChecked()
   expect(posts(fetch)).toHaveLength(0)
 
@@ -86,6 +86,18 @@ it('asks first when stopping results would stop the scheduled scan (OPS-01)', as
   await userEvent.click(toggle)
   await screen.findByRole('switch', { name: /에이전트 대화로 받기/, checked: true })
   expect(posts(fetch)).toHaveLength(2)
+})
+
+it('does not ask while another user receives results (WEB-02)', async () => {
+  const fetch = serve({ ...SETTINGS, others_receive: true })
+  const confirm = vi.spyOn(window, 'confirm')
+  show()
+  const toggle = await screen.findByRole('switch', { name: /에이전트 대화로 받기/ })
+  expect(screen.getByText(/다른 사용자도 결과를 받으므로/)).toHaveTextContent('꺼도 정기 점검은 3시간마다 계속됩니다')
+  await userEvent.click(toggle)
+  await screen.findByRole('switch', { name: /에이전트 대화로 받기/, checked: false })
+  expect(confirm).not.toHaveBeenCalled()
+  expect(posts(fetch)).toHaveLength(1)
 })
 
 it('says that settings wait for an administrator', async () => {

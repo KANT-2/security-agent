@@ -5,7 +5,7 @@ made from the command line. Approving, disabling and changing roles are never mo
 sign in with a password and an authenticator app, both required.
 """
 
-from agent.users.authenticator import Authenticator
+from agent.users.authenticator import SETUP_CODE_LIFETIME, Authenticator
 from agent.users.credential import Credential
 from agent.users.credential_store import CredentialStore
 from agent.users.enrollment import Enrollment
@@ -29,6 +29,7 @@ from agent.users.user_store import UserStore
 
 __all__ = [
     "PREFERENCE_CHOICES",
+    "SETUP_CODE_LIFETIME",
     "Authenticator",
     "Credential",
     "CredentialStore",

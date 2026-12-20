@@ -131,29 +131,30 @@ def test_the_app_role_may_change_only_the_delivered_result_of_a_conversation(
     assert store.get(main.thread_id).delivered_result_id == 5
 
 
-def test_the_delivery_posts_for_the_page_user_with_the_summary(mains, users):
-    alice, _ = users
+def test_the_delivery_posts_one_summary_for_every_recipient(mains, users):
+    """WEB-02: every user who receives results gets them, and the model writes one summary."""
     summarizer = create_autospec(ResultSummarizer, instance=True)
     summarizer.summarize.return_value = WrittenSummary("Patch openssh.", spec="a:m1")
-    delivery = MainConversationDelivery(mains, lambda: alice, summarizer)
+    delivery = MainConversationDelivery(mains, lambda: list(users), summarizer)
 
     asyncio.run(delivery.deliver([REPORT]))
     asyncio.run(delivery.failed("OSError"))
 
     summarizer.summarize.assert_awaited_once_with([REPORT])
-    first, second = mains.results(mains.of(alice))
-    assert PostedResult.from_json(first.content) == PostedResult(
-        (REPORT,), summary="Patch openssh."
-    )
-    assert (first.provider, first.model) == ("a", "m1")
-    assert PostedResult.from_json(second.content) == PostedResult(failure="OSError")
+    for user in users:
+        first, second = mains.results(mains.of(user))
+        assert PostedResult.from_json(first.content) == PostedResult(
+            (REPORT,), summary="Patch openssh."
+        )
+        assert (first.provider, first.model) == ("a", "m1")
+        assert PostedResult.from_json(second.content) == PostedResult(failure="OSError")
 
 
 def test_without_a_summary_the_result_says_why_and_names_no_model(mains, users):
     alice, _ = users
     summarizer = create_autospec(ResultSummarizer, instance=True)
     summarizer.summarize.return_value = WrittenSummary(note="the model refused")
-    asyncio.run(MainConversationDelivery(mains, lambda: alice, summarizer).deliver([REPORT]))
+    asyncio.run(MainConversationDelivery(mains, lambda: [alice], summarizer).deliver([REPORT]))
     [kept] = mains.results(mains.of(alice))
     assert PostedResult.from_json(kept.content) == PostedResult((REPORT,), note="the model refused")
     assert kept.provider is None
@@ -162,9 +163,9 @@ def test_without_a_summary_the_result_says_why_and_names_no_model(mains, users):
 def test_without_a_user_nothing_is_posted(mains, store, users, database):
     """The scheduled scan asks first: without channels it does not scan (OPS-01)."""
     summarizer = create_autospec(ResultSummarizer, instance=True)
-    delivery = MainConversationDelivery(mains, lambda: None, summarizer)
+    delivery = MainConversationDelivery(mains, list, summarizer)
     assert not delivery.can_post()
-    assert MainConversationDelivery(mains, lambda: users[0], summarizer).can_post()
+    assert MainConversationDelivery(mains, lambda: [users[0]], summarizer).can_post()
     asyncio.run(delivery.deliver([REPORT]))
     asyncio.run(delivery.failed("OSError"))
     summarizer.summarize.assert_not_awaited()

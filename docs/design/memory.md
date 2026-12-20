@@ -29,7 +29,7 @@
 
 ## 대화에서 쓰는 법
 
-1. 웹 서버가 턴의 사용자 번호를 넘긴다: `Conversations.start(model, thread_id, effort, user=...)`. 로그인을 정하기 전까지는 첫 관리자다(`Application.page_user()`, [대화 기록](conversation-history.md#대화-기록-69)). `Assistant`의 대화 함수(`ask`, `retry`, `resume`과 `stream_` 셋)도 `user`를 받는다. 기존 호출은 그대로 동작한다.
+1. 웹 서버가 턴의 사용자 번호를 넘긴다: `Conversations.start(model, thread_id, effort, user=...)`. 로그인한 사용자이고, 개발 모드에서는 첫 관리자다(`Application.page_user()`, [대화 기록](conversation-history.md#대화-기록-69)). `Assistant`의 대화 함수(`ask`, `retry`, `resume`과 `stream_` 셋)도 `user`를 받는다. 기존 호출은 그대로 동작한다.
 2. 턴이 시작될 때 그 사용자의 설정을 한 번 읽어 실행 정보(`TaskContext.user`, `preferences`)에 담는다. prehook 뒤, 작업 안에서 읽으므로 DB 오류가 나도 posthook이 실패를 기록한다 ([훅](hooks.md#실행기)).
 3. `SystemPromptMiddleware`가 모델을 부를 때마다 설정을 시스템 프롬프트의 `<memory>` 칸에 **자료**로 넣는다 ([시스템 프롬프트](system-prompt.md)).
 
@@ -61,6 +61,5 @@ vuln-agent memory clear --user <로그인>
 
 ## 아직 하지 않은 것
 
-- **로그인한 사용자로 바꾸기:** 웹에는 아직 로그인이 없어서(WEB-01) 웹 대화는 첫 관리자의 설정을 쓰고 저장한다. 로그인이 생기면 채팅 경로가 로그인한 사용자 번호를 넘긴다 (#29).
-- **웹에서 자기 설정 보기와 지우기:** 모델 도구가 아니라 API로 만든다. 로그인과 함께 한다 (#29).
+- **웹에서 자기 설정 보기와 지우기:** 모델 도구가 아니라 API로 만든다. 설정 화면에 더한다 (#29).
 - **언어 목록:** `ko`, `en`으로 시작한다. 늘리려면 `PREFERENCE_CHOICES`에 더한다.
