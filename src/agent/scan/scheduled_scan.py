@@ -61,14 +61,14 @@ class ScheduledScan:
         With `collect` off, only the vulnerability data is updated and the latest snapshots are
         evaluated again, without connecting to any server (OPS-01, CHK-06).
 
-        Without channels, and without anyone to post to in the chat, it raises NoRecipientError
-        before it scans: results nobody heard of would be saved as told.
+        Without anyone to tell (`can_tell`), it raises NoRecipientError before it scans: results
+        nobody heard of would be saved as told.
         """
         channels = list(channels)
-        if not channels and (self.chat is None or not self.chat.can_post()):
+        if not self.can_tell(channels):
             raise NoRecipientError(
-                "Nobody would hear of the results: choose a notification channel, or make an"
-                " administrator to post them in the chat"
+                "Nobody would hear of the results: choose a notification channel, or have an"
+                " administrator receive them in the chat's main conversation"
             )
         try:
             names = [server.name for server in self.servers.all()]
@@ -107,6 +107,10 @@ class ScheduledScan:
         if unrecorded is not None:
             raise unrecorded
         return reports
+
+    def can_tell(self, channels: Sequence[str]) -> bool:
+        """Whether anyone would hear of the results: a channel, or someone to post to in the chat."""
+        return bool(channels) or (self.chat is not None and self.chat.can_post())
 
     def _suppressions(self, server: str) -> list[Suppression]:
         return [] if self.suppressions is None else self.suppressions.for_server(server)

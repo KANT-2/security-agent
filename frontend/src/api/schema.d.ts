@@ -140,6 +140,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Settings */
+        get: operations["read_settings_api_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Results
+         * @description Receive scheduled scan results in the main conversation, or stop (WEB-02).
+         *
+         *     Results told while stopped are not posted later. With nobody receiving them and no
+         *     channel, the scheduled scan waits until someone does (OPS-01).
+         */
+        post: operations["choose_results_api_settings_results_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/checks": {
         parameters: {
             query?: never;
@@ -710,6 +750,14 @@ export interface components {
             note: string;
         };
         /**
+         * ResultChoice
+         * @description Whether the user receives scheduled scan results in their main conversation (WEB-02).
+         */
+        ResultChoice: {
+            /** Receive */
+            receive: boolean;
+        };
+        /**
          * ResumeRequest
          * @description Continue a conversation, with the answers to its pending questions by request id.
          *
@@ -764,6 +812,10 @@ export interface components {
          *     `interval_hours` is None when this web server runs no scheduled scans. `next_at` is when the
          *     next is due, None before the first. `running` is true from a scan's start until it ends;
          *     `last_failure` is the type of the error the latest ended scan failed with, or empty.
+         *
+         *     `receiving` is whether this user receives the results here. `paused` is true while scans wait
+         *     because nobody would hear of their results: no channel, and nobody receiving them (OPS-01).
+         *     `next_at` is then None.
          */
         ScanActivity: {
             /** Servers */
@@ -780,6 +832,10 @@ export interface components {
             last_ended_at: string | null;
             /** Last Failure */
             last_failure: string;
+            /** Receiving */
+            receiving: boolean;
+            /** Paused */
+            paused: boolean;
         };
         /**
          * ServerForm
@@ -987,6 +1043,23 @@ export interface components {
          * @enum {string}
          */
         UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed" | "not covered";
+        /**
+         * UserSettings
+         * @description The settings page of the page's user (WEB-01), with what they change.
+         *
+         *     `receive_results` is whether scheduled scan results are posted in the user's main
+         *     conversation (WEB-02). `channels` are the notification channels that tell them too, and
+         *     `interval_hours` how often this server scans, None when it runs no scheduled scans: with
+         *     nobody receiving results and no channel, the scan waits (OPS-01).
+         */
+        UserSettings: {
+            /** Receive Results */
+            receive_results: boolean;
+            /** Channels */
+            channels: string[];
+            /** Interval Hours */
+            interval_hours: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1241,6 +1314,59 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+        };
+    };
+    choose_results_api_settings_results_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
                 };
             };
             /** @description Validation Error */

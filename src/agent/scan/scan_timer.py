@@ -26,6 +26,10 @@ class ScanTimer:
     again early, and a scan still running makes the next wait. A scan longer than the interval is
     followed by the next at once. A failed scan tells the channels itself (ScheduledScan) and is
     recorded here; the timer goes on. It needs no model and no open browser.
+
+    While nobody would hear of the results, such as when the only user stopped receiving them in
+    the chat and there is no channel, a due scan waits without being recorded, and starts once
+    someone would (OPS-01, WEB-02).
     """
 
     def __init__(
@@ -66,6 +70,8 @@ class ScanTimer:
             elapsed = self.runs.since_last_start()
             if elapsed is not None and elapsed < self.interval:
                 return (self.interval - elapsed).total_seconds()
+            if not self.scan.can_tell(self.channels):
+                return RETRY_SECONDS
             # Results and notifications are kept in monthly partitions, which must exist.
             self.database.ensure_partitions()
             self.runs.started()

@@ -12,6 +12,8 @@ const ACTIVITY = {
   last_started_at: '2026-12-19T12:00:00Z',
   last_ended_at: '2026-12-19T12:05:00Z',
   last_failure: '',
+  receiving: true,
+  paused: false,
 }
 const MAIN = { thread_id: 'main1', latest_result_id: 7, activity: ACTIVITY }
 const FOUND = {
@@ -154,6 +156,22 @@ it('shows what the scheduled scan does above the main conversation', async () =>
   expect(line).toHaveTextContent('서버 2대')
   expect(line).toHaveTextContent('다음')
   expect(line).toHaveTextContent('마지막 점검')
+})
+
+it('says when results do not come here, and when scans wait for nobody to hear them', async () => {
+  // OPS-01: a channel still tells the results; without one the scan waits.
+  serve({ ...MAIN, activity: { ...ACTIVITY, receiving: false } }, () => [FOUND])
+  window.history.pushState(null, '', '#/c/main1')
+  show()
+  const line = await screen.findByLabelText('정기 점검 상태')
+  expect(line).toHaveTextContent('3시간마다 정기 점검')
+  expect(line).toHaveTextContent('이 대화로 결과를 받지 않음')
+
+  Source.all[0].send('main', { ...MAIN, activity: { ...ACTIVITY, receiving: false, paused: true, next_at: null } })
+  await waitFor(() => expect(line).toHaveTextContent('정기 점검 멈춤: 결과를 받는 곳이 없습니다'))
+  expect(line).not.toHaveTextContent('3시간마다')
+  expect(line).not.toHaveTextContent('다음')
+  expect(line).not.toHaveTextContent('이 대화로 결과를 받지 않음')
 })
 
 it('adds a result posted while the page is open without reloading', async () => {

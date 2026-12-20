@@ -432,6 +432,10 @@ textarea {
   color: var(--ink-soft);
 }
 
+.sidebar-settings {
+  margin-bottom: 0.5rem;
+}
+
 .sidebar-note {
   padding: 0.7rem 1rem;
   border-top: 1px solid var(--rule);
@@ -1300,6 +1304,74 @@ textarea {
   margin-top: 0.6rem;
   font-size: var(--step--1);
   color: var(--alarm);
+}
+
+/* One setting of the settings page: a switch with its name and what it does. */
+.setting {
+  display: flex;
+  gap: 0.9rem;
+  align-items: flex-start;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.setting input[role='switch'] {
+  position: relative;
+  flex: none;
+  width: 2.3rem;
+  height: 1.3rem;
+  margin: 0.1rem 0 0;
+  border-radius: 999px;
+  background: var(--rule);
+  cursor: pointer;
+  transition: background 0.15s;
+  appearance: none;
+}
+
+.setting input[role='switch']::before {
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  content: '';
+  transition: transform 0.15s;
+}
+
+.setting input[role='switch']:checked {
+  background: var(--form);
+}
+
+.setting input[role='switch']:checked::before {
+  transform: translateX(1rem);
+}
+
+.setting input[role='switch']:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.setting-text {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.setting-name {
+  font-weight: 600;
+}
+
+.setting-help {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.setting-effect {
+  margin-top: 0.6rem;
 }
 
 /* The warning before going to an address a model wrote, a page on its own (#133). */

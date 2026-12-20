@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from datetime import timedelta
 from typing import Any
@@ -54,6 +54,7 @@ def chat_router(
     availability: ModelAvailability,
     scan_hours: float | None = None,
     poll_seconds: float = POLL_SECONDS,
+    scan_channels: Sequence[str] = (),
 ) -> APIRouter:
     """Conversations, streamed as server-sent events while the model writes (WEB-01).
 
@@ -70,7 +71,7 @@ def chat_router(
     message after new results gives them to the model. `/main/events` tells an open page,
     every `poll_seconds`, when a result is posted or the scheduled scan's state changes; the
     scan may run in another process. `scan_hours` is how often this server runs scheduled
-    scans, or None when it runs none.
+    scans, or None when it runs none, and `scan_channels` the channels that tell their results.
     """
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     history = ConversationHistory(checkpointer)
@@ -83,7 +84,7 @@ def chat_router(
         return MainConversationInfo(
             thread_id=conversation.thread_id,
             latest_result_id=mains.latest(conversation),
-            activity=_activity(application, scan_hours),
+            activity=_activity(application, user, scan_hours, scan_channels),
         )
 
     @router.get("")
@@ -210,10 +211,13 @@ async def _pause(seconds: float) -> bool:
     return True
 
 
-def _activity(application: Application, scan_hours: float | None) -> ScanActivity:
+def _activity(
+    application: Application, user: int, scan_hours: float | None, channels: Sequence[str]
+) -> ScanActivity:
     latest = application.scan_runs.latest()
+    paused = scan_hours is not None and not application.scheduled_scan.can_tell(channels)
     next_at = None
-    if scan_hours is not None and latest is not None:
+    if scan_hours is not None and latest is not None and not paused:
         next_at = latest.started_at + timedelta(hours=scan_hours)
     return ScanActivity(
         servers=len(application.servers.all()),
@@ -223,6 +227,8 @@ def _activity(application: Application, scan_hours: float | None) -> ScanActivit
         last_started_at=latest.started_at if latest else None,
         last_ended_at=latest.ended_at if latest else None,
         last_failure=latest.failure if latest else "",
+        receiving=application.result_deliveries.receives(user),
+        paused=paused,
     )
 
 

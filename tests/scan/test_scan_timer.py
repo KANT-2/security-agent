@@ -104,6 +104,19 @@ def test_a_scan_longer_than_the_interval_is_followed_at_once(timer, scan, databa
     scan.run.assert_awaited_once()
 
 
+def test_a_due_scan_waits_unrecorded_while_nobody_would_hear(timer, scan, database):
+    """OPS-01, WEB-02: such as when the only user stopped results and there is no channel."""
+    scan.can_tell.return_value = False
+    assert asyncio.run(timer().run_if_due()) == RETRY_SECONDS
+    scan.can_tell.assert_called_once_with(["email"])
+    scan.run.assert_not_awaited()
+    assert events(database) == []
+    # Once someone would, the scan overdue starts at once.
+    scan.can_tell.return_value = True
+    asyncio.run(timer().run_if_due())
+    scan.run.assert_awaited_once_with(["email"])
+
+
 def test_a_failed_scan_is_recorded_and_the_timer_goes_on(timer, scan, database):
     """The scan tells the channels itself; the run log keeps the error's type only."""
     scan.run.side_effect = OSError("web1.internal: the secret is hunter2")

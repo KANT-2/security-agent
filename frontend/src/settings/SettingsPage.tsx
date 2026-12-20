@@ -1,0 +1,91 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ApiError, getJson, postJson, type UserSettings } from '../api/client'
+
+/**
+ * The page user's settings (WEB-01). Only this page changes them, never the model (AGT-04): with
+ * nobody receiving scheduled scan results and no notification channel, the scan waits (OPS-01).
+ */
+export function SettingsPage() {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => getJson<UserSettings>('/api/settings'),
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+  })
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+
+  async function receive(next: boolean) {
+    const current = settings.data
+    if (!current) return
+    if (!next && current.interval_hours !== null && current.channels.length === 0) {
+      if (!window.confirm(t('settings.results.confirmPause'))) return
+    }
+    setSaving(true)
+    setFailed(null)
+    try {
+      const saved = await postJson<UserSettings>('/api/settings/results', { receive: next })
+      client.setQueryData(['settings'], saved)
+      // The main conversation's activity line says whether results come and scans wait.
+      await client.invalidateQueries({ queryKey: ['main'] })
+    } catch (e) {
+      setFailed(t('settings.failedSave', { reason: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const noUser = settings.error instanceof ApiError && settings.error.status === 404
+  return (
+    <div className="page">
+      <h1>{t('settings.title')}</h1>
+      <p className="page-lead">{t('settings.lead')}</p>
+      <section aria-labelledby="settings-results">
+        <h2 id="settings-results">{t('settings.results.title')}</h2>
+        {settings.isPending && <p className="page-note">{t('settings.loading')}</p>}
+        {noUser && <p className="page-note">{t('settings.noUser')}</p>}
+        {settings.isError && !noUser && (
+          <p role="alert" className="page-error">
+            {t('settings.failed', { reason: settings.error.message })}
+          </p>
+        )}
+        {settings.data && (
+          <>
+            <label className="setting">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={settings.data.receive_results}
+                disabled={saving}
+                onChange={(event) => void receive(event.target.checked)}
+              />
+              <span className="setting-text">
+                <span className="setting-name">{t('settings.results.receive')}</span>
+                <span className="setting-help">{t('settings.results.help')}</span>
+              </span>
+            </label>
+            <p className="page-note setting-effect">{effect(settings.data, t)}</p>
+          </>
+        )}
+        {failed && (
+          <p role="alert" className="page-error">
+            {failed}
+          </p>
+        )}
+      </section>
+    </div>
+  )
+}
+
+/** What the choice does to the scheduled scan, with this server's channels (OPS-01). */
+function effect(settings: UserSettings, t: ReturnType<typeof useTranslation>['t']): string {
+  const hours = settings.interval_hours
+  if (hours === null) return t('settings.results.noScans')
+  if (settings.channels.length > 0) {
+    return t('settings.results.withChannels', { channels: settings.channels.join(', '), hours })
+  }
+  return settings.receive_results ? t('settings.results.onlyHere', { hours }) : t('settings.results.paused', { hours })
+}

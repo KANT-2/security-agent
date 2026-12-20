@@ -19,6 +19,7 @@ export type MainConversationInfo = components['schemas']['MainConversationInfo']
 export type ScanActivity = components['schemas']['ScanActivity']
 export type PostedResult = components['schemas']['PostedResult']
 export type ServerReport = components['schemas']['ServerReport']
+export type UserSettings = components['schemas']['UserSettings']
 
 // The server refuses changes without this header, which other sites cannot send (CSRF).
 const GUARD = { 'X-Vuln-Agent': '1' }
