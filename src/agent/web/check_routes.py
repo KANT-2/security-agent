@@ -39,6 +39,15 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
     def list_checks() -> list[CheckSummary]:
         return [summary(check) for check in checks.all()]
 
+    @router.get("/all-servers")
+    def checks_of_all_servers() -> list[CheckSummary]:
+        """The versions applied to all servers, to offer for a server registered later (SRV-04).
+
+        None reaches a new server on its own: the page asks the administrator, who applies each
+        one there with `activate`.
+        """
+        return [summary(check) for check in checks.activated_on_all_servers()]
+
     @router.get("/{name}/{version}")
     def show_check(name: str, version: int) -> CheckDetail:
         """The source, the previous version to compare with, and the examples (SRV-04)."""

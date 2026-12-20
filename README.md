@@ -116,6 +116,7 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 
 ```bash
 # 서버 등록. 호스트 키 지문을 확인한 뒤 저장하고, 바로 접속 시험을 합니다.
+# 모든 서버에 적용한 점검이 있으면 이 서버에도 적용할지 하나씩 묻습니다.
 # 명령줄에서는 이미 있는 키의 위치를 줍니다. 웹 화면에서는 에이전트가 키를 만듭니다.
 vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 

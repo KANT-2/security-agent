@@ -392,6 +392,18 @@ def test_check_is_activated_on_one_server_or_all(application, checks, body, serv
     checks.activate.assert_called_once_with("ports", 2, server, actor=None)
 
 
+def test_checks_of_all_servers_are_listed_for_a_new_server(application, checks):
+    """SRV-04: the page asks about them when a server is registered. Listing applies none."""
+    checks.activated_on_all_servers.return_value = [Check("ports", "v2", Author.MODEL, 2)]
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
+    assert client.get("/api/checks/all-servers").json() == [
+        {"name": "ports", "version": 2, "author": "model", "activation": "active on web1"}
+    ]
+    checks.activate.assert_not_called()
+
+
 def test_unregistered_server_cannot_be_named(application, checks):
     client = TestClient(
         create_app(application, hosts=["testserver"], production=False), headers=GUARD

@@ -51,7 +51,21 @@ async def add_server(app: Application, args: argparse.Namespace) -> None:
         Server(args.name, args.address, args.user, key_path, host_key.public_key, args.port)
     )
     print(f"Registered {args.name}")
+    _offer_checks_of_all_servers(app, args.name)
     await _test_connection(app, args.name)
+
+
+def _offer_checks_of_all_servers(app: Application, server: str) -> None:
+    """Ask whether each check applied to all servers applies to the new server too (SRV-04).
+
+    None is applied unasked: "all servers" were the servers registered when it was chosen.
+    """
+    for check in app.checks.activated_on_all_servers():
+        shown = f"{_shown(check.name)} version {check.version}"
+        question = f"Check {shown} is applied to all servers. Apply it to {server} too? [yes/no] "
+        if input(question).strip().lower() == "yes":
+            app.checks.activate(check.name, check.version, server)
+            print(f"Applied {shown} to {server}")
 
 
 async def test_server(app: Application, args: argparse.Namespace) -> None:

@@ -294,6 +294,15 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     }
     return json({ server: name, connected: true, system: 'Debian GNU/Linux 12 (bookworm)', kernel: '6.1.0-21-amd64', reason: null, detail: null })
   }
+  // Checks applied to all servers, which a server registered later is asked about (SRV-04).
+  if (path === '/api/checks/all-servers') {
+    return json([
+      { name: 'ssh_password_login', version: 3, author: 'model', activation: 'active on db1, web1' },
+      { name: 'telnet_open', version: 1, author: 'model', activation: 'active on db1, web1' },
+    ])
+  }
+  const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
+  if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
   if (path === '/api/checks/telnet_open/2') return json(DETAIL)
   if (path === '/api/checks/telnet_open/2/activate') {
     decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
