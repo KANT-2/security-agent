@@ -1,12 +1,17 @@
 """Version order of each package manager, from the cases their own tests use (VUL-02)."""
 
+import time
+
 import pytest
 
 from agent.ecosystems.apk_version import compare_apk
+from agent.ecosystems.composer_version import compare_composer
 from agent.ecosystems.dpkg_version import compare_dpkg
 from agent.ecosystems.npm_version import compare_npm
+from agent.ecosystems.nuget_version import compare_nuget
 from agent.ecosystems.pypi_version import compare_pypi
 from agent.ecosystems.rpm_version import compare_rpm
+from agent.ecosystems.rubygems_version import compare_rubygems
 
 
 def order(compare, first, second):
@@ -141,6 +146,78 @@ def test_npm_order(first, second, expected):
 
 
 @pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("1.0", "1.0.0", 0),
+        ("1.0", "1.0.a", 1),
+        ("1.8.2", "0.0.0", 1),
+        ("1.8.2", "1.8.2.a", 1),
+        ("1.8.2.b", "1.8.2.a", 1),
+        ("1.8.2.a10", "1.8.2.a9", 1),
+        ("0.beta.1", "0.0.beta.1", 0),
+        ("0.0.beta", "0.0.beta.1", -1),
+        ("0.0.beta", "0.beta.1", -1),
+        ("5.a", "5.0.0.rc2", -1),
+        ("5.x", "5.0.0.rc2", 1),
+        ("1.0.0-beta", "1.0.0.pre.beta", 0),
+        ("1.15.4", "1.15.6", -1),
+        ("1.16.0", "1.15.6", 1),
+        ("1.10", "1.9", 1),
+    ],
+)
+def test_rubygems_order(first, second, expected):
+    """The cases of RubyGems' own test of Gem::Version#<=>, and gems' real versions."""
+    assert order(compare_rubygems, first, second) == expected
+
+
+@pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("v5.4.21", "5.4.21", 0),
+        ("1.0", "1.0.0.0", 0),
+        ("6.5.7", "6.5.8", -1),
+        ("7.4.4", "7.4.3", 1),
+        ("1.0.0.1", "1.0.0", 1),
+        ("1.0.0-alpha", "1.0.0-beta", -1),
+        ("1.0.0-beta2", "1.0.0-RC1", -1),
+        ("1.0.0-RC1", "1.0.0", -1),
+        ("1.0.0RC1", "1.0.0-rc1", 0),
+        ("1.0.0-RC", "1.0.0-RC1", -1),
+        ("1.0.0-beta.2", "1.0.0-beta.11", -1),
+        ("1.0.0", "1.0.0-p1", -1),
+        ("1.0.0-patch1", "1.0.0-pl1", 0),
+        ("1.0.0+build.2", "1.0.0", 0),
+        ("2023.01.15", "2023.02.01", -1),
+    ],
+)
+def test_composer_order(first, second, expected):
+    """Composer normalizes versions, then PHP's version_compare orders them."""
+    assert order(compare_composer, first, second) == expected
+
+
+@pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("13.0.1", "13.0.1", 0),
+        ("12.0.3", "13.0.1", -1),
+        ("1.0", "1.0.0.0", 0),
+        ("1", "1.0.0", 0),
+        ("4.0.0.1", "4.0.0", 1),
+        ("1.0.0-rc.1", "1.0.0", -1),
+        ("1.0.0-RC.1", "1.0.0-rc.1", 0),
+        ("1.0.0-alpha", "1.0.0-alpha.1", -1),
+        ("1.0.0-beta.2", "1.0.0-beta.11", -1),
+        ("10.0.1-beta1", "10.0.1", -1),
+        ("8.0.0-preview.1.23110.8", "8.0.0-rc.1.23419.4", -1),
+        ("1.0.0+build.1", "1.0.0+build.2", 0),
+    ],
+)
+def test_nuget_order(first, second, expected):
+    """NuGet.Versioning: up to four numbers, and labels in any case."""
+    assert order(compare_nuget, first, second) == expected
+
+
+@pytest.mark.parametrize(
     "compare, version",
     [
         (compare_dpkg, ""),
@@ -154,8 +231,34 @@ def test_npm_order(first, second, expected):
         (compare_pypi, "not a version"),
         (compare_npm, "1.0"),
         (compare_npm, "latest"),
+        (compare_rubygems, ""),
+        (compare_rubygems, "1.0 beta"),
+        (compare_rubygems, "v1.0"),
+        (compare_composer, ""),
+        (compare_composer, "latest"),
+        (compare_nuget, ""),
+        (compare_nuget, "v1.0"),
+        (compare_nuget, "1.0.0.0.0"),
     ],
 )
 def test_what_is_not_a_version_is_refused(compare, version):
     with pytest.raises(ValueError):
         compare(version, version)
+
+
+@pytest.mark.parametrize(
+    "version", ["dev-main", "dev-master", "1.0.x-dev", "2.0.0-dev+abc", "master"]
+)
+def test_composer_dev_versions_are_not_compared(version):
+    """A dev version is a branch at some commit: no range can place it, so it stays unknown."""
+    with pytest.raises(ValueError):
+        compare_composer(version, "1.0.0")
+
+
+def test_composer_refuses_a_version_built_to_backtrack_at_once():
+    """Versions come from servers. Without Composer's possessive patterns this one takes seconds,
+    and each further digit doubles that."""
+    started = time.monotonic()
+    with pytest.raises(ValueError):
+        compare_composer("1.0.0-beta" + "1" * 24 + "x", "1.0.0")
+    assert time.monotonic() - started < 1

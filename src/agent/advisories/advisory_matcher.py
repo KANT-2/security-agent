@@ -74,16 +74,20 @@ def _findings(
     A record can list a package more than once in one release: once for each Red Hat repository
     or SUSE module, and for Ubuntu once more in Ubuntu Pro. The version is affected only if it is
     affected in all of them: a fix in any one has reached it.
+
+    A record can also list a package more than once in one OSV ecosystem, as GitHub's records do
+    with one entry for each affected range. Those entries are one list of ranges: the version is
+    affected in that ecosystem if any of them holds it (VUL-04).
     """
     records: dict[str, list[Advisory]] = defaultdict(list)
     for advisory in advisories:
         records[advisory.id].append(advisory)
     findings = []
     for record, entries in sorted(records.items()):
-        ranges = [_affecting(ecosystem, entry, package.version) for entry in entries]
-        if not all(found is not None for found in ranges):
+        holding = _holding(ecosystem, entries, package.version)
+        if holding is None:
             continue
-        fix, fixed = _fix(ecosystem, entries, ranges)
+        fix, fixed = _fix(ecosystem, holding)
         findings.append(
             Finding(
                 server,
@@ -98,6 +102,27 @@ def _findings(
             )
         )
     return findings
+
+
+def _holding(
+    ecosystem: Ecosystem, entries: list[Advisory], version: str
+) -> dict[str, list[AffectedRange]] | None:
+    """The ranges that hold the version in each OSV ecosystem a record names, or None if the
+    version is not affected in one of them."""
+    by_ecosystem: dict[str, list[Advisory]] = defaultdict(list)
+    for entry in entries:
+        by_ecosystem[entry.ecosystem].append(entry)
+    holding: dict[str, list[AffectedRange]] = {}
+    for osv_name, group in sorted(by_ecosystem.items()):
+        affecting = [
+            ranges
+            for entry in group
+            if (ranges := _affecting(ecosystem, entry, version)) is not None
+        ]
+        if not affecting:
+            return None
+        holding[osv_name] = [held for ranges in affecting for held in ranges]
+    return holding
 
 
 def _affecting(
@@ -126,14 +151,14 @@ def _holds(ecosystem: Ecosystem, affected: AffectedRange, version: str) -> bool:
 
 
 def _fix(
-    ecosystem: Ecosystem, entries: list[Advisory], ranges: list[list[AffectedRange] | None]
+    ecosystem: Ecosystem, holding: dict[str, list[AffectedRange]]
 ) -> tuple[FixStatus, str | None]:
     """The lowest fixed version, preferring fixes everyone can install to Ubuntu Pro ones."""
     free: list[str] = []
     paid: list[str] = []
-    for entry, holding in zip(entries, ranges, strict=True):
-        fixes = paid if ecosystem.needs_subscription(entry.ecosystem) else free
-        fixes += [r.fixed for r in holding or () if r.fixed is not None]
+    for osv_name, ranges in holding.items():
+        fixes = paid if ecosystem.needs_subscription(osv_name) else free
+        fixes += [r.fixed for r in ranges if r.fixed is not None]
     by_version = cmp_to_key(ecosystem.compare)
     if free:
         return FixStatus.AVAILABLE, min(free, key=by_version)

@@ -231,6 +231,17 @@ def server_tree(root):
     lodash = root / "srv/web/node_modules/lodash"
     lodash.mkdir(parents=True)
     (lodash / "package.json").write_text('{"name": "lodash", "version": "4.17.20"}')
+    gems = root / "srv/rails/vendor/bundle/ruby/3.2.0/specifications"
+    gems.mkdir(parents=True)
+    (gems / "nokogiri-1.15.5-x86_64-linux.gemspec").write_text("# stub\n")
+    composer = root / "srv/shop/vendor/composer"
+    composer.mkdir(parents=True)
+    guzzle = '{"packages": [{"name": "guzzlehttp/guzzle", "version": "7.4.3"}]}'
+    (composer / "installed.json").write_text(guzzle)
+    api = root / "srv/api"
+    api.mkdir(parents=True)
+    newtonsoft = '{"libraries": {"Newtonsoft.Json/12.0.3": {"type": "package"}}}'
+    (api / "Api.deps.json").write_text(newtonsoft)
 
 
 def collector(root, port):
@@ -289,7 +300,13 @@ def test_scan_leaves_the_server_unchanged(openssh, tmp_path):
     assert (snapshot.facts["app.mode"], snapshot.facts["locked.mode"]) == (0o640, 0)
     assert snapshot.facts["gone.exists"] is False
     found = {(p.ecosystem, p.name, p.version) for p in snapshot.inventory.packages}
-    assert {("PyPI", "requests", "2.30.0"), ("npm", "lodash", "4.17.20")} <= found
+    assert {
+        ("PyPI", "requests", "2.30.0"),
+        ("npm", "lodash", "4.17.20"),
+        ("RubyGems", "nokogiri", "1.15.5"),
+        ("Packagist", "guzzlehttp/guzzle", "7.4.3"),
+        ("NuGet", "Newtonsoft.Json", "12.0.3"),
+    } <= found
 
 
 def test_restricted_key_still_collects(openssh, tmp_path):

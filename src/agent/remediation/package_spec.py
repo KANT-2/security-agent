@@ -15,6 +15,12 @@ _NPM = (
     re.compile(r"(@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*"),
     re.compile(r"[A-Za-z0-9.+-]+"),
 )
+_GEM = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*"), re.compile(r"[A-Za-z0-9.-]+"))
+_COMPOSER = (
+    re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*"),
+    re.compile(r"[A-Za-z0-9._+-]+"),
+)
+_NUGET = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
 _PATTERNS = {
     "Debian": _DEB,
     "Ubuntu": _DEB,
@@ -26,6 +32,9 @@ _PATTERNS = {
     "Alpine": _APK,
     "PyPI": _PYPI,
     "npm": _NPM,
+    "RubyGems": _GEM,
+    "Packagist": _COMPOSER,
+    "NuGet": _NUGET,
 }
 
 

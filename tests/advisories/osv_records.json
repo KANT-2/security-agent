@@ -388,5 +388,132 @@
         ]
       }
     ]
+  },
+  {
+    "id": "GHSA-xc9x-jj77-9p9j",
+    "modified": "2026-11-17T07:11:36.432618346Z",
+    "summary": "Nokogiri update packaged libxml2 to v2.12.5 to resolve CVE-2024-25062",
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "RubyGems",
+          "name": "nokogiri"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "1.16.0"
+              },
+              {
+                "fixed": "1.16.2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "RubyGems",
+          "name": "nokogiri"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "1.15.6"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "GHSA-w248-ffj2-4v5q",
+    "modified": "2025-12-10T23:40:57.755467Z",
+    "aliases": [
+      "BIT-drupal-2022-31042",
+      "BIT-drupal-2022-31043",
+      "CVE-2022-31042",
+      "CVE-2022-31043",
+      "DRUPAL-CORE-2022-011",
+      "GHSA-f2wf-25xc-69c9"
+    ],
+    "summary": "Fix failure to strip Authorization header on HTTP downgrade",
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Packagist",
+          "name": "guzzlehttp/guzzle"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "4.0.0"
+              },
+              {
+                "fixed": "6.5.7"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Packagist",
+          "name": "guzzlehttp/guzzle"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "7.0.0"
+              },
+              {
+                "fixed": "7.4.4"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "GHSA-5crp-9r3c-p9vr",
+    "modified": "2026-07-08T06:53:11.583483075Z",
+    "aliases": [
+      "CVE-2024-21907"
+    ],
+    "summary": "Improper Handling of Exceptional Conditions in Newtonsoft.Json",
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "NuGet",
+          "name": "Newtonsoft.Json"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "13.0.1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 ]

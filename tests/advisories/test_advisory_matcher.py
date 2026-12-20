@@ -34,6 +34,9 @@ CASES = {
     "Alpine": ("Alpine:v3.20", "openssh", "9.7_p1-r3", "9.7_p1-r4"),
     "PyPI": ("PyPI", "requests", "2.30.0", "2.31.0"),
     "npm": ("npm", "lodash", "4.17.20", "4.17.21"),
+    "RubyGems": ("RubyGems", "nokogiri", "1.15.5", "1.15.6"),
+    "Packagist": ("Packagist", "guzzlehttp/guzzle", "7.4.3", "7.4.4"),
+    "NuGet": ("NuGet", "Newtonsoft.Json", "12.0.3", "13.0.1"),
 }
 
 
@@ -161,6 +164,55 @@ def test_only_reported_versions_are_malicious(osv, matcher):
     ]
 
 
+@pytest.mark.parametrize("release", ["RubyGems", "NuGet", "Packagist"])
+def test_malicious_packages_are_found_in_the_other_ecosystems(osv, matcher, release):
+    """OSV has malicious package records for RubyGems and NuGet too (VUL-05)."""
+    name = "evil/evil" if release == "Packagist" else "evil"
+    load(osv, matcher, release, osv.record("MAL-2026-3", release, name))
+    found = report(matcher, Package(release, name, "1.0.0", "/srv/app"))
+    assert [(f.advisory_id, f.malicious, f.location) for f in found.findings] == [
+        ("MAL-2026-3", True, "/srv/app")
+    ]
+
+
+@pytest.mark.parametrize(
+    "release, written, recorded",
+    [
+        ("NuGet", "newtonsoft.json", "Newtonsoft.Json"),
+        ("Packagist", "GuzzleHttp/Guzzle", "guzzlehttp/guzzle"),
+    ],
+)
+def test_nuget_and_packagist_names_are_matched_in_any_case(matcher, release, written, recorded):
+    """Their registries do not tell names apart by case."""
+    version = CASES[release][2]
+    found = report(matcher, Package(release, written, version))
+    assert [(f.package, f.version) for f in found.findings] == [(written, version)]
+
+
+def test_ruby_gem_names_keep_their_case(osv, matcher):
+    """RubyGems took names that differ only in case, and OSV keeps them as they are."""
+    load(osv, matcher, "RubyGems", osv.record("GHSA-4", "RubyGems", "RedCloth", "4.3.3"))
+    assert len(report(matcher, Package("RubyGems", "RedCloth", "4.2.9")).findings) == 1
+    assert report(matcher, Package("RubyGems", "redcloth", "4.2.9")).findings == ()
+
+
+def test_composer_dev_version_with_a_record_is_unknown(matcher):
+    """A branch such as dev-main may hold the vulnerable code: it is not taken for safe."""
+    found = report(
+        matcher,
+        Package("Packagist", "guzzlehttp/guzzle", "dev-master", "/var/www/app/vendor"),
+        Package("Packagist", "monolog/monolog", "dev-main", "/var/www/app/vendor"),
+    )
+    assert found.findings == ()
+    assert found.unknowns == (
+        Unknown(
+            "Packagist guzzlehttp/guzzle dev-master",
+            UnknownReason.INCOMPLETE,
+            "the version cannot be compared",
+        ),
+    )
+
+
 def test_python_names_are_matched_however_they_are_written(osv, matcher):
     """PEP 503: the folder says PyYAML, the record pyyaml (VUL-04)."""
     load(osv, matcher, "PyPI", osv.record("GHSA-8q59-q68h-6hv4", "PyPI", "pyyaml", "5.4"))
@@ -184,10 +236,63 @@ def test_each_location_of_a_library_is_reported(matcher):
     ]
 
 
-def test_records_of_other_ecosystems_are_left_out(matcher):
-    """The lodash record also names a Ruby gem, which nothing here reads."""
-    assert matcher.store.find("RubyGems", "lodash-rails") == []
+def test_records_are_kept_for_each_ecosystem_they_name(matcher):
+    """The lodash record also names a Ruby gem: each is kept under its own ecosystem."""
+    assert [a.id for a in matcher.store.find("RubyGems", "lodash-rails")] == ["GHSA-35jh-r3h4-6jhm"]
+    assert matcher.store.find("npm", "lodash-rails") == []
     assert [a.id for a in matcher.store.find("npm", "lodash-es")] == ["GHSA-35jh-r3h4-6jhm"]
+
+
+def test_records_of_other_ecosystems_are_left_out(osv, matcher):
+    """A record that also names a Maven package, which nothing here reads."""
+    record = osv.record("GHSA-2", "npm", "jackson-js", "1.1.0")
+    record["affected"].append(
+        osv.record("X", "Maven", "com.fasterxml.jackson.core:jackson-databind", "2.9.10")[
+            "affected"
+        ][0]
+    )
+    load(osv, matcher, "npm", record)
+    assert matcher.store.find("Maven", "com.fasterxml.jackson.core:jackson-databind") == []
+    assert [a.id for a in matcher.store.find("npm", "jackson-js")] == ["GHSA-2"]
+
+
+@pytest.mark.parametrize(
+    "release, package, versions",
+    [
+        (
+            "Packagist",
+            "guzzlehttp/guzzle",
+            {"3.9.0": None, "6.5.6": "6.5.7", "6.5.7": None, "7.4.3": "7.4.4", "7.4.4": None},
+        ),
+        (
+            "RubyGems",
+            "nokogiri",
+            {"1.15.5": "1.15.6", "1.15.6": None, "1.16.1": "1.16.2", "1.16.2": None},
+        ),
+    ],
+)
+def test_ranges_in_entries_of_their_own_are_all_checked(matcher, release, package, versions):
+    """GitHub's records list a package once for each affected range (VUL-04).
+
+    Each entry is a range of the same list, not a repository whose fix would count for all.
+    """
+    found = report(matcher, *(Package(release, package, version) for version in versions))
+    assert {f.version: f.fixed_version for f in found.findings} == {
+        version: fixed for version, fixed in versions.items() if fixed
+    }
+    assert found.unknowns == ()
+
+
+def test_split_ranges_count_for_python_and_npm_too(osv, matcher):
+    """The same holds for the ecosystems matched before: a version in the second range."""
+    record = osv.record("GHSA-3", "npm", "split", "6.5.7", "4.0.0")
+    record["affected"].append(osv.record("X", "npm", "split", "7.4.4", "7.0.0")["affected"][0])
+    load(osv, matcher, "npm", record)
+    found = report(matcher, *(Package("npm", "split", v) for v in ("6.5.6", "7.4.3", "7.4.4")))
+    assert [(f.version, f.fixed_version) for f in found.findings] == [
+        ("6.5.6", "6.5.7"),
+        ("7.4.3", "7.4.4"),
+    ]
 
 
 def test_same_input_gives_the_same_report(matcher):

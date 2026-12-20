@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 확정 |
 | 구현 단계 | 3b, 7 |
-| 구현 상황 | 일부. Python(PEP 440)과 npm(SemVer 2.0) 완료. 다른 생태계는 VUL-03을 따라 넓힌다 |
+| 구현 상황 | 일부. Python(PEP 440), npm(SemVer 2.0), Ruby(`Gem::Version`), PHP(Composer), .NET(NuGet.Versioning) 완료. 다른 생태계는 VUL-03을 따라 넓힌다 |
 
 ## 요구사항
 
@@ -26,8 +26,10 @@
 ## 인수 기준
 
 - [x] Python과 npm에서 취약한 버전과 수정된 버전을 구분한다.
-- [x] 취약한 범위가 여러 구간으로 나뉜 취약점을 정확히 판정한다.
+- [x] Ruby, PHP, .NET에서 취약한 버전과 수정된 버전을 구분한다.
+- [x] 취약한 범위가 여러 구간으로 나뉜 취약점을 정확히 판정한다. GitHub 레코드처럼 구간마다 항목을 따로 둔 것도 포함한다.
 - [x] Debian의 `python3-requests`처럼 배포판이 설치한 라이브러리는 PyPI 자료로 판정하지 않는다.
+- [x] Debian의 `ruby-*`, Ubuntu의 `dotnet8`처럼 배포판이 설치한 라이브러리는 RubyGems, NuGet 자료로 판정하지 않는다.
 
 ## 미정 사항
 

@@ -1,11 +1,22 @@
 import re
 from collections.abc import Callable
 
+from agent.ecosystems.composer_version import compare_composer
 from agent.ecosystems.ecosystem import Ecosystem
 from agent.ecosystems.npm_version import compare_npm
+from agent.ecosystems.nuget_version import compare_nuget
 from agent.ecosystems.pypi_version import compare_pypi
+from agent.ecosystems.rubygems_version import compare_rubygems
 
-_COMPARE: dict[str, Callable[[str, str], int]] = {"PyPI": compare_pypi, "npm": compare_npm}
+_COMPARE: dict[str, Callable[[str, str], int]] = {
+    "PyPI": compare_pypi,
+    "npm": compare_npm,
+    "RubyGems": compare_rubygems,
+    "Packagist": compare_composer,
+    "NuGet": compare_nuget,
+}
+# Registries whose names do not tell case apart: Packagist's vendor/name and NuGet's IDs.
+_ANY_CASE = frozenset({"Packagist", "NuGet"})
 
 
 class LanguageEcosystem(Ecosystem):
@@ -19,9 +30,13 @@ class LanguageEcosystem(Ecosystem):
 
     def normalize(self, package: str) -> str:
         """PyPI names are compared as PEP 503 normalizes them: Django, django and DJANGO are one.
+        Packagist and NuGet names are compared in lower case: Newtonsoft.Json is newtonsoft.json.
 
-        npm names are kept as they are: the registry once took upper case, and OSV keeps it.
+        npm and RubyGems names are kept as they are: the registries took upper case, and OSV keeps
+        it.
         """
         if self.name == "PyPI":
             return re.sub(r"[-_.]+", "-", package).lower()
+        if self.name in _ANY_CASE:
+            return package.lower()
         return package

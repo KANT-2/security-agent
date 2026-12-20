@@ -16,8 +16,8 @@ _MINUTES = commands.LIBRARY_SEARCH_SECONDS // 60
 
 @dataclass(frozen=True)
 class LibrarySearch:
-    """What a library search printed, as commands.find_python_packages and find_npm_packages
-    describe it (VUL-03).
+    """What a library search printed, as commands.find_python_packages, find_npm_packages and the
+    other library searches describe it (VUL-03).
 
     - `found`: lines that name something found.
     - `files`: (path, contents) of each file the search printed. Contents must not outlive the

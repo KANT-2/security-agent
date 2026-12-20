@@ -2,11 +2,14 @@
 
 from agent.access import OperatingSystem
 from agent.packages.apk_collector import ApkCollector
+from agent.packages.dotnet_collector import DotnetCollector
 from agent.packages.dpkg_collector import DpkgCollector
 from agent.packages.npm_collector import NpmCollector
 from agent.packages.package_collector import PackageCollector
+from agent.packages.php_collector import PhpCollector
 from agent.packages.python_collector import PythonCollector
 from agent.packages.rpm_collector import RpmCollector
+from agent.packages.ruby_collector import RubyCollector
 from agent.packages.unmanaged_collector import UnmanagedCollector
 
 COLLECTORS: dict[str, PackageCollector] = {
@@ -17,6 +20,9 @@ COLLECTORS: dict[str, PackageCollector] = {
         ApkCollector(),
         PythonCollector(),
         NpmCollector(),
+        RubyCollector(),
+        PhpCollector(),
+        DotnetCollector(),
         UnmanagedCollector(),
     )
 }

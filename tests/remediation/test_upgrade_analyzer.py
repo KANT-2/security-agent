@@ -149,10 +149,22 @@ def test_package_with_shell_characters_is_rejected_untested(package, version):
         ("Alpine:v3.19", "py3-pip", "23.3.1-r0"),
         ("PyPI", "Django", "4.2.2"),
         ("npm", "@babel/core", "7.24.0"),
+        ("RubyGems", "aws-sdk-s3", "1.136.0.pre.beta"),
+        ("Packagist", "symfony/http-kernel", "v5.4.21"),
+        ("NuGet", "Microsoft.NETCore.App.Runtime.linux-x64", "8.0.0-rc.1+build"),
     ],
 )
 def test_names_of_each_ecosystem_are_accepted(ecosystem, package, version):
     assert is_safe_package(ecosystem, package, version)
+
+
+@pytest.mark.parametrize("ecosystem", ["RubyGems", "Packagist", "NuGet"])
+def test_ecosystems_without_a_test_image_say_so(ecosystem):
+    """Their names pass, so the reason is the missing image, not the characters."""
+    package = "guzzlehttp/guzzle" if ecosystem == "Packagist" else "rack"
+    impact = _impact(ecosystem, package=package, version="1.0.0", fixed_version="1.0.1")
+    test = UpgradeAnalyzer(ContainerUpgradeTester(FakeRuntime())).test(impact)
+    assert test.simulation == Simulation.unknown(f"no test image for {ecosystem}")
 
 
 def test_no_fixed_version_is_not_simulated():

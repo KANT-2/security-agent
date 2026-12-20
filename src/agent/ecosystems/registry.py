@@ -19,6 +19,9 @@ ECOSYSTEMS: dict[str, Ecosystem] = {
         DistroEcosystem("Alpine", "alpine"),
         LanguageEcosystem("PyPI"),
         LanguageEcosystem("npm"),
+        LanguageEcosystem("RubyGems"),
+        LanguageEcosystem("Packagist"),
+        LanguageEcosystem("NuGet"),
     )
 }
 

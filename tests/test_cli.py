@@ -174,6 +174,8 @@ docker-ce:
 def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab, osv):
     """VUL-01 to VUL-04: packages and libraries are read over SSH and matched against OSV data.
 
+    Libraries of every supported language: Python, npm, Ruby, PHP and .NET.
+
     CHK-07: what nothing here can check is listed apart and leaves the status as it is.
     """
     lab.answers[str(commands.list_dpkg_packages())] = (
@@ -202,11 +204,32 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         0,
         f"\x1e/srv/web/node_modules/lodash/package.json\n{lodash}\n\x1e\n{searched}",
     )
+    gems = "/srv/rails/vendor/bundle/ruby/3.2.0"
+    lab.answers[str(commands.find_ruby_packages(roots))] = (
+        0,
+        f"{gems}/specifications/nokogiri-1.15.5-x86_64-linux.gemspec\n{searched}",
+    )
+    guzzle = '{"packages": [{"name": "guzzlehttp/guzzle", "version": "7.4.3"}]}'
+    lab.answers[str(commands.find_php_packages(roots))] = (
+        0,
+        f"\x1e/var/www/shop/vendor/composer/installed.json\n{guzzle}\n\x1e\n{searched}",
+    )
+    json_net = '{"libraries": {"Newtonsoft.Json/12.0.3": {"type": "package"}}}'
+    lab.answers[str(commands.find_dotnet_packages(roots))] = (
+        0,
+        f"\x1e/srv/api/Api.deps.json\n{json_net}\n\x1e\n{searched}",
+    )
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
     osv.add("Debian", osv.record("DEBIAN-CVE-2025-1", "Debian:12", "glibc", "2.36-9+deb12u4"))
     osv.add("PyPI", osv.record("GHSA-j8r2-6x86-q33q", "PyPI", "requests", "2.31.0", "2.3.0"))
     osv.add("npm", osv.record("GHSA-35jh-r3h4-6jhm", "npm", "lodash", "4.17.21"))
+    osv.add("RubyGems", osv.record("GHSA-xc9x-jj77-9p9j", "RubyGems", "nokogiri", "1.15.6"))
+    osv.add(
+        "Packagist",
+        osv.record("GHSA-w248-ffj2-4v5q", "Packagist", "guzzlehttp/guzzle", "7.4.4", "7.0.0"),
+    )
+    osv.add("NuGet", osv.record("GHSA-5crp-9r3c-p9vr", "NuGet", "Newtonsoft.Json", "13.0.1"))
     app.scanner.updater.client = OsvClient(osv.transport)
     with lab.serving() as server:
         app.register(server)
@@ -218,8 +241,14 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "Vulnerable packages:",
         "  Debian:12 openssh 1:9.2p1-2+deb12u2",
         f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+        "  NuGet Newtonsoft.Json 12.0.3 in /srv/api",
+        "    fixed in 13.0.1: GHSA-5crp-9r3c-p9vr",
+        "  Packagist guzzlehttp/guzzle 7.4.3 in /var/www/shop/vendor",
+        "    fixed in 7.4.4: GHSA-w248-ffj2-4v5q",
         f"  PyPI requests 2.30.0 in {site}",
         "    fixed in 2.31.0: GHSA-j8r2-6x86-q33q",
+        f"  RubyGems nokogiri 1.15.5 in {gems}",
+        "    fixed in 1.15.6: GHSA-xc9x-jj77-9p9j",
         "  npm lodash 4.17.20 in /srv/web/node_modules",
         "    fixed in 4.17.21: GHSA-35jh-r3h4-6jhm",
         "",
@@ -236,14 +265,27 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         str(commands.list_apt_origins()),
         str(commands.find_python_packages(roots)),
         str(commands.find_npm_packages(roots)),
+        str(commands.find_ruby_packages(roots)),
+        str(commands.find_php_packages(roots)),
+        str(commands.find_dotnet_packages(roots)),
         str(commands.list_unmanaged_software()),
     ]
     # Nothing about the server went to OSV (VUL-01).
-    assert sorted(osv.paths()) == ["/Debian/all.zip", "/PyPI/all.zip", "/npm/all.zip"]
+    assert sorted(osv.paths()) == [
+        "/Debian/all.zip",
+        "/NuGet/all.zip",
+        "/Packagist/all.zip",
+        "/PyPI/all.zip",
+        "/RubyGems/all.zip",
+        "/npm/all.zip",
+    ]
     snapshot = app.snapshots.latest("web1")
     assert {p.name for p in snapshot.inventory.packages} == {
         "glibc",
+        "guzzlehttp/guzzle",
         "lodash",
+        "Newtonsoft.Json",
+        "nokogiri",
         "openssh",
         "requests",
     }
@@ -306,8 +348,14 @@ def _vulnerable_openssh(app, lab, osv):
     lab.answers[str(commands.list_unmanaged_software())] = (0, "")
     roots = Server("x", "x", "x", Path("/x"), "x").library_roots
     searched = "".join(f"#searched\t{root}\n" for root in roots)
-    lab.answers[str(commands.find_python_packages(roots))] = (0, searched)
-    lab.answers[str(commands.find_npm_packages(roots))] = (0, searched)
+    for search in (
+        commands.find_python_packages,
+        commands.find_npm_packages,
+        commands.find_ruby_packages,
+        commands.find_php_packages,
+        commands.find_dotnet_packages,
+    ):
+        lab.answers[str(search(roots))] = (0, searched)
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
     return fixed

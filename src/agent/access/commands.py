@@ -188,6 +188,40 @@ def find_npm_packages(roots: Iterable[str]) -> ReadCommand:
     return _library_search(roots, _NPM_PLACE)
 
 
+def find_ruby_packages(roots: Iterable[str]) -> ReadCommand:
+    """Find the installed Ruby gems below the roots, by the names of their specification files.
+
+    Prints the path of each *.gemspec in a directory named specifications, as RubyGems and Bundler
+    keep <home>/specifications/<name>-<version>[-<platform>].gemspec and
+    <home>/specifications/default/... for a Ruby's own gems. Below /usr/lib/ruby, where Debian,
+    Ubuntu and Alpine keep their Ruby's gems, it adds a tab and `cache` if <home>/cache holds the
+    gem's .gem file, which `gem install` keeps and the distributions' packages do not. No file is
+    read, and ruby, gem and bundle never start (VUL-03). See _library_search for the rest of the
+    output.
+    """
+    return _library_search(roots, _RUBY_PLACE)
+
+
+def find_php_packages(roots: Iterable[str]) -> ReadCommand:
+    """Read the vendor/composer/installed.json of each Composer project below the roots.
+
+    Composer lists there every package it installed in the project's vendor directory. At most
+    1 MiB of each is read, and printed as find_npm_packages prints a package.json. php and composer
+    never start (VUL-03). See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _PHP_PLACE)
+
+
+def find_dotnet_packages(roots: Iterable[str]) -> ReadCommand:
+    """Read each *.deps.json below the roots, which lists the packages a .NET application or
+    runtime was built with.
+
+    At most 1 MiB of each is read, and printed as find_npm_packages prints a package.json. dotnet
+    never starts (VUL-03). See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _DOTNET_PLACE)
+
+
 def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     """Run `place` in each root and each local file system mounted below it, at low priority.
 
@@ -242,6 +276,12 @@ _PYTHON_PLACE = r"""LC_ALL=C find "$place" -xdev \
             esac
           done"""
 
+# Prints the file $file between two record separators: its path, then at most 1 MiB of it, with no
+# record separator in it.
+_PRINT_FILE = r"""printf '\036%s\n' "$file"
+            head -c 1048576 "$file" 2>/dev/null | tr -d '\036'
+            printf '\n\036\n'"""
+
 _NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_modules/*' -print 2>&1 |
           while IFS= read -r file; do
             case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
@@ -251,10 +291,35 @@ _NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_m
               */node_modules/@*) case "${parent%/*}" in */node_modules) ;; *) continue ;; esac ;;
               *) continue ;;
             esac
-            printf '\036%s\n' "$file"
-            head -c 1048576 "$file" 2>/dev/null | tr -d '\036'
-            printf '\n\036\n'
+            PRINT_FILE
+          done""".replace("PRINT_FILE", _PRINT_FILE)
+
+_RUBY_PLACE = r"""LC_ALL=C find "$place" -xdev -name '*.gemspec' -path '*/specifications/*' -print 2>&1 |
+          while IFS= read -r line; do
+            case "$line" in
+              /usr/lib/ruby/*/specifications/*)
+                spec=${line##*/}; home=${line%/specifications/*}
+                if [ -e "$home/cache/${spec%.gemspec}.gem" ]; then
+                  printf '%s\tcache\n' "$line"
+                else
+                  printf '%s\t\n' "$line"
+                fi ;;
+              *) printf '%s\n' "$line" ;;
+            esac
           done"""
+
+_PHP_PLACE = r"""LC_ALL=C find "$place" -xdev -name installed.json \
+            -path '*/vendor/composer/installed.json' -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
+            PRINT_FILE
+          done""".replace("PRINT_FILE", _PRINT_FILE)
+
+_DOTNET_PLACE = r"""LC_ALL=C find "$place" -xdev -name '*.deps.json' -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
+            PRINT_FILE
+          done""".replace("PRINT_FILE", _PRINT_FILE)
 
 
 def server_state() -> ReadCommand:
