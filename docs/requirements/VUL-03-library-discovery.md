@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 확정 |
 | 구현 단계 | 3b, 7 |
-| 구현 상황 | 일부. Python과 npm 완료. Ruby, PHP, Java, Go, .NET, Rust는 시작 전 ([설계](../design/advisories.md#언어별-라이브러리)) |
+| 구현 상황 | 일부. Python, npm, Ruby, PHP, .NET 완료. Java, Go, Rust는 시작 전이고 방법은 [제안](../design/advisories.md#java-go-rust-제안)만 있다 ([설계](../design/advisories.md#언어별-라이브러리)) |
 
 ## 요구사항
 
@@ -31,11 +31,17 @@ Python, npm 등 언어별 패키지 관리자로 설치한 라이브러리를 �
 - [x] 중첩된 `node_modules` 안의 패키지를 찾는다.
 - [x] 수집하는 동안 대상 서버에서 `pip`, `npm`, `python`, `node`가 실행되지 않는다.
 - [x] 시간 제한에 걸리면 탐색을 멈추고, 확인하지 못한 위치를 보고한다.
+- [x] Bundler의 `vendor/bundle` 여러 곳에 설치된 같은 gem의 서로 다른 버전을 모두 찾는다.
+- [x] Composer 프로젝트마다 `vendor/composer/installed.json`에 적힌 패키지를 찾는다. Composer 1과 2의 형식을 모두 읽는다.
+- [x] .NET 앱의 `deps.json`에서 NuGet 패키지를 찾고, 앱 자신의 프로젝트와 파일로 참조한 어셈블리는 뺀다.
+- [x] 수집하는 동안 대상 서버에서 `ruby`, `gem`, `bundle`, `php`, `composer`, `dotnet`이 실행되지 않는다.
 
 ## 미정 사항
 
-- 탐색 시간 제한의 값. Python과 npm 탐색 각각 5분으로 정했다 (2026-12-17).
-- Java, Go, .NET, Rust를 분석하는 방법
+- 탐색 시간 제한의 값. Python과 npm 탐색 각각 5분으로 정했다 (2026-12-17). Ruby, PHP, .NET 탐색도 각각 5분으로 두었다 (제안).
+- Java, Go, .NET, Rust를 분석하는 방법. .NET 방법은 2026-12-20 정함(`deps.json`). Java, Go, Rust는 [제안](../design/advisories.md#java-go-rust-제안)이 있고 정하지 않았다.
+- .NET 자체 포함 앱이 싣고 다니는 런타임(`deps.json`의 `runtimepack`)을 패키지로 볼지. 지금은 본다 (제안).
+- Debian, Ubuntu에서 root로 `gem install`한 gem이 있는 `/var/lib/gems`를 기본 탐색 위치에 넣을지. 지금은 넣지 않아서, 서버 등록에서 더해야 찾는다.
 - `node_modules`를 만들지 않는 Yarn PnP의 지원 여부. 지금 설계로는 찾지 못한다.
 
 ## 관련 요구사항

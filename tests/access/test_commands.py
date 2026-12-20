@@ -8,7 +8,13 @@ import pytest
 
 from agent.access import ReadCommand, commands
 
-LIBRARY_SEARCHES = [commands.find_python_packages, commands.find_npm_packages]
+LIBRARY_SEARCHES = [
+    commands.find_python_packages,
+    commands.find_npm_packages,
+    commands.find_ruby_packages,
+    commands.find_php_packages,
+    commands.find_dotnet_packages,
+]
 
 # Every command, with the program it starts, reviewed to only read. None: not written yet.
 REVIEWED = {
@@ -20,6 +26,9 @@ REVIEWED = {
     "list_unmanaged_software": "sh",
     "find_python_packages": "nice",
     "find_npm_packages": "nice",
+    "find_ruby_packages": "nice",
+    "find_php_packages": "nice",
+    "find_dotnet_packages": "nice",
     "server_state": "sh",
     "login_sessions": "sh",
     "sudo_allows": "env",
@@ -57,7 +66,7 @@ def built(name):
         arguments = ["sshd"]
     if name == "sudo_allows":
         arguments = [(commands.SSHD, "-T")]
-    if name in ("find_python_packages", "find_npm_packages"):
+    if name in {search.__name__ for search in LIBRARY_SEARCHES}:
         arguments = [["/srv"]]
     return function(*arguments)
 
@@ -133,7 +142,7 @@ def test_values_are_never_parsed_as_code(value, search):
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)
 def test_library_search_has_low_priority(search):
-    """Both library searches run with nice and ionice, and have a time limit."""
+    """Every library search runs with nice and ionice, and has a time limit."""
     command = search(["/srv"])
     assert command.arguments[:5] == ("nice", "-n", "19", "timeout", "300")
     assert "ionice -c 3 -p $$" in command.arguments[7]
@@ -142,12 +151,32 @@ def test_library_search_has_low_priority(search):
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)
 def test_library_search_starts_no_language_tools(search):
-    """pip, npm, python and node are never started."""
+    """pip, npm, python, node, ruby, gem, bundle, php, composer and dotnet are never started."""
     script = search(["/srv"]).arguments[7]
-    starts = re.compile(
-        r"(^|[;|&(]|\bthen|\bdo|\$\()\s*(pip3?|npm|npx|python3?|node)\b", re.MULTILINE
-    )
+    tools = r"pip3?|npm|npx|python3?|node|ruby|gem|bundler?|php|composer|dotnet"
+    starts = re.compile(rf"(^|[;|&(]|\bthen|\bdo|\$\()\s*({tools})\b", re.MULTILINE)
     assert not starts.search(script)
+
+
+@pytest.mark.parametrize(
+    "search, read",
+    [
+        (commands.find_python_packages, False),
+        (commands.find_npm_packages, True),
+        (commands.find_ruby_packages, False),
+        (commands.find_php_packages, True),
+        (commands.find_dotnet_packages, True),
+    ],
+)
+def test_library_search_reads_files_only_in_part(search, read):
+    """Searches that read files read at most 1 MiB of each; the others read names only (CHK-06).
+
+    The Python search reads the first line of INSTALLER, and the Ruby search only asks whether a
+    gem's .gem file is in the cache.
+    """
+    script = search(["/srv"]).arguments[7]
+    assert ("head -c 1048576" in script) is read
+    assert "cat " not in script
 
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)

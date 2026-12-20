@@ -68,6 +68,9 @@ def debian(lab, app):
         str(commands.list_unmanaged_software()): (0, ""),
         str(commands.find_python_packages(roots)): (0, searched),
         str(commands.find_npm_packages(roots)): (0, searched),
+        str(commands.find_ruby_packages(roots)): (0, searched),
+        str(commands.find_php_packages(roots)): (0, searched),
+        str(commands.find_dotnet_packages(roots)): (0, searched),
         str(commands.login_sessions()): (0, ""),
         str(commands.sudo_allows(commands.sshd_logins().sudo)): (0, f"{commands.JOURNALCTL}\n"),
     }
