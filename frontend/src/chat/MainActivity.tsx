@@ -9,11 +9,14 @@ export function MainActivity({ activity }: { activity: ScanActivity }) {
   const parts = [
     activity.interval_hours === null
       ? t('main.activity.off')
-      : t('main.activity.every', { hours: activity.interval_hours }),
+      : activity.paused
+        ? t('main.activity.paused')
+        : t('main.activity.every', { hours: activity.interval_hours }),
     t('main.activity.servers', { count: activity.servers }),
   ]
+  if (!activity.receiving && !activity.paused) parts.push(t('main.activity.notReceiving'))
   if (activity.running) parts.push(t('main.activity.running'))
-  else if (activity.interval_hours !== null)
+  else if (activity.interval_hours !== null && !activity.paused)
     parts.push(activity.next_at ? t('main.activity.next', { time: time(activity.next_at) }) : t('main.activity.soon'))
   if (activity.last_ended_at) {
     parts.push(

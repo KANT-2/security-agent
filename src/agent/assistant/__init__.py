@@ -35,6 +35,7 @@ from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.posted_result import PostedResult
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
+from agent.assistant.result_delivery_store import ResultDeliveryStore
 from agent.assistant.result_summarizer import ResultSummarizer
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.runbook_explainer import RunbookExplainer
@@ -93,6 +94,7 @@ __all__ = [
     "PostedResult",
     "Redactor",
     "Reply",
+    "ResultDeliveryStore",
     "ResultSummarizer",
     "RoundStop",
     "RunbookExplainer",

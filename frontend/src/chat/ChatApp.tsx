@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary } from '../api/client'
 import { ServersPage } from '../servers/ServersPage'
+import { SettingsPage } from '../settings/SettingsPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
 import { MainActivity } from './MainActivity'
@@ -74,6 +75,11 @@ export function ChatApp() {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
+  function showSettings() {
+    go({ page: 'settings' })
+    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
+  }
+
   function choose(next: ModelChoice) {
     setStored(next)
     saveChoice(next)
@@ -101,6 +107,8 @@ export function ChatApp() {
             onMain={() => mainId && navigate(mainId)}
             current={current}
             serversOpen={route.page === 'servers'}
+            settingsOpen={route.page === 'settings'}
+            onSettings={showSettings}
             failed={listed.isError ? listed.error.message : null}
             loading={listed.isPending}
             onNew={() => navigate(null)}
@@ -131,6 +139,8 @@ export function ChatApp() {
         <div className="scroll">
           {route.page === 'servers' ? (
             <ServersPage />
+          ) : route.page === 'settings' ? (
+            <SettingsPage />
           ) : thread ? (
             <ThreadView
               key={thread.id}

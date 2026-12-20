@@ -395,8 +395,12 @@ def test_scheduled_scan_accepts_only_known_channels(app, run, capsys):
         run("scheduled-scan", "--notify", "fax")
 
 
-def test_a_scheduled_scan_nobody_would_hear_of_is_refused(app, run, capsys):
-    """OPS-01: no channel and no administrator to post to, so nothing is scanned."""
+@pytest.mark.parametrize("admin", [False, True])
+def test_a_scheduled_scan_nobody_would_hear_of_is_refused(app, run, capsys, admin):
+    """OPS-01: no channel, and no administrator or one who stopped results (WEB-02), so nothing
+    is scanned."""
+    if admin:
+        app.result_deliveries.choose(app.users.create_admin("admin").id, False)
     app.scanner.refresh = AsyncMock()
     assert run("scheduled-scan") == 1
     assert "Nobody would hear of the results" in capsys.readouterr().err
@@ -434,21 +438,23 @@ def test_web_interface_says_when_turns_are_not_recorded(app, run, monkeypatch, c
     assert ("vuln-agent user create-admin LOGIN" in capsys.readouterr().out) is not admin
 
 
-@pytest.mark.parametrize("admin", [True, False])
+@pytest.mark.parametrize("admin", ["receiving", "stopped", None])
 def test_web_interface_runs_the_scheduled_scan_without_channels(
     app, run, monkeypatch, capsys, admin
 ):
-    """OPS-01, WEB-02: the main conversation tells the results. Without an administrator, the
-    start says that nobody would hear of them."""
+    """OPS-01, WEB-02: the main conversation tells the results. Without an administrator, or
+    with one who stopped them in the settings, the start says that nobody would hear of them."""
     if admin:
-        app.users.create_admin("admin")
+        user = app.users.create_admin("admin").id
+        app.result_deliveries.choose(user, admin == "receiving")
     monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
     app.scan_timer = Mock(return_value=Mock(run_forever=AsyncMock()))
     assert run("web") == 0
     app.scan_timer.assert_called_once_with([], 3.0)
     out = capsys.readouterr().out
-    assert ("They post their results in the main conversation." in out) is admin
-    assert ("Scheduled scans have nobody to tell" in out) is not admin
+    told = admin == "receiving"
+    assert ("They post their results in the main conversation." in out) is told
+    assert ("Scheduled scans have nobody to tell" in out) is not told
 
 
 def test_web_interface_runs_the_scheduled_scan_while_it_serves(app, run, monkeypatch, capsys):

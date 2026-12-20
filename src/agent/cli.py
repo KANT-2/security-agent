@@ -178,25 +178,27 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             hosts=hosts,
             checkpointer=checkpointer,
             scan_hours=hours,
+            scan_channels=channels,
         )
         # Until sign-in is decided, the page stands for the first administrator (WEB-01).
-        admin = app.page_user() is not None
-        if not admin:
+        if app.page_user() is None:
             print(
                 "There is no administrator yet: conversations are kept, but not their records or"
                 " answer settings. Make one with: vuln-agent user create-admin LOGIN"
             )
         server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port))
+        # Results go to the main conversation unless its user stopped them in the settings.
+        received = app.result_recipient() is not None
         tells = [
-            *(["post their results in the main conversation"] if admin else []),
+            *(["post their results in the main conversation"] if received else []),
             *([f"tell: {', '.join(channels)}"] if channels else []),
         ]
         if tells:
             print(f"Scheduled scans run every {hours:g} hours. They {' and '.join(tells)}.")
         else:
             print(
-                "Scheduled scans have nobody to tell: they do not scan until there is an"
-                " administrator or VULN_AGENT_SCAN_NOTIFY names a channel."
+                "Scheduled scans have nobody to tell: they wait until an administrator receives"
+                " their results in the main conversation or VULN_AGENT_SCAN_NOTIFY names a channel."
             )
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
         scans = asyncio.create_task(app.scan_timer(channels, hours).run_forever())

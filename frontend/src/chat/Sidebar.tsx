@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { PanelLeftClose, Server, SquarePen, Trash2 } from 'lucide-react'
+import { PanelLeftClose, Server, Settings, SquarePen, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -23,6 +23,9 @@ interface Props {
   current: string | null
   /** Whether the servers page is open. */
   serversOpen: boolean
+  /** Whether the settings page is open. */
+  settingsOpen?: boolean
+  onSettings?: () => void
   failed: string | null
   onNew: () => void
   onServers: () => void
@@ -118,6 +121,17 @@ export function Sidebar(props: Props) {
         )}
         {failed && <p className="conversations-empty">{t('sidebar.failed', { reason: failed })}</p>}
       </nav>
+      {props.onSettings && (
+        <button
+          type="button"
+          className="new-chat sidebar-settings"
+          aria-current={props.settingsOpen ? 'page' : undefined}
+          onClick={props.onSettings}
+        >
+          <Settings size={17} aria-hidden="true" />
+          {t('sidebar.settings')}
+        </button>
+      )}
       <p className="sidebar-note">{t('sidebar.note')}</p>
     </aside>
   )

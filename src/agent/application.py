@@ -18,6 +18,7 @@ from agent.assistant import (
     MainConversations,
     ModelCallLog,
     Redactor,
+    ResultDeliveryStore,
     ResultSummarizer,
     TaskAgent,
     TaskBudget,
@@ -92,6 +93,7 @@ class Application:
         reports = ReportStore(database)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
+        self.result_deliveries = ResultDeliveryStore(database)
         self.scheduled_scan = ScheduledScan(
             self.servers,
             self.scanner,
@@ -100,7 +102,7 @@ class Application:
             self.suppressions,
             MainConversationDelivery(
                 self.main_conversations,
-                self.page_user,
+                self.result_recipient,
                 ResultSummarizer(self.task_agent, summary_tokens),
             ),
         )
@@ -221,6 +223,15 @@ class Application:
         """
         admin = self.users.first_admin()
         return admin.id if admin else None
+
+    def result_recipient(self) -> int | None:
+        """Who receives scheduled scan results in their main conversation (WEB-02).
+
+        The page's user, unless they turned it off on the settings page. None means the chat
+        tells nobody: without a channel, the scheduled scan then does not run (OPS-01).
+        """
+        user = self.page_user()
+        return user if user is not None and self.result_deliveries.receives(user) else None
 
     def archive_conversation(self, thread_id: str) -> None:
         """Hide a deleted conversation's record from its user. Its messages are kept (#69)."""

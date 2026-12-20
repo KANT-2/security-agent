@@ -65,6 +65,8 @@ def test_the_main_conversation_shows_the_scheduled_scans_activity(application, a
         "last_started_at": None,
         "last_ended_at": None,
         "last_failure": "",
+        "receiving": True,
+        "paused": False,
     }
     application.scan_runs.started()
     started = application.scan_runs.latest().started_at

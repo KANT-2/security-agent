@@ -23,6 +23,7 @@ from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.model_routes import model_router
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
+from agent.web.settings_routes import settings_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
@@ -36,6 +37,7 @@ def create_app(
     hosts: Sequence[str] = LOCAL_HOSTS,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     scan_hours: float | None = None,
+    scan_channels: Sequence[str] = (),
 ) -> FastAPI:
     """Build the web app for one computer: users and login are not decided yet (WEB-01).
 
@@ -43,8 +45,9 @@ def create_app(
     access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
     trust, such as VS Code port forwarding. Conversations are kept in `checkpointer`: the web
     command gives the database's (#46). Without one they are kept in memory and end when the app
-    stops. `scan_hours` is how often this server runs scheduled scans, None when it runs none: the
-    main conversation shows it (WEB-02).
+    stops. `scan_hours` is how often this server runs scheduled scans, None when it runs none, and
+    `scan_channels` the channels that tell their results: the main conversation and the settings
+    page show them (WEB-02).
     """
     # The interactive API pages load scripts from the internet, so they are left out.
     availability = ModelAvailability()
@@ -58,7 +61,12 @@ def create_app(
     app.add_exception_handler(UnknownError, _unreachable)
     if checkpointer is None:
         checkpointer = InMemorySaver()
-    app.include_router(chat_router(application, checkpointer, availability, scan_hours))
+    app.include_router(
+        chat_router(
+            application, checkpointer, availability, scan_hours, scan_channels=scan_channels
+        )
+    )
+    app.include_router(settings_router(application, scan_hours, scan_channels))
     app.include_router(check_router(application))
     app.include_router(server_router(application))
     app.include_router(model_router(availability))
