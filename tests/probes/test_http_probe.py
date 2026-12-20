@@ -3,8 +3,10 @@
 import asyncio
 import datetime
 import ipaddress
+import socket
 import ssl
 import threading
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import create_autospec
@@ -175,3 +177,22 @@ def test_proxies_in_the_environment_are_not_used(monkeypatch):
         assert read(f"http:{port}/", "status") == 200
     assert proxied == []
     assert len(seen) == 1
+
+
+def test_a_server_that_never_answers_ends_in_time(monkeypatch):
+    """SEC-03: a server that takes the connection and says nothing gives an unknown, in time."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    monkeypatch.setattr("agent.probes.http_probe.HTTP_SECONDS", 0.2)
+    started = time.monotonic()
+    try:
+        with pytest.raises(UnknownError) as raised:
+            read(f"http:{port}/", "status")
+    finally:
+        listener.close()
+    assert time.monotonic() - started < 5
+    assert (raised.value.unknown.reason, raised.value.unknown.detail) == (
+        UnknownReason.TIMED_OUT,
+        "no answer in time",
+    )
+    assert "127.0.0.1" not in str(raised.value)
