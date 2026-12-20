@@ -2094,6 +2094,18 @@ textarea {
   color: var(--ink-soft);
 }
 
+.result-collected {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+/* The verdicts of an answer sit under its text, as part of the same answer (AGT-03). */
+.verdict-card {
+  margin-top: 0.75rem;
+}
+
 .result-summary,
 .result-card > .result-summary-note {
   margin: 0 1.1rem 0.9rem var(--indent);

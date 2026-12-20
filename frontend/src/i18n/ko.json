@@ -357,12 +357,19 @@
     "vulnerabilities": "새 취약점",
     "checks": "점검",
     "unknowns": "확인하지 못한 것",
+    "notCovered": "점검하지 않은 소프트웨어",
+    "collected": "{{time}}에 수집",
     "fixedIn": "{{version}}에서 고쳐짐",
     "proOnly": "Ubuntu Pro에서만 고쳐짐",
     "noFix": "아직 고친 판 없음",
     "summary": "모델 요약",
     "summaryNote": "모델이 쓴 요약입니다. AI는 실수할 수 있으니 판정은 위의 목록을 보세요.",
     "noSummary": "모델 요약 없음: {{note}}"
+  },
+  "verdicts": {
+    "label": "점검 결과",
+    "title": "점검 결과",
+    "byCode": "모델 없이 코드가 만든 판정입니다. 에이전트의 글과 다르면 이 판정이 맞습니다."
   },
   "settings": {
     "title": "설정",

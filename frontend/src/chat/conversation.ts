@@ -1,4 +1,4 @@
-import type { PostedResult, RootDecision, Transcript } from '../api/client'
+import type { PostedResult, RootDecision, ServerReport, Transcript } from '../api/client'
 import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
 
 /** A piece of one agent turn: text as it is written, or a tool it ran and how that ended. */
@@ -9,7 +9,8 @@ export type Part =
 /** The administrator's decision on an activation request (SRV-04). */
 export type Decision = { kind: 'all' } | { kind: 'server'; server: string } | { kind: 'dismissed' }
 
-export type AgentTurn = { kind: 'agent'; id: string; parts: Part[]; error: string | null }
+/** An answer of the agent. `reports` are the verdicts its tools made, as code made them (AGT-03). */
+export type AgentTurn = { kind: 'agent'; id: string; parts: Part[]; reports: ServerReport[]; error: string | null }
 
 export type Item =
   | { kind: 'user'; id: string; text: string }
@@ -81,7 +82,7 @@ export function fromTranscript(transcript: Transcript): Item[] {
         ? { kind: 'tool', tool: part.tool ?? '', state: part.outcome ?? 'done' }
         : { kind: 'text', text: part.text ?? '' },
     )
-    return { kind: 'agent', id, parts, error: null }
+    return { kind: 'agent', id, parts, reports: entry.reports ?? [], error: null }
   })
   return [...items, ...transcript.requests.map((request) => toItem(request as PendingRequest))]
 }

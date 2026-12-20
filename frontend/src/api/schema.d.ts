@@ -1315,7 +1315,8 @@ export interface components {
          *     result a scheduled job posted in a main conversation (WEB-02).
          *
          *     A result has no parts: `result` holds it, `result_id` names it and `posted_at` is when it
-         *     was posted.
+         *     was posted. An answer's `reports` are the verdicts its tools made, in order, as code made them
+         *     (AGT-03): shown apart from its text.
          */
         TranscriptEntry: {
             /**
@@ -1330,6 +1331,11 @@ export interface components {
             result_id?: number | null;
             /** Posted At */
             posted_at?: string | null;
+            /**
+             * Reports
+             * @default []
+             */
+            reports: components["schemas"]["ServerReport"][];
         };
         /**
          * TranscriptPart

@@ -2,12 +2,16 @@ import { useTranslation } from 'react-i18next'
 import { AssistantText } from './AssistantText'
 import { Logo } from './Logo'
 import { toolName } from './toolNames'
+import { VerdictCard } from './VerdictCard'
 import type { AgentTurn, Part } from './conversation'
 
 /** States written out beside the tool, so an empty result or a failure is not told by colour alone. */
 const SHOWN = new Set(['empty', 'failed'])
 
-/** One answer of the agent: its text and the tools it ran, in the order they happened. */
+/**
+ * One answer of the agent: its text and the tools it ran, in the order they happened, then the
+ * verdicts its tools made, as code made them (AGT-03).
+ */
 export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boolean }) {
   const { t } = useTranslation()
   const groups = group(turn.parts)
@@ -35,6 +39,7 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
           </ul>
         ),
       )}
+      {turn.reports.length > 0 && <VerdictCard reports={turn.reports} />}
       {writing && turn.parts.length === 0 && (
         <p className="thinking">
           <Logo size={18} spinning />

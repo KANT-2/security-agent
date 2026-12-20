@@ -348,6 +348,93 @@ it('tells a tool that found nothing and one that failed from one that finished',
   expect(within(steps[0]).getByText('끝남')).toHaveClass('visually-hidden')
 })
 
+const REPORT = {
+  server: 'web1',
+  findings: [
+    {
+      server: 'web1',
+      advisory_id: 'CVE-2026-1',
+      ecosystem: 'Debian:12',
+      package: 'openssl',
+      version: '3.0.1',
+      fix: 'available',
+      fixed_version: '3.0.2',
+      location: null,
+      malicious: false,
+    },
+  ],
+  check_results: [],
+  unknowns: [],
+  collected_at: '2026-12-20T09:00:00Z',
+  not_covered: [{ subject: '/opt/app/bin/app', reason: 'not covered', detail: 'installed outside a package manager' }],
+}
+
+it('shows the verdicts code made under the answer, whatever the model wrote (AGT-03)', async () => {
+  serve((path) =>
+    path.endsWith('/messages')
+      ? sse(
+          ['tool_start', { tool: 'scan_server' }],
+          ['tool_end', { tool: 'scan_server', outcome: 'done' }],
+          ['text', { text: 'web1 looks safe' }],
+          ['end', { reports: [REPORT], stop_reason: '' }],
+        )
+      : undefined,
+  )
+  await start('Is web1 safe?')
+
+  const card = await screen.findByRole('article', { name: '점검 결과' })
+  expect(screen.getByText('web1 looks safe')).toBeInTheDocument()
+  expect(within(card).getByText('web1')).toBeInTheDocument()
+  expect(within(card).getByText('취약')).toHaveClass('verdict-vulnerable')
+  expect(card).toHaveTextContent('Debian:12/openssl 3.0.1 CVE-2026-1 · 3.0.2에서 고쳐짐')
+  expect(card).toHaveTextContent('점검하지 않은 소프트웨어/opt/app/bin/app: installed outside a package manager')
+  expect(card).toHaveTextContent('에 수집')
+})
+
+it('shows the verdicts of an earlier answer when the conversation is opened again', async () => {
+  const checked = {
+    ...REPORT,
+    findings: [],
+    not_covered: [],
+    check_results: [
+      { server: 'web1', check: 'tls', status: 'unknown', detail: '', unknown: { subject: 'tls', reason: 'timed out', detail: '' }, version: 3 },
+    ],
+  }
+  serve(
+    (path) => {
+      if (path === '/api/chat/old') {
+        return json({
+          thread_id: 'old',
+          title: 'Check web1',
+          entries: [
+            { role: 'user', parts: [{ kind: 'text', text: 'Check web1', tool: '' }], reports: [] },
+            {
+              role: 'agent',
+              parts: [
+                { kind: 'tool', text: '', tool: 'run_check', outcome: 'done' },
+                { kind: 'text', text: 'Checked', tool: '' },
+              ],
+              reports: [checked],
+            },
+          ],
+          requests: [],
+        })
+      }
+    },
+    { conversations: [{ thread_id: 'old', title: 'Check web1', updated: new Date().toISOString() }] },
+  )
+  const user = userEvent.setup()
+  show()
+  const list = screen.getByRole('navigation', { name: '대화 목록' })
+  await user.click(await within(list).findByRole('link', { name: 'Check web1' }))
+
+  const card = await screen.findByRole('article', { name: '점검 결과' })
+  // Unknown on the server and on the check, never shown as ok (CHK-04).
+  expect(within(card).getAllByText('확인 불가')).toHaveLength(2)
+  expect(card).toHaveTextContent('tls@3 확인 불가 시간 초과')
+  expect(screen.getAllByRole('article', { name: '점검 결과' })).toHaveLength(1)
+})
+
 it('saves each root decision through the server API, and goes on once every file has one (SRV-05)', async () => {
   const ROOT = {
     id: 'r1',

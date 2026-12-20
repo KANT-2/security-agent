@@ -1,3 +1,5 @@
+import type { ServerReport } from './client'
+
 /** A check the model wrote and wants applied. The administrator decides through the check API. */
 export interface ActivationRequest {
   id: string
@@ -60,7 +62,7 @@ export type ChatEvent =
   | { event: 'tool_end'; data: { tool: string; outcome?: ToolOutcome | null } }
   | { event: 'activation_request'; data: { requests: PendingRequest[] } }
   | { event: 'model_failure'; data: { kind: string; reason: string } }
-  | { event: 'end'; data: { reports: object[]; stop_reason: string } }
+  | { event: 'end'; data: { reports: ServerReport[]; stop_reason: string } }
   | { event: 'error'; data: { detail: string } }
 
 /** Read server-sent events from a response as they arrive. */
