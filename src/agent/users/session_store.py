@@ -2,6 +2,8 @@ import hashlib
 import secrets
 from datetime import timedelta
 
+import psycopg
+
 from agent.storage import Database
 from agent.users.user import User
 from agent.users.user_error import UserError
@@ -70,11 +72,15 @@ class SessionStore:
     def end_all(self, user_id: int) -> None:
         """Sign a user out everywhere."""
         with self.database.transaction() as connection:
-            connection.execute(
-                "UPDATE user_sessions SET revoked_at = now()"
-                " WHERE user_id = %s AND revoked_at IS NULL",
-                (user_id,),
-            )
+            end_sessions(connection, user_id)
+
+
+def end_sessions(connection: psycopg.Connection, user_id: int) -> None:
+    """Sign a user out everywhere, in the caller's transaction."""
+    connection.execute(
+        "UPDATE user_sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+        (user_id,),
+    )
 
 
 def _hash(token: str) -> bytes:

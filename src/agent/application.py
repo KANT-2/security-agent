@@ -52,7 +52,16 @@ from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.settings import summary_tokens, task_model, task_timeout, upgrade_test_runtime
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
-from agent.users import PreferenceStore, UserStore
+from agent.users import (
+    Authenticator,
+    CredentialStore,
+    LoginAttemptLog,
+    PasswordHasher,
+    PreferenceStore,
+    SecretBox,
+    SessionStore,
+    UserStore,
+)
 
 
 class Application:
@@ -66,6 +75,17 @@ class Application:
     ) -> None:
         self.database = database
         self.users = UserStore(database)
+        # A password and an authenticator app, both required (WEB-01). The key that seals the
+        # apps' secrets stays in the data directory, apart from the database.
+        self.sessions = SessionStore(database)
+        self.authenticator = Authenticator(
+            self.users,
+            CredentialStore(database),
+            self.sessions,
+            LoginAttemptLog(database),
+            SecretBox(data / "otp.key"),
+            PasswordHasher(),
+        )
         self.preferences = PreferenceStore(database)
         self.servers = ServerStore(database)
         self.keys = KeyFolder(data / "keys")

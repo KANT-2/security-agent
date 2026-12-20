@@ -7,3 +7,4 @@ class UserAction(StrEnum):
     APPROVE = "approve"
     DISABLE = "disable"
     ROLE = "role"
+    SETUP_CODE = "setup code"

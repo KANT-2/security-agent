@@ -5,7 +5,9 @@ description = "LangChain / LangGraph / LangSmith 기반 AI 에이전트"
 requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.16,<2",
+    "argon2-cffi>=25,<26",
     "asyncssh>=2.24,<3",
+    "cryptography>=44",
     "fastapi>=0.168,<1",
     "httpx>=0.28,<1",
     "langchain>=1.6,<2",

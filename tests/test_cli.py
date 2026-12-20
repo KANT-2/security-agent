@@ -1,4 +1,5 @@
 import asyncio
+import re
 import socket
 import sys
 from dataclasses import replace
@@ -675,6 +676,20 @@ def test_first_administrator_is_made_once_from_the_command_line(app, run, capsys
     assert "An administrator exists" in capsys.readouterr().err
     assert run("user", "list") == 0
     assert capsys.readouterr().out == "admin  admin  approved\n"
+
+
+def test_the_command_line_gives_one_time_setup_codes(app, run, capsys):
+    """WEB-01: the first administrator, and a user locked out, set up with a code from here."""
+    assert run("user", "create-admin", "admin") == 0
+    [first] = re.findall(r"^  (\S+)$", capsys.readouterr().out, re.MULTILINE)
+    admin = app.users.find("admin")
+    assert app.authenticator.credentials.setup_code(admin.id, first) is not None
+    assert run("user", "setup-code", "admin") == 0
+    [latest] = re.findall(r"^  (\S+)$", capsys.readouterr().out, re.MULTILINE)
+    assert app.authenticator.credentials.setup_code(admin.id, first) is None
+    assert app.authenticator.credentials.setup_code(admin.id, latest) is not None
+    assert run("user", "setup-code", "nobody") == 1
+    assert "There is no user 'nobody'" in capsys.readouterr().err
 
 
 def test_remembered_settings_are_listed_and_cleared(app, run, capsys):

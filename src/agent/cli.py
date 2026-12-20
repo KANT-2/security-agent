@@ -226,6 +226,21 @@ async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
 async def create_admin(app: Application, args: argparse.Namespace) -> None:
     user = app.users.create_admin(args.login)
     print(f"Created the administrator {user.login}. They approve other users on the web page.")
+    _print_setup_code(user.login, app.authenticator.setup_code(user.id, actor=None))
+
+
+async def make_setup_code(app: Application, args: argparse.Namespace) -> None:
+    user = app.users.find(args.login)
+    _print_setup_code(user.login, app.authenticator.setup_code(user.id, actor=None))
+
+
+def _print_setup_code(login: str, code: str) -> None:
+    # The code is for the person at this terminal to hand over, and goes nowhere else (WEB-01).
+    print(
+        f"Give {login} this one-time setup code. Within 24 hours, on the web page's setup screen,"
+        f" it sets a new password and authenticator app:\n\n  {code}\n\n"
+        "An earlier setup code of theirs stops working. Their sessions end when they use it."
+    )
 
 
 async def list_users(app: Application, args: argparse.Namespace) -> None:
@@ -424,6 +439,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     admin.add_argument("login")
     admin.set_defaults(handler=create_admin)
+    setup = actions.add_parser(
+        "setup-code",
+        help="make a one-time code to set a new password and authenticator app (WEB-01)",
+    )
+    setup.add_argument("login")
+    setup.set_defaults(handler=make_setup_code)
     actions.add_parser("list", help="list users").set_defaults(handler=list_users)
 
     memory = commands.add_parser("memory", help="see or clear what is remembered of a user (#47)")
