@@ -316,6 +316,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/checks/all-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Checks Of All Servers
+         * @description The versions applied to all servers, to offer for a server registered later (SRV-04).
+         *
+         *     None reaches a new server on its own: the page asks the administrator, who applies each
+         *     one there with `activate`.
+         */
+        get: operations["checks_of_all_servers_api_checks_all_servers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/checks/{name}/{version}": {
         parameters: {
             query?: never;
@@ -1920,6 +1943,26 @@ export interface operations {
         };
     };
     list_checks_api_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckSummary"][];
+                };
+            };
+        };
+    };
+    checks_of_all_servers_api_checks_all_servers_get: {
         parameters: {
             query?: never;
             header?: never;

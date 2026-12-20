@@ -1,7 +1,16 @@
 import { ChevronRight, KeyRound } from 'lucide-react'
 import { type FormEvent, type InputHTMLAttributes, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type HostKeySummary, postJson, type ServerForm, type ServerRegistration, type ServerSummary } from '../api/client'
+import {
+  type CheckSummary,
+  getJson,
+  type HostKeySummary,
+  postJson,
+  type ServerForm,
+  type ServerRegistration,
+  type ServerSummary,
+} from '../api/client'
+import { OfferChecks } from './OfferChecks'
 
 interface Props {
   /** Called with the name once the server is saved. */
@@ -11,6 +20,14 @@ interface Props {
 type Step = { step: 'editing' } | { step: 'reading' } | { step: 'comparing' | 'saving'; key: HostKeySummary }
 
 type Fields = Record<keyof ServerForm, string>
+
+/** The question about checks applied to all servers, once a server is saved (SRV-04). */
+type Offer = { server: string } & (
+  | { state: 'loading' }
+  | { state: 'failed'; reason: string }
+  | { state: 'asking'; checks: CheckSummary[] }
+  | { state: 'answered'; applied: number }
+)
 
 const EMPTY: Fields = { name: '', address: '', port: '22', user: '' }
 
@@ -28,12 +45,16 @@ const SETUP = {
  *
  * No key is asked for: the agent makes one when it saves the server, and the list shows its
  * public line to authorize (#115).
+ *
+ * Once saved, the administrator is asked whether the checks applied to all servers apply to it
+ * as well: they never reach a server registered later on their own (SRV-04).
  */
 export function RegisterServer({ onRegistered }: Props) {
   const { t } = useTranslation()
   const [fields, setFields] = useState<Fields>(EMPTY)
   const [step, setStep] = useState<Step>({ step: 'editing' })
   const [error, setError] = useState<string | null>(null)
+  const [offer, setOffer] = useState<Offer | null>(null)
   const locked = step.step !== 'editing'
 
   function form(): ServerForm {
@@ -48,6 +69,8 @@ export function RegisterServer({ onRegistered }: Props) {
   async function read(event: FormEvent) {
     event.preventDefault()
     setError(null)
+    // A question not answered yet stays: it is about a server already saved.
+    setOffer((current) => (current?.state === 'asking' ? current : null))
     setStep({ step: 'reading' })
     try {
       const key = await postJson<HostKeySummary>('/api/servers/host-key', form())
@@ -72,6 +95,17 @@ export function RegisterServer({ onRegistered }: Props) {
     setFields(EMPTY)
     setStep({ step: 'editing' })
     await onRegistered(saved.name)
+    await offerChecks(saved.name)
+  }
+
+  async function offerChecks(server: string) {
+    setOffer({ server, state: 'loading' })
+    try {
+      const checks = await getJson<CheckSummary[]>('/api/checks/all-servers')
+      setOffer(checks.length > 0 ? { server, state: 'asking', checks } : null)
+    } catch (e) {
+      setOffer({ server, state: 'failed', reason: message(e) })
+    }
   }
 
   /** The props of a field's input. A hinted field is described by its hint. */
@@ -142,6 +176,29 @@ export function RegisterServer({ onRegistered }: Props) {
           onConfirm={() => void register(step.key)}
           onCancel={() => setStep({ step: 'editing' })}
         />
+      )}
+      {offer?.state === 'asking' && (
+        <OfferChecks
+          key={offer.server}
+          server={offer.server}
+          checks={offer.checks}
+          onDone={(applied) => setOffer({ server: offer.server, state: 'answered', applied: applied.length })}
+        />
+      )}
+      {offer?.state === 'failed' && (
+        <div role="alert" className="page-error offer-error">
+          <p>{t('servers.offer.loadFailed', { name: offer.server, reason: offer.reason })}</p>
+          <button type="button" className="button" onClick={() => void offerChecks(offer.server)}>
+            {t('servers.offer.retry')}
+          </button>
+        </div>
+      )}
+      {offer?.state === 'answered' && (
+        <p role="status" className="offer-answered">
+          {offer.applied > 0
+            ? t('servers.offer.applied', { count: offer.applied, name: offer.server })
+            : t('servers.offer.none', { name: offer.server })}
+        </p>
       )}
     </section>
   )

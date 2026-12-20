@@ -104,6 +104,36 @@ def test_added_server_is_tested_at_once(app, run, monkeypatch, capsys, lab):
     assert app.servers.get("web1").host_key == lab.public_key
 
 
+def test_new_server_is_asked_about_each_check_applied_to_all_servers(
+    app, run, monkeypatch, capsys, lab
+):
+    """SRV-04: none applies to it on its own, and only those the administrator accepts do."""
+    app.servers.add(Server("db1", "db1.internal", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"))
+    example = CheckExample(
+        Status.VULNERABLE, Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22})
+    )
+    for name in ("ports", "telnet\x1b[2J"):
+        app.checks.save(Check(name, "v", Author.MODEL), [example])
+        app.checks.activate(name, 1)
+    app.checks.save(Check("drafted", "v", Author.MODEL), [example])
+    asked = []
+
+    def answer(prompt):
+        asked.append(prompt)
+        return "no" if "telnet" in prompt else "yes"
+
+    monkeypatch.setattr("builtins.input", answer)
+    with lab.serving() as server:
+        arguments = ["web1", server.address, "--port", str(server.port), "--user", "scan"]
+        assert run("server", "add", *arguments, "--key", str(lab.key_path)) == 0
+    assert asked[1:] == [
+        "Check ports version 1 is applied to all servers. Apply it to web1 too? [yes/no] ",
+        "Check telnet\\x1b[2J version 1 is applied to all servers. Apply it to web1 too? [yes/no] ",
+    ]
+    assert [c.name for c in app.checks.active_for("web1")] == ["ports"]
+    assert "Applied ports version 1 to web1\n" in capsys.readouterr().out
+
+
 def test_connection_test_says_why_it_failed(app, run, capsys, lab):
     lab.password_only = True
     with lab.serving() as server:
