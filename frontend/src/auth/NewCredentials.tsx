@@ -84,7 +84,9 @@ export function NewCredentials({ mode, onSignIn }: Props) {
       />
     )
   }
-  if (step.step === 'codes') return <RecoveryCodesView codes={step.codes} onDone={() => setStep({ step: 'done' })} />
+  if (step.step === 'codes') return (
+      <RecoveryCodesView login={login.trim()} codes={step.codes} onDone={() => setStep({ step: 'done' })} />
+    )
   if (step.step === 'done') {
     return (
       <section className="auth-step" aria-labelledby="done-title">

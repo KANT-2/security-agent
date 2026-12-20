@@ -167,6 +167,39 @@ def test_a_recovery_code_signs_in_once_instead_of_the_app(auth, kim, credentials
     ]
 
 
+@pytest.mark.parametrize("join", ["\n", " ", "", "\r\n"])
+def test_the_recovery_codes_pasted_together_spend_the_first_one_not_used(
+    auth, kim, credentials, database, join
+):
+    """The page saves the codes one a line, and browsers paste them in one line with spaces,
+    without them, or as they were."""
+    signed, _ = kim
+    pasted = join.join(signed.recovery_codes) + join
+    credential = credentials.current(signed.user.id).id
+    assert auth.sign_in("kim", PASSWORD, signed.recovery_codes[0])
+    assert auth.sign_in("kim", PASSWORD, pasted)
+    assert auth.sign_in("kim", PASSWORD, pasted.lower())
+    assert credentials.recovery_codes_left(credential) == 7
+    # Codes 1 and 2 went, so the list now spends code 3, and the codes after it are left.
+    assert auth.sign_in("kim", PASSWORD, join.join(signed.recovery_codes[1:4]))
+    with pytest.raises(SignInError, match=WRONG):
+        auth.sign_in("kim", PASSWORD, join.join(signed.recovery_codes[:4]))
+    assert credentials.recovery_codes_left(credential) == 6
+    assert attempts(database)[-1] == ("kim", "wrong", "recovery code")
+
+
+def test_too_many_codes_pasted_together_are_not_recovery_codes(auth, kim, credentials):
+    signed, _ = kim
+    credential = credentials.current(signed.user.id).id
+    for pasted in (
+        "\n".join(signed.recovery_codes + signed.recovery_codes[:1]),
+        "".join(signed.recovery_codes) + "K7QPM",
+    ):
+        with pytest.raises(SignInError, match=WRONG):
+            auth.sign_in("kim", PASSWORD, pasted)
+    assert credentials.recovery_codes_left(credential) == 10
+
+
 def test_failures_lock_a_login_name_for_a_while(auth, kim, database):
     _, app = kim
     for _ in range(5):

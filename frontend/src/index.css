@@ -1006,6 +1006,16 @@ textarea {
   background: var(--paper);
 }
 
+.recovery-file {
+  margin-top: 0.6rem;
+}
+
+.button-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .recovery-codes {
   display: grid;
   flex: 1;

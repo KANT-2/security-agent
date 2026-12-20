@@ -87,6 +87,42 @@ it.each([
   expect(screen.getByLabelText('비밀번호')).toHaveValue('')
 })
 
+it('takes the saved recovery codes pasted whole into the code field', async () => {
+  const fetch = serve()
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('로그인 이름'), 'kim')
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'correct horse battery')
+  const field = screen.getByLabelText('인증 코드')
+  await userEvent.click(field)
+  await userEvent.paste(CODES[0])
+  expect(field).toHaveValue(CODES[0])
+  // The file is one code a line: every code stays, apart and in view, for the server to pick from.
+  await userEvent.paste(`${CODES.join('\n')}\n`)
+  expect(field).toHaveValue('K7QPM-WX3RT H2NVD-8EJYC')
+  await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+  await screen.findByRole('alert')
+  expect(sent(fetch, '/api/auth/sign-in')).toEqual([
+    { login: 'kim', password: 'correct horse battery', code: 'K7QPM-WX3RT H2NVD-8EJYC' },
+  ])
+})
+
+/** Catches what the page saves through a download link, instead of letting jsdom follow it. */
+function saveDownloads() {
+  const saved: { name: string; type: string; text: Promise<string> }[] = []
+  const blobs = new Map<string, Blob>()
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    const url = `blob:codes-${blobs.size}`
+    blobs.set(url, blob as Blob)
+    return url
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    const blob = blobs.get(this.getAttribute('href') ?? '')
+    if (blob) saved.push({ name: this.download, type: blob.type, text: blob.text() })
+  })
+  return saved
+}
+
 it('signs up with the QR code for the authenticator app, then shows the recovery codes once', async () => {
   const fetch = serve()
   window.history.replaceState(null, '', '/#/sign-up')
@@ -122,7 +158,19 @@ it('signs up with the QR code for the authenticator app, then shows the recovery
   expect(within(codes).getAllByRole('listitem').map((item) => item.textContent)).toEqual(CODES)
   const next = screen.getByRole('button', { name: '계속' })
   expect(next).toBeDisabled()
-  await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 적어 두었습니다'))
+
+  // The codes can be saved as a text file, made in the page and sent nowhere.
+  const saved = saveDownloads()
+  const requests = fetch.mock.calls.length
+  await userEvent.click(screen.getByRole('button', { name: 'txt 파일로 받기' }))
+  expect(fetch.mock.calls).toHaveLength(requests)
+  expect(saved).toHaveLength(1)
+  expect(saved[0].name).toBe('vuln-agent-recovery-codes-kim.txt')
+  expect(saved[0].type).toBe('text/plain;charset=utf-8')
+  expect(await saved[0].text).toBe('K7QPM-WX3RT\nH2NVD-8EJYC\n')
+  expect(next).toBeDisabled()
+
+  await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 두었습니다'))
   await userEvent.click(next)
   expect(screen.getByRole('heading', { name: '가입을 요청했습니다' })).toBeInTheDocument()
   expect(screen.queryByText(CODES[0])).toBeNull()

@@ -1,10 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type ClipboardEvent, type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type PageSession, postJson } from '../api/client'
 import { refusal } from './refusal'
 
-/** A login, a password and a code from the authenticator app or a recovery code (WEB-01). */
+/**
+ * A login, a password and a code from the authenticator app or a recovery code (WEB-01). The saved
+ * recovery codes can be pasted whole: the server spends the first one not used yet.
+ */
 export function SignInForm() {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -13,6 +16,15 @@ export function SignInForm() {
   const [code, setCode] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Browsers put pasted lines in one line, with spaces or, by the standard, without: keep every
+  // code apart and in view.
+  function pasteLines(event: ClipboardEvent<HTMLInputElement>) {
+    const text = event.clipboardData.getData('text/plain').trim()
+    if (!/[\r\n]/.test(text)) return
+    event.preventDefault()
+    setCode(text.split(/\s+/).join(' '))
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -63,6 +75,7 @@ export function SignInForm() {
           id="sign-in-code"
           value={code}
           onChange={(event) => setCode(event.target.value)}
+          onPaste={pasteLines}
           aria-describedby="sign-in-code-hint"
           autoComplete="one-time-code"
           autoCapitalize="characters"
