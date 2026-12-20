@@ -149,7 +149,9 @@ async def show_runbook(app: Application, args: argparse.Namespace) -> None:
 
 
 async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
-    for report in await app.scheduled_scan.run(args.notify, collect=not args.advisories_only):
+    # The results are posted in the chat either way; the channels tell them too (WEB-02).
+    channels = args.notify or []
+    for report in await app.scheduled_scan.run(channels, collect=not args.advisories_only):
         print(f"{report.server}: {report.status}")
 
 
@@ -157,8 +159,9 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     # It listens only on this computer, until users and login are decided (WEB-01). A trusted
     # proxy on this computer, such as VS Code port forwarding, may bring other host names.
     hosts = [*LOCAL_HOSTS, *args.allow_host]
-    # The scheduled scan runs in this process (OPS-01). Settings that cannot be used stop the
-    # start, rather than a scan finding something hours later that it cannot tell.
+    # The scheduled scan runs in this process (OPS-01), with or without channels: the chat tells
+    # its results too (WEB-02). Settings that cannot be used stop the start, rather than a scan
+    # finding something hours later that it cannot tell.
     channels = scan_channels()
     hours = scan_hours()
     summary_tokens()
@@ -174,24 +177,27 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             frontend=FRONTEND,
             hosts=hosts,
             checkpointer=checkpointer,
-            scan_hours=hours if channels else None,
+            scan_hours=hours,
         )
         # Until sign-in is decided, the page stands for the first administrator (WEB-01).
-        if app.page_user() is None:
+        admin = app.page_user() is not None
+        if not admin:
             print(
                 "There is no administrator yet: conversations are kept, but not their records or"
                 " answer settings. Make one with: vuln-agent user create-admin LOGIN"
             )
         server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port))
-        if not channels:
+        tells = [
+            *(["post their results in the main conversation"] if admin else []),
+            *([f"tell: {', '.join(channels)}"] if channels else []),
+        ]
+        if tells:
+            print(f"Scheduled scans run every {hours:g} hours. They {' and '.join(tells)}.")
+        else:
             print(
-                "Scheduled scans are off: set VULN_AGENT_SCAN_NOTIFY to the channels that tell"
-                " their results."
+                "Scheduled scans have nobody to tell: they do not scan until there is an"
+                " administrator or VULN_AGENT_SCAN_NOTIFY names a channel."
             )
-            print(f"Open http://127.0.0.1:{args.port} on this computer.")
-            await server.serve()
-            return
-        print(f"Scheduled scans run every {hours:g} hours and tell: {', '.join(channels)}.")
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
         scans = asyncio.create_task(app.scan_timer(channels, hours).run_forever())
         try:
@@ -386,10 +392,14 @@ def build_parser() -> argparse.ArgumentParser:
     runbook.set_defaults(handler=show_runbook)
 
     scheduled = commands.add_parser(
-        "scheduled-scan", help="scan all servers and report new results"
+        "scheduled-scan",
+        help="scan all servers and post new results in the chat's main conversation",
     )
     scheduled.add_argument(
-        "--notify", action="append", required=True, choices=CHANNELS, help="can be repeated"
+        "--notify",
+        action="append",
+        choices=CHANNELS,
+        help="also tell this channel; can be repeated",
     )
     scheduled.add_argument(
         "--advisories-only",

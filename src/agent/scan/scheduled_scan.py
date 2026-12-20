@@ -13,6 +13,7 @@ from agent.notify import (
 from agent.results import ServerReport
 from agent.scan.alert import build_alert, told_reports
 from agent.scan.chat_delivery import ChatDelivery
+from agent.scan.no_recipient_error import NoRecipientError
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.scan.suppression import Suppression
@@ -34,7 +35,8 @@ class ScheduledScan:
 
     With a chat delivery, what the alert tells, and a failure, are also posted in the chat
     (WEB-02). They are posted before the channels are sent to: a post that fails stops the scan
-    like any failure, and the next scan posts and sends again.
+    like any failure, and the next scan posts and sends again. Without channels, the chat alone
+    tells the results.
     """
 
     def __init__(
@@ -58,8 +60,16 @@ class ScheduledScan:
 
         With `collect` off, only the vulnerability data is updated and the latest snapshots are
         evaluated again, without connecting to any server (OPS-01, CHK-06).
+
+        Without channels, and without anyone to post to in the chat, it raises NoRecipientError
+        before it scans: results nobody heard of would be saved as told.
         """
         channels = list(channels)
+        if not channels and (self.chat is None or not self.chat.can_post()):
+            raise NoRecipientError(
+                "Nobody would hear of the results: choose a notification channel, or make an"
+                " administrator to post them in the chat"
+            )
         try:
             names = [server.name for server in self.servers.all()]
             if collect:
@@ -121,6 +131,8 @@ class ScheduledScan:
         items: Sequence[NotificationItem] = (),
     ) -> list[Delivery]:
         """Send to every channel. A failure is recorded and raised as NotificationError."""
+        if not channels:
+            return []
         try:
             return await send_all(channels, notification)
         except NotificationError as error:

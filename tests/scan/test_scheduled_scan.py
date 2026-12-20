@@ -23,6 +23,7 @@ from agent.results import (
 )
 from agent.scan import (
     ChatDelivery,
+    NoRecipientError,
     ReportStore,
     Scanner,
     ScheduledScan,
@@ -205,6 +206,43 @@ def test_a_post_that_fails_stops_the_scan_so_the_next_posts_again(scan, send_all
     scan.reports.save.assert_not_called()
     send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))
     scan.chat.failed.assert_awaited_once_with("OSError")
+
+
+def test_without_channels_the_chat_alone_tells_the_results(scan, send_all):
+    """OPS-01, WEB-02: no channel is needed while someone can read the chat."""
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    scan.chat.can_post.return_value = True
+    reports = asyncio.run(scan.run([]))
+    scan.chat.deliver.assert_awaited_once()
+    send_all.assert_not_awaited()
+    assert [call.args[0] for call in scan.reports.save.call_args_list] == reports
+
+
+def test_without_channels_a_failure_is_posted_in_the_chat_alone(scan, send_all):
+    scan.scanner.refresh.side_effect = OSError("down")
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    scan.chat.can_post.return_value = True
+    with pytest.raises(OSError):
+        asyncio.run(scan.run([]))
+    scan.chat.failed.assert_awaited_once_with("OSError")
+    send_all.assert_not_awaited()
+
+
+@pytest.mark.parametrize("chat", [False, True])
+def test_without_channels_or_anyone_to_post_to_it_does_not_scan(scan, send_all, chat):
+    """Results nobody heard of would be saved as told, and never told."""
+    if chat:
+        scan.chat = create_autospec(ChatDelivery, instance=True)
+        scan.chat.can_post.return_value = False
+    with pytest.raises(NoRecipientError, match="choose a notification channel"):
+        asyncio.run(scan.run([], collect=False))
+    scan.scanner.refresh.assert_not_awaited()
+    scan.scanner.reevaluate.assert_not_awaited()
+    scan.reports.save.assert_not_called()
+    send_all.assert_not_awaited()
+    if chat:
+        scan.chat.deliver.assert_not_awaited()
+        scan.chat.failed.assert_not_awaited()
 
 
 def test_a_failed_scan_is_posted_without_details(scan, send_all):

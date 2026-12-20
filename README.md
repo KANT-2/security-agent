@@ -97,7 +97,7 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 | `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
 | `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눕니다. |
 | `VULN_AGENT_TASK_MODEL` | 대화 밖의 간단한 작업에 쓸 모델. `<provider>:<model ID>` 형식입니다. 비우면 작업이 모델을 부르지 않습니다. |
-| `VULN_AGENT_SCAN_NOTIFY` | 정기 점검의 결과를 알릴 채널. 쉼표로 나눕니다(예: `email,slack`). 비우면 웹 서버가 정기 점검을 돌리지 않습니다. |
+| `VULN_AGENT_SCAN_NOTIFY` | 정기 점검의 결과를 함께 알릴 채널. 쉼표로 나눕니다(예: `email,slack`). 비우면 결과를 채팅의 기본 대화에만 올립니다. 채널도 관리자도 없으면 결과를 들을 사람이 없으므로 점검하지 않습니다. |
 | `VULN_AGENT_SCAN_HOURS` | 정기 점검 사이의 시간. 비우면 3시간입니다. |
 | `VULN_AGENT_SUMMARY_TOKENS` | 기본 대화에 올리는 정기 점검 결과의 모델 요약이 쓸 수 있는 토큰. 넘을 것 같으면 요약 없이 올립니다. 비우면 20,000입니다. |
 | `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 쓰며, 그 기본값은 최대 10분입니다. 제공자의 재시도는 그대로입니다. |
@@ -148,7 +148,9 @@ vuln-agent fact list
 vuln-agent fact accept sshd.password_authentication
 
 # 정기 점검을 지금 한 번 돌립니다. 평소에는 vuln-agent web이 VULN_AGENT_SCAN_HOURS마다 돌립니다.
-# 수집한 뒤 바뀌었을 수 있는 서버만 다시 수집하고, 새로 나온 것만 알립니다.
+# 수집한 뒤 바뀌었을 수 있는 서버만 다시 수집하고, 새로 나온 것만 채팅의 기본 대화에 올립니다.
+vuln-agent scheduled-scan
+# 이메일과 Slack으로도 알립니다.
 vuln-agent scheduled-scan --notify email --notify slack
 
 # 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.

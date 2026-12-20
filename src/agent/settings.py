@@ -103,8 +103,8 @@ def summary_tokens() -> int:
 def scan_channels() -> list[str]:
     """The channels that tell the results of scheduled scans, from VULN_AGENT_SCAN_NOTIFY.
 
-    Names separated by commas, such as `email,slack`. Empty: the web server runs no scheduled
-    scan, as nobody would hear of what it found (OPS-01).
+    Names separated by commas, such as `email,slack`. Empty: the results are only posted in the
+    chat's main conversation (OPS-01, WEB-02).
     """
     value = os.getenv("VULN_AGENT_SCAN_NOTIFY", "")
     return [name.strip() for name in value.split(",") if name.strip()]

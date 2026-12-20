@@ -12,6 +12,10 @@ class ChatDelivery(ABC):
     """
 
     @abstractmethod
+    def can_post(self) -> bool:
+        """Whether there is anyone to post to now. Without them nothing is posted."""
+
+    @abstractmethod
     async def deliver(self, reports: Sequence[ServerReport]) -> None:
         """Post what is new. The reports hold only what the alert tells (`told_reports`).
 
