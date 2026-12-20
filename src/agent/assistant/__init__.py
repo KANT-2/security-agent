@@ -25,13 +25,17 @@ from agent.assistant.guide import Guide
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.logged_conversation import LoggedConversation
 from agent.assistant.logged_message import LoggedMessage
+from agent.assistant.main_conversation_delivery import MainConversationDelivery
+from agent.assistant.main_conversations import MainConversations
 from agent.assistant.message_role import MessageRole
 from agent.assistant.model_call_log import ModelCallLog
 from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
 from agent.assistant.model_failure_error import ModelFailureError
+from agent.assistant.posted_result import PostedResult
 from agent.assistant.redactor import Redactor
 from agent.assistant.reply import Reply
+from agent.assistant.result_summarizer import ResultSummarizer
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.runbook_explainer import RunbookExplainer
 from agent.assistant.stream_event import StreamEvent
@@ -79,13 +83,17 @@ __all__ = [
     "GuideBook",
     "LoggedConversation",
     "LoggedMessage",
+    "MainConversationDelivery",
+    "MainConversations",
     "MessageRole",
     "ModelCallLog",
     "ModelCallOutcome",
     "ModelCallRecord",
     "ModelFailureError",
+    "PostedResult",
     "Redactor",
     "Reply",
+    "ResultSummarizer",
     "RoundStop",
     "RunbookExplainer",
     "StreamEvent",

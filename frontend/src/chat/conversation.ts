@@ -1,4 +1,4 @@
-import type { RootDecision, Transcript } from '../api/client'
+import type { PostedResult, RootDecision, Transcript } from '../api/client'
 import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
 
 /** A piece of one agent turn: text as it is written, or a tool it ran and how that ended. */
@@ -19,6 +19,8 @@ export type Item =
   /** The user's decision on each file, by fact. Skipped files stay unread this time. */
   | { kind: 'root'; id: string; request: RootRequest; decisions: Partial<Record<string, RootDecision>>; skipped: boolean }
   | { kind: 'unsupported'; id: string; type: string; settled: boolean }
+  /** What a scheduled scan posted in the main conversation (WEB-02). */
+  | { kind: 'result'; id: string; result: PostedResult; postedAt: string | null }
 
 export interface Failure {
   kind: string
@@ -69,6 +71,10 @@ export function toItem(request: PendingRequest): Item {
 export function fromTranscript(transcript: Transcript): Item[] {
   const items: Item[] = transcript.entries.map((entry, i) => {
     const id = `${transcript.thread_id}:${i}`
+    if (entry.role === 'result' && entry.result) {
+      // Named by the result, so a result already shown stays as it is when the thread is read again.
+      return { kind: 'result', id: `result:${entry.result_id}`, result: entry.result, postedAt: entry.posted_at ?? null }
+    }
     if (entry.role === 'user') return { kind: 'user', id, text: entry.parts.map((part) => part.text).join('') }
     const parts: Part[] = entry.parts.map((part) =>
       part.kind === 'tool'

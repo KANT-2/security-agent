@@ -10,18 +10,22 @@ import asyncssh
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
 from agent import cli
 from agent.access import HostKey, OperatingSystem, commands, render_sudo_rules
 from agent.advisories import OsvClient
 from agent.application import Application
+from agent.assistant import PostedResult
+from agent.assistant.task_agent import ANSWER_TOOL
 from agent.checks import Activation, Author, Check, CheckExample, CheckStore
 from agent.models import PROVIDERS, available_providers
+from agent.notify import Delivery
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.remediation import Impact, Restart, ServerImpact
 from agent.results import FixStatus, Status, UnknownError, UnknownReason
+from agent.scan import scheduled_scan
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
 from agent.storage import PostgresCheckpointer
@@ -246,6 +250,22 @@ def test_a_scan_runs_to_the_end_without_any_model_key(
     # Built only now, in the environment without keys.
     app = Application(tmp_path, database)
     monkeypatch.setattr(cli, "Application", lambda data, database: app)
+    fixed = _vulnerable_openssh(app, lab, osv)
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scan", "web1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("web1: vulnerable (snapshot taken ")
+    assert lines[1:] == [
+        "",
+        "Vulnerable packages:",
+        "  Debian:12 openssh 1:9.2p1-2+deb12u2",
+        f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+    ]
+
+
+def _vulnerable_openssh(app, lab, osv):
+    """Make the lab a Debian server with an openssh that has a fix. Returns the fixed version."""
     app.scanner.updater.client = OsvClient(osv.transport)
     lab.answers[str(commands.list_dpkg_packages())] = (
         0,
@@ -259,17 +279,35 @@ def test_a_scan_runs_to_the_end_without_any_model_key(
     lab.answers[str(commands.find_npm_packages(roots))] = (0, searched)
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
+    return fixed
+
+
+def test_a_scheduled_scan_posts_its_results_in_the_main_conversation(
+    app, run, lab, osv, monkeypatch, add_model
+):
+    """WEB-02: without a browser or a web server, with a model's summary apart from the verdicts."""
+    call = {"name": ANSWER_TOOL, "args": {"summary": "Upgrade openssh."}, "id": "1"}
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", AIMessage("", tool_calls=[call])))
+    monkeypatch.setattr(scheduled_scan, "send_all", AsyncMock(return_value=[Delivery("email")]))
+    admin = app.users.create_admin("admin").id
+    fixed = _vulnerable_openssh(app, lab, osv)
     with lab.serving() as server:
         app.register(server)
-        assert run("scan", "web1") == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("web1: vulnerable (snapshot taken ")
-    assert lines[1:] == [
-        "",
-        "Vulnerable packages:",
-        "  Debian:12 openssh 1:9.2p1-2+deb12u2",
-        f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+        assert run("scheduled-scan", "--notify", "email") == 0
+
+    [posted] = app.main_conversations.results(app.main_conversations.of(admin))
+    result = PostedResult.from_json(posted.content)
+    [report] = result.reports
+    assert report.server == "web1"
+    assert [(f.advisory_id, f.fixed_version) for f in report.findings] == [
+        ("DEBIAN-CVE-2024-6387", fixed)
     ]
+    assert (result.summary, result.note) == ("Upgrade openssh.", "")
+    assert (posted.provider, posted.model) == ("a", "model")
+    sent = str([m.content for m in add_model.sent[0]])
+    assert "DEBIAN-CVE-2024-6387" in sent
+    for hidden in ("web1", "127.0.0.1", "1:9.2p1-2+deb12u2"):
+        assert hidden not in sent
 
 
 def _closed_port():

@@ -35,6 +35,7 @@ def create_app(
     frontend: Path | None = None,
     hosts: Sequence[str] = LOCAL_HOSTS,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    scan_hours: float | None = None,
 ) -> FastAPI:
     """Build the web app for one computer: users and login are not decided yet (WEB-01).
 
@@ -42,7 +43,8 @@ def create_app(
     access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
     trust, such as VS Code port forwarding. Conversations are kept in `checkpointer`: the web
     command gives the database's (#46). Without one they are kept in memory and end when the app
-    stops.
+    stops. `scan_hours` is how often this server runs scheduled scans, None when it runs none: the
+    main conversation shows it (WEB-02).
     """
     # The interactive API pages load scripts from the internet, so they are left out.
     availability = ModelAvailability()
@@ -56,7 +58,7 @@ def create_app(
     app.add_exception_handler(UnknownError, _unreachable)
     if checkpointer is None:
         checkpointer = InMemorySaver()
-    app.include_router(chat_router(application, checkpointer, availability))
+    app.include_router(chat_router(application, checkpointer, availability, scan_hours))
     app.include_router(check_router(application))
     app.include_router(server_router(application))
     app.include_router(model_router(availability))

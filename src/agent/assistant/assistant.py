@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from typing import Any
 
@@ -25,12 +25,14 @@ from agent.assistant.guide_book import GuideBook
 from agent.assistant.hook_model import HookModel
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
+from agent.assistant.posted_result import PostedResult
 from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.reasoning_effort_middleware import ReasoningEffortMiddleware
 from agent.assistant.redaction_middleware import RedactionMiddleware
 from agent.assistant.redactor import Redactor
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
+from agent.assistant.results_message import results_message
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.summarizer import Summarizer
 from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
@@ -129,14 +131,22 @@ class Assistant:
             HookModel(chat_model.bind(**chat_effort), redactor, effort=chat_level),
         )
 
-    async def ask(self, thread_id: str, message: str, *, user: int | None = None) -> Reply:
+    async def ask(
+        self,
+        thread_id: str,
+        message: str,
+        *,
+        user: int | None = None,
+        results: Sequence[tuple[int, PostedResult]] = (),
+    ) -> Reply:
         """Answer the user's message.
 
         The message is redacted before it enters the conversation, so the model, the hooks and the
-        stored conversation all see the same redacted text (#46).
+        stored conversation all see the same redacted text (#46). `results` are those posted in a
+        main conversation since its last turn, by id (WEB-02): they go in just before the message.
         """
-        [redacted] = self._redactor.redact([HumanMessage(message)])
-        return await self._run(thread_id, {"messages": [redacted]}, redacted.text, user=user)
+        value, text = self._input(message, results)
+        return await self._run(thread_id, value, text, user=user)
 
     async def retry(self, thread_id: str, *, user: int | None = None) -> Reply:
         """Answer the last message again after a failure, usually with another model."""
@@ -154,14 +164,27 @@ class Assistant:
         return await self._run(thread_id, await self._resume_value(thread_id, answers), user=user)
 
     def stream_ask(
-        self, thread_id: str, message: str, *, user: int | None = None
+        self,
+        thread_id: str,
+        message: str,
+        *,
+        user: int | None = None,
+        results: Sequence[tuple[int, PostedResult]] = (),
     ) -> AsyncGenerator[StreamEvent, None]:
         """Like ask, as events while the turn runs (#48). A failure is an event, not an error.
 
         END is the last event. Closing the events before it stops the turn.
         """
-        [redacted] = self._redactor.redact([HumanMessage(message)])
-        return self._streamed(thread_id, {"messages": [redacted]}, redacted.text, user=user)
+        value, text = self._input(message, results)
+        return self._streamed(thread_id, value, text, user=user)
+
+    def _input(
+        self, message: str, results: Sequence[tuple[int, PostedResult]]
+    ) -> tuple[dict[str, Any], str]:
+        """The turn's input, redacted, and the user's own text in it."""
+        given = [results_message(results)] if results else []
+        redacted = self._redactor.redact([*given, HumanMessage(message)])
+        return {"messages": redacted}, redacted[-1].text
 
     def stream_retry(
         self, thread_id: str, *, user: int | None = None

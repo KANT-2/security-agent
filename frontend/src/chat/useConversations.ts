@@ -99,6 +99,24 @@ export function useConversations(choice: ModelChoice) {
     }
   }, [])
 
+  /**
+   * Add the results a scheduled scan posted since the conversation was read (WEB-02). New ones
+   * always come last, so they are added at the end; those already shown stay as they are.
+   */
+  const addResults = useCallback(async (id: string) => {
+    if (!latest.current[id]?.loaded) return
+    try {
+      const transcript = await getJson<Transcript>(`/api/chat/${id}`)
+      const results = fromTranscript(transcript).filter((item) => item.kind === 'result')
+      updateItems(id, (items) => {
+        const shown = new Set(items.map((item) => item.id))
+        return [...items, ...results.filter((item) => !shown.has(item.id))]
+      })
+    } catch {
+      // Shown when the conversation is read again.
+    }
+  }, [])
+
   async function run(id: string, action: Action, body: object = {}) {
     const turn = crypto.randomUUID()
     update(id, (thread) => ({
@@ -246,6 +264,7 @@ export function useConversations(choice: ModelChoice) {
   return {
     threads,
     load,
+    addResults,
     start,
     send,
     retry: (id: string) => void run(id, 'retry'),

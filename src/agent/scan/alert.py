@@ -62,6 +62,26 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     return Notification(title, body)
 
 
+def told_reports(new_reports: Iterable[ServerReport]) -> list[ServerReport]:
+    """The reports as build_alert tells them: without checks that are OK, and without servers
+    that have nothing left to tell. Sorted by server.
+    """
+    told = []
+    for report in sorted(new_reports, key=lambda report: report.server):
+        results = tuple(r for r in report.check_results if r.status is not Status.OK)
+        if report.findings or results or report.unknowns:
+            told.append(
+                ServerReport(
+                    report.server,
+                    report.findings,
+                    results,
+                    report.unknowns,
+                    report.collected_at,
+                )
+            )
+    return told
+
+
 def _finding(finding: Finding) -> str:
     place = f" in {finding.location}" if finding.location else ""
     line = (

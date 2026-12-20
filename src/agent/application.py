@@ -14,8 +14,11 @@ from agent.assistant import (
     Conversations,
     ConversationStore,
     GuideBook,
+    MainConversationDelivery,
+    MainConversations,
     ModelCallLog,
     Redactor,
+    ResultSummarizer,
     TaskAgent,
     TaskBudget,
     ToolCallLog,
@@ -45,7 +48,7 @@ from agent.scan import (
     SuppressionStore,
 )
 from agent.servers import Server, ServerError, ServerStore, check_key_file
-from agent.settings import task_model, task_timeout, upgrade_test_runtime
+from agent.settings import summary_tokens, task_model, task_timeout, upgrade_test_runtime
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import PreferenceStore, UserStore
@@ -87,12 +90,19 @@ class Application:
             Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
         reports = ReportStore(database)
+        # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
+        self.main_conversations = MainConversations(self.conversation_records)
         self.scheduled_scan = ScheduledScan(
             self.servers,
             self.scanner,
             reports,
             NotificationLog(database),
             self.suppressions,
+            MainConversationDelivery(
+                self.main_conversations,
+                self.page_user,
+                ResultSummarizer(self.task_agent, summary_tokens),
+            ),
         )
         self.scan_runs = ScanRunLog(database)
         # What fixing a vulnerability takes, read from stored findings (#34). A runtime setting

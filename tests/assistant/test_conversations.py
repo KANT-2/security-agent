@@ -133,6 +133,6 @@ def test_turn_is_run_for_the_signed_in_user(conversations, created):
     collect(conversations.start("a:x", "1", user=7).retry())
     collect(conversations.start("a:x", "1", user=7).resume({"q1": "yes"}))
     assistant = created["a:x", None]
-    assistant.stream_ask.assert_called_once_with("1", "Hi", user=7)
+    assistant.stream_ask.assert_called_once_with("1", "Hi", user=7, results=())
     assistant.stream_retry.assert_called_once_with("1", user=7)
     assistant.stream_resume.assert_called_once_with("1", {"q1": "yes"}, user=7)

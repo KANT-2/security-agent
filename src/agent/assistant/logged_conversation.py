@@ -4,7 +4,11 @@ from datetime import datetime
 
 @dataclass(frozen=True)
 class LoggedConversation:
-    """A user's conversation as stored (#69). `thread_id` names it in the checkpointer (#46)."""
+    """A user's conversation as stored (#69). `thread_id` names it in the checkpointer (#46).
+
+    `main` marks the user's main conversation, where scheduled jobs post results (WEB-02), and
+    `delivered_result_id` is the latest of those results given to the model.
+    """
 
     id: int
     user_id: int
@@ -12,3 +16,5 @@ class LoggedConversation:
     thread_id: str
     created_at: datetime
     archived_at: datetime | None = None
+    main: bool = False
+    delivered_result_id: int | None = None

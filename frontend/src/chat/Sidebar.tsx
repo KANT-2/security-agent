@@ -16,6 +16,9 @@ export interface ListedConversation {
 
 interface Props {
   conversations: ListedConversation[]
+  /** The main conversation, where scheduled scans post results (WEB-02), if there is one. */
+  main?: { id: string; unread: boolean } | null
+  onMain?: () => void
   loading?: boolean
   current: string | null
   /** Whether the servers page is open. */
@@ -70,6 +73,18 @@ export function Sidebar(props: Props) {
           <PanelLeftClose size={18} aria-hidden="true" />
         </button>
       </div>
+      {props.main && (
+        <button
+          type="button"
+          className="new-chat main-chat"
+          aria-current={props.main.id === current ? 'page' : undefined}
+          onClick={props.onMain}
+        >
+          <Logo size={17} />
+          {t('main.title')}
+          {props.main.unread && <span className="main-unread" role="status" aria-label={t('main.unread')} />}
+        </button>
+      )}
       <button type="button" className="new-chat" onClick={onNew}>
         <SquarePen size={17} aria-hidden="true" />
         {t('sidebar.newChat')}

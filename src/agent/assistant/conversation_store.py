@@ -7,8 +7,11 @@ from agent.assistant.redacted_value import redacted_value
 from agent.assistant.redactor import Redactor
 from agent.storage import Database
 
-_CONVERSATION = "id, user_id, title, thread_id, created_at, archived_at"
+_CONVERSATION = "id, user_id, title, thread_id, created_at, archived_at, main, delivered_result_id"
 _MESSAGE = "id, created_at, conversation_id, role, content, provider, model"
+
+# The stored title of a main conversation. The screen shows a name of its own for it.
+MAIN_TITLE = "Main conversation"
 
 
 class ConversationStore:
@@ -40,6 +43,60 @@ class ConversationStore:
         except psycopg.errors.ForeignKeyViolation:
             raise LookupError("No such user") from None
         return LoggedConversation(*row)
+
+    def main(self, user_id: int, thread_id: str) -> LoggedConversation:
+        """The user's main conversation (WEB-02), started with `thread_id` if there is none yet.
+
+        A user has one: two calls at once both get the one that was stored first.
+        """
+        try:
+            with self.database.transaction() as connection:
+                connection.execute(
+                    "INSERT INTO conversations (user_id, title, thread_id, main)"
+                    " VALUES (%s, %s, %s, true)"
+                    " ON CONFLICT (user_id) WHERE main DO NOTHING",
+                    (user_id, MAIN_TITLE, thread_id),
+                )
+                row = connection.execute(
+                    f"SELECT {_CONVERSATION} FROM conversations WHERE user_id = %s AND main",
+                    (user_id,),
+                ).fetchone()
+        except psycopg.errors.ForeignKeyViolation:
+            raise LookupError("No such user") from None
+        return LoggedConversation(*row)
+
+    def main_threads(self) -> set[str]:
+        """The threads of every user's main conversation."""
+        with self.database.transaction() as connection:
+            rows = connection.execute("SELECT thread_id FROM conversations WHERE main").fetchall()
+        return {thread for (thread,) in rows}
+
+    def results(self, conversation_id: int) -> list[LoggedMessage]:
+        """The results posted in a conversation (WEB-02), oldest first."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"SELECT {_MESSAGE} FROM messages WHERE conversation_id = %s AND role = %s"
+                " ORDER BY id",
+                (conversation_id, MessageRole.RESULT),
+            ).fetchall()
+        return [_message(row) for row in rows]
+
+    def latest_result(self, conversation_id: int) -> int | None:
+        """The id of the latest result posted in a conversation, or None if there is none."""
+        with self.database.transaction() as connection:
+            (latest,) = connection.execute(
+                "SELECT max(id) FROM messages WHERE conversation_id = %s AND role = %s",
+                (conversation_id, MessageRole.RESULT),
+            ).fetchone()
+        return latest
+
+    def delivered(self, conversation_id: int, result_id: int) -> None:
+        """Note that the results up to `result_id` were given to the model. It never goes back."""
+        self._update(
+            "UPDATE conversations"
+            " SET delivered_result_id = greatest(delivered_result_id, %s) WHERE id = %s",
+            (result_id, conversation_id),
+        )
 
     def get(self, thread_id: str) -> LoggedConversation | None:
         with self.database.transaction() as connection:

@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from agent.scan.scan_run import ScanRun
 from agent.storage import Database
 
 
@@ -31,6 +32,24 @@ class ScanRunLog:
                 " WHERE event = 'started'"
             ).fetchone()
         return row[0] if row else None
+
+    def latest(self) -> ScanRun | None:
+        """The latest scan, ended or still running, or None if none ever began."""
+        with self.database.transaction() as connection:
+            started = connection.execute(
+                "SELECT max(at) FROM scheduled_scan_runs WHERE event = 'started'"
+            ).fetchone()[0]
+            if started is None:
+                return None
+            ended = connection.execute(
+                "SELECT at, event, detail FROM scheduled_scan_runs"
+                " WHERE event <> 'started' AND at >= %s ORDER BY at, id LIMIT 1",
+                (started,),
+            ).fetchone()
+        if ended is None:
+            return ScanRun(started)
+        at, event, detail = ended
+        return ScanRun(started, at, detail if event == "failed" else "")
 
     def _add(self, event: str, detail: str = "") -> None:
         with self.database.transaction() as connection:

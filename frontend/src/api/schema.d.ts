@@ -25,6 +25,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Main
+         * @description 404 until there is a user for the page (WEB-01): results have nobody to go to.
+         */
+        get: operations["main_api_chat_main_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/main/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Main Events
+         * @description A `main` event with the main conversation's info at once, and whenever it changes.
+         */
+        get: operations["main_events_api_chat_main_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/{thread_id}": {
         parameters: {
             query?: never;
@@ -40,7 +80,8 @@ export interface paths {
          * Delete
          * @description 409 while a turn of it runs: that turn would save the conversation again (#46).
          *
-         *     Its record is only archived: the messages, tool calls and model calls stay (#69).
+         *     Its record is only archived: the messages, tool calls and model calls stay (#69). A main
+         *     conversation is not deleted: the results posted there have no other place (WEB-02).
          */
         delete: operations["delete_api_chat__thread_id__delete"];
         options?: never;
@@ -437,6 +478,30 @@ export interface components {
             /** Examples */
             examples: components["schemas"]["ExampleSummary"][];
         };
+        /**
+         * CheckResult
+         * @description The verdict of one version of a check on one server.
+         *
+         *     `unknown` is set when the status is UNKNOWN. `version` is 0 for a check that was never saved.
+         */
+        CheckResult: {
+            /** Server */
+            server: string;
+            /** Check */
+            check: string;
+            status: components["schemas"]["Status"];
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            unknown?: components["schemas"]["Unknown"] | null;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+        };
         /** CheckSummary */
         CheckSummary: {
             /** Name */
@@ -502,6 +567,38 @@ export interface components {
              */
             octal: string[];
         };
+        /**
+         * Finding
+         * @description One known vulnerability, or malicious package, on one server.
+         */
+        Finding: {
+            /** Server */
+            server: string;
+            /** Advisory Id */
+            advisory_id: string;
+            /** Ecosystem */
+            ecosystem: string;
+            /** Package */
+            package: string;
+            /** Version */
+            version: string;
+            fix: components["schemas"]["FixStatus"];
+            /** Fixed Version */
+            fixed_version?: string | null;
+            /** Location */
+            location?: string | null;
+            /**
+             * Malicious
+             * @default false
+             */
+            malicious: boolean;
+        };
+        /**
+         * FixStatus
+         * @description Whether the distribution or ecosystem offers a fixed version (VUL-02).
+         * @enum {string}
+         */
+        FixStatus: "available" | "ubuntu pro only" | "none";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -521,6 +618,20 @@ export interface components {
             fingerprint: string;
             /** Server File */
             server_file: string;
+        };
+        /**
+         * MainConversationInfo
+         * @description The user's main conversation, where scheduled scans post results (WEB-02).
+         *
+         *     `latest_result_id` grows with each result posted: the screen compares it with the latest
+         *     it showed to tell that something new is there.
+         */
+        MainConversationInfo: {
+            /** Thread Id */
+            thread_id: string;
+            /** Latest Result Id */
+            latest_result_id: number | null;
+            activity: components["schemas"]["ScanActivity"];
         };
         /**
          * ModelChoice
@@ -567,6 +678,36 @@ export interface components {
         NewConversation: {
             /** Id */
             id: string;
+        };
+        /**
+         * PostedResult
+         * @description What a scheduled job posted in a main conversation (WEB-02).
+         *
+         *     Code made everything but `summary`: `reports` hold what the scan's alert told, and `failure`
+         *     is the error's type when the scan failed (AGT-03). `summary` is what a model wrote about the
+         *     reports for the user, shown apart from them, and `note` says why there is none.
+         */
+        PostedResult: {
+            /**
+             * Reports
+             * @default []
+             */
+            reports: components["schemas"]["ServerReport"][];
+            /**
+             * Failure
+             * @default
+             */
+            failure: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /**
          * ResumeRequest
@@ -617,6 +758,30 @@ export interface components {
             decision: components["schemas"]["RootDecision"];
         };
         /**
+         * ScanActivity
+         * @description What the scheduled scan does, shown above the main conversation (WEB-02, OPS-01).
+         *
+         *     `interval_hours` is None when this web server runs no scheduled scans. `next_at` is when the
+         *     next is due, None before the first. `running` is true from a scan's start until it ends;
+         *     `last_failure` is the type of the error the latest ended scan failed with, or empty.
+         */
+        ScanActivity: {
+            /** Servers */
+            servers: number;
+            /** Interval Hours */
+            interval_hours: number | null;
+            /** Running */
+            running: boolean;
+            /** Next At */
+            next_at: string | null;
+            /** Last Started At */
+            last_started_at: string | null;
+            /** Last Ended At */
+            last_ended_at: string | null;
+            /** Last Failure */
+            last_failure: string;
+        };
+        /**
          * ServerForm
          * @description What the administrator types to register a server (SRV-01).
          *
@@ -656,6 +821,39 @@ export interface components {
             fingerprint: string;
         };
         /**
+         * ServerReport
+         * @description The verdicts on one server. `collected_at` is when the snapshot they come from was taken.
+         *
+         *     `not_covered` lists software that was found but that nothing here can check (CHK-07). It is
+         *     told apart from `unknowns`, and does not change the status.
+         */
+        ServerReport: {
+            /** Server */
+            server: string;
+            /**
+             * Findings
+             * @default []
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Check Results
+             * @default []
+             */
+            check_results: components["schemas"]["CheckResult"][];
+            /**
+             * Unknowns
+             * @default []
+             */
+            unknowns: components["schemas"]["Unknown"][];
+            /** Collected At */
+            collected_at?: string | null;
+            /**
+             * Not Covered
+             * @default []
+             */
+            not_covered: components["schemas"]["Unknown"][];
+        };
+        /**
          * ServerSummary
          * @description A registered server, without its private key or host key (WEB-01).
          */
@@ -673,6 +871,11 @@ export interface components {
             sshd_logins?: components["schemas"]["RootDecision"] | null;
             sshd_settings?: components["schemas"]["RootDecision"] | null;
         };
+        /**
+         * Status
+         * @enum {string}
+         */
+        Status: "vulnerable" | "ok" | "unknown";
         /**
          * SudoRulesText
          * @description The sudo rules that let the scan account of a server read as root (SRV-05).
@@ -720,16 +923,25 @@ export interface components {
         };
         /**
          * TranscriptEntry
-         * @description One message of the user, or one answer of the agent with the tools it ran in order.
+         * @description One message of the user, one answer of the agent with the tools it ran in order, or a
+         *     result a scheduled job posted in a main conversation (WEB-02).
+         *
+         *     A result has no parts: `result` holds it, `result_id` names it and `posted_at` is when it
+         *     was posted.
          */
         TranscriptEntry: {
             /**
              * Role
              * @enum {string}
              */
-            role: "user" | "agent";
+            role: "user" | "agent" | "result";
             /** Parts */
             parts: components["schemas"]["TranscriptPart"][];
+            result?: components["schemas"]["PostedResult"] | null;
+            /** Result Id */
+            result_id?: number | null;
+            /** Posted At */
+            posted_at?: string | null;
         };
         /**
          * TranscriptPart
@@ -755,6 +967,20 @@ export interface components {
              */
             tool: string;
             outcome?: components["schemas"]["ToolOutcome"] | null;
+        };
+        /**
+         * Unknown
+         * @description Something that could not be checked. Must not contain addresses or file contents.
+         */
+        Unknown: {
+            /** Subject */
+            subject: string;
+            reason: components["schemas"]["UnknownReason"];
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
         };
         /**
          * UnknownReason
@@ -819,6 +1045,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewConversation"];
+                };
+            };
+        };
+    };
+    main_api_chat_main_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MainConversationInfo"];
+                };
+            };
+        };
+    };
+    main_events_api_chat_main_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
         };
