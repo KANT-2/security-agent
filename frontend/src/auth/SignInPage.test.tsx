@@ -87,6 +87,23 @@ it.each([
   expect(screen.getByLabelText('비밀번호')).toHaveValue('')
 })
 
+/** Catches what the page saves through a download link, instead of letting jsdom follow it. */
+function saveDownloads() {
+  const saved: { name: string; type: string; text: Promise<string> }[] = []
+  const blobs = new Map<string, Blob>()
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    const url = `blob:codes-${blobs.size}`
+    blobs.set(url, blob as Blob)
+    return url
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    const blob = blobs.get(this.getAttribute('href') ?? '')
+    if (blob) saved.push({ name: this.download, type: blob.type, text: blob.text() })
+  })
+  return saved
+}
+
 it('signs up with the QR code for the authenticator app, then shows the recovery codes once', async () => {
   const fetch = serve()
   window.history.replaceState(null, '', '/#/sign-up')
@@ -122,7 +139,22 @@ it('signs up with the QR code for the authenticator app, then shows the recovery
   expect(within(codes).getAllByRole('listitem').map((item) => item.textContent)).toEqual(CODES)
   const next = screen.getByRole('button', { name: '계속' })
   expect(next).toBeDisabled()
-  await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 적어 두었습니다'))
+
+  // The codes can be saved as a text file, made in the page and sent nowhere.
+  const saved = saveDownloads()
+  const requests = fetch.mock.calls.length
+  await userEvent.click(screen.getByRole('button', { name: 'txt 파일로 받기' }))
+  expect(fetch.mock.calls).toHaveLength(requests)
+  expect(saved).toHaveLength(1)
+  expect(saved[0].name).toBe('vuln-agent-recovery-codes-kim.txt')
+  expect(saved[0].type).toBe('text/plain;charset=utf-8')
+  const lines = (await saved[0].text).split('\n')
+  expect(lines.slice(0, 2)).toEqual(['vuln-agent 복구 코드', '로그인 이름: kim'])
+  expect(lines[2]).toMatch(/^만든 때: \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  expect(lines.slice(-3)).toEqual([...CODES, ''])
+  expect(next).toBeDisabled()
+
+  await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 두었습니다'))
   await userEvent.click(next)
   expect(screen.getByRole('heading', { name: '가입을 요청했습니다' })).toBeInTheDocument()
   expect(screen.queryByText(CODES[0])).toBeNull()
