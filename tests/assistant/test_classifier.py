@@ -254,13 +254,52 @@ def test_the_limit_counts_only_those_asked(add_model):
     assert len(add_model.sent) == 1
 
 
-def test_without_a_model_code_and_earlier_answers_still_count():
+def test_without_a_model_code_answers_the_rest_and_earlier_answers_still_count():
+    """2026-12-20: without a model the vulnerabilities on the servers are still classified."""
     earlier = answered(NEW)
     result = classify(None, History(earlier), event(NEW, kev=(KEV,), malicious=(MAL,)))
-    assert result.answered(Triage.MATCHING_IS_ENOUGH) == ("MAL-2026-1",)
+    assert result.answered(Triage.MATCHING_IS_ENOUGH) == ("MAL-2026-1", "CVE-2020-1")
+    assert result.without_model == ("CVE-2020-1",)
     assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
-    assert result.result.not_asked == ("CVE-2020-1",)
+    assert result.result.not_asked == ()
     assert result.result.stopped is RoundStop.NO_MODEL
+    assert result.for_check_writing() == (NEW,)
+
+
+def test_without_a_model_one_that_failed_before_is_answered_by_code_too():
+    """An earlier failure leaves it unclassified, so code answers it like one never asked."""
+    request = ClassificationRequest.about(NEW)
+    refused = ClassificationAttempt.refused(NEW.id, request.fingerprint, "cyber")
+    result = classify(None, History(refused), event(NEW))
+    assert result.without_model == ("CVE-2026-1",)
+    assert result.result.unclassified == ()
+
+
+def test_without_a_model_one_that_needs_a_person_still_does():
+    request = ClassificationRequest.about(NEW)
+    refusals = [ClassificationAttempt.refused(NEW.id, request.fingerprint, "cyber")] * 3
+    result = classify(None, History(*refusals), event(NEW, kev=(KEV,)))
+    assert [failed.attempt.advisory_id for failed in result.result.needs_person] == [NEW.id]
+    assert result.without_model == ("CVE-2020-1",)
+
+
+def test_without_a_model_the_limit_does_not_leave_any_for_later():
+    result = classify(None, History(), event(NEW, NEWER, kev=(KEV,)), max_asked=1)
+    assert result.without_model == ("CVE-2026-1", "CVE-2026-2", "CVE-2020-1")
+    assert result.result.not_asked == ()
+
+
+def test_the_answers_of_code_without_a_model_are_not_kept(add_model, database, empty_database):
+    """2026-12-20: once a model is set it is asked about what code answered without one."""
+    store = ClassificationStore(database)
+    without = classify(None, store, event(NEW))
+    assert without.answered(Triage.MATCHING_IS_ENOUGH) == ("CVE-2026-1",)
+    request = ClassificationRequest.about(NEW)
+    assert store.attempts(request.advisory_id, request.fingerprint) == []
+    with_model = classify(add_model("a", answer()), store, event(NEW))
+    assert len(add_model.sent) == 1
+    assert with_model.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
+    assert with_model.without_model == ()
 
 
 def test_an_empty_event_asks_nothing(add_model):
@@ -439,7 +478,7 @@ def test_without_a_model_a_decision_still_counts():
     result = classify(None, Decided(decisions=[decided(NEW)]), event(NEW, kev=(KEV,)))
     assert result.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1",)
     assert result.for_check_writing() == (NEW,)
-    assert result.result.not_asked == ("CVE-2020-1",)
+    assert result.without_model == ("CVE-2020-1",)
     assert result.result.stopped is RoundStop.NO_MODEL
 
 

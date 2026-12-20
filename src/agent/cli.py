@@ -176,14 +176,16 @@ async def classify(app: Application, args: argparse.Namespace) -> None:
     """Classify the new vulnerabilities and tell the result (AGT-05). Run by an administrator.
 
     Without VULN_AGENT_NEW_SINCE nothing runs. Without VULN_AGENT_TASK_MODEL it still runs, asks
-    no model and says so: code answers malicious packages, and earlier answers still count.
+    no model and says so: code answers "matching is enough" for the vulnerabilities found until a
+    model is set (2026-12-20), and earlier answers still count.
     """
     since = new_since()
     limit = classify_limit()
     if task_model() is None:
         print(
-            "VULN_AGENT_TASK_MODEL is not set, so no vulnerability is asked: set it to the model"
-            " for automatic tasks. No other model is used (MDL-04)."
+            'VULN_AGENT_TASK_MODEL is not set, so no model is asked: code answers "matching is'
+            ' enough" for the vulnerabilities found until it is set to the model for automatic'
+            " tasks. No other model is used (MDL-04)."
         )
     run = await app.classification_job(limit).run(since, args.notify or [])
     print(_shown_lines(run.message))

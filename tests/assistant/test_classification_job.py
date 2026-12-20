@@ -200,11 +200,17 @@ def test_the_limit_leaves_the_rest_for_the_next_run(parts, add_model):
     assert "DSA-5000-1" in done.message
 
 
-def test_without_a_model_nothing_is_asked_and_the_result_says_so(parts):
+def test_without_a_model_code_classifies_and_the_result_says_so(parts):
+    """2026-12-20: the vulnerabilities on the servers are classified without a model too."""
     done = run(job(parts, None))
-    assert done.classified.answered(Triage.MATCHING_IS_ENOUGH) == ("MAL-2026-1",)
-    assert done.classified.result.not_asked == ("CVE-2026-1", "DSA-5000-1")
-    assert "no model is set" in done.message
+    assert done.classified.answered(Triage.MATCHING_IS_ENOUGH) == (
+        "MAL-2026-1",
+        "CVE-2026-1",
+        "DSA-5000-1",
+    )
+    assert done.classified.result.not_asked == ()
+    assert "- CVE-2026-1, answered by code until a model is set: " in done.message
+    assert "Not asked" not in done.message
     assert done.posted == 1
 
 

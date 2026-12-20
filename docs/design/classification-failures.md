@@ -121,11 +121,11 @@ flowchart TD
 ## 모델이 없을 때
 
 - 다음은 모두 "모델 없음"이다: 분류에 쓸 모델을 정하지 않음, 모르는 제공사, 모델 이름이 빠짐(`anthropic`처럼 `:` 뒤가 없음), 그 제공사에 필요한 설정이 없음(API 키, OpenAI 호환 서버라면 서버 주소).
-- 이때는 아무것도 묻지 않는다. "사람 확인 필요"인 취약점은 이력을 보고 그대로 알리고, 나머지는 모두 다음 실행으로 넘기며 그 이유를 결과에 남긴다.
+- 이때는 아무것도 묻지 않는다. "사람 확인 필요"인 취약점은 이력을 보고 그대로 알린다. 분류 실행은 나머지를 묻지 않은 것(`not_asked`, `stopped`는 `no_model`)으로 돌려주고, 분류기가 이것을 코드의 답 "대조로 충분"으로 바꾼다(`ClassifiedEvent.without_model`) **(2026-12-20 정함)**. 모델이 없어도 서버에서 찾은 취약점은 분류해야 하기 때문이다. 이 답은 이력에 쓰지 않으므로 모델을 설정한 뒤 첫 실행에서 묻는다. 한 번에 묻는 수의 상한은 상관없다.
 - 대조 결과의 알림은 그대로 나간다 (OPS-01). 정기 점검 모듈(`agent.scan`)이 모델 코드(모델 등록, 대화, 제공사 라이브러리)를 불러오지 않는 것을 테스트로 확인한다. `langchain_core`는 #86 뒤로 저장소의 LangGraph 체크포인터를 통해 불러오지만, 모델을 부르지는 않는다. 정기 점검 명령은 `agent.application`을 거쳐 `agent.assistant`를 불러오기는 하지만, 분류를 부르거나 모델을 만들지는 않는다.
 - 키 없이 앱을 만들 수 있는지는 기존 `tests/test_application.py`의 `test_scanning_needs_no_model`이 보고, 정기 점검이 알림을 보내는지는 `tests/scan/test_scheduled_scan.py`가 가짜 스캐너로 본다. 키 없이 정기 점검 명령을 끝까지 돌려 기본 대화와 알림 채널까지 보는 것은 `tests/test_cli.py`의 `test_a_scheduled_scan_tells_its_results_without_any_model_key`가 본다(2026-12-20). 모델을 만들려 하면 실패하게 해 둔다.
 - 분류에 쓸 모델은 정기 작업용 모델 `VULN_AGENT_TASK_MODEL`이다 **(2026-12-20 정함)**. `Application.task_agent()`가 이 설정으로 `TaskAgent`를 만들고, `ClassificationRound`는 그 `TaskAgent`를 받는다. 실행 전에 `TaskAgent.has_model`을 보고, 모델이 없거나 만들 수 없으면 아무것도 묻지 않고 이력에도 쓰지 않는다(12/18 결정 9번 (a)).
-- 분류 명령(`vuln-agent classify`)은 이 설정이 없으면 그렇다고 출력하고, 묻지 않은 채 끝까지 돈다. 결과 메시지에도 `RoundStop.NO_MODEL`의 문장이 실린다. 정기 점검은 분류를 부르지 않는다.
+- 분류 명령(`vuln-agent classify`)은 이 설정이 없으면 그렇다고 출력하고, 모델에 묻지 않은 채 끝까지 돈다. 결과 메시지에서 코드가 답한 취약점에는 `answered by code until a model is set`이 붙는다. 정기 점검은 분류를 부르지 않는다.
 
 ## 모델을 부르는 법
 

@@ -218,6 +218,23 @@ def test_malicious_packages_are_marked_as_answered_by_code():
     ]
 
 
+def test_answers_code_gave_without_a_model_say_so():
+    """2026-12-20: they are answers for now, until a model is set."""
+    result = ClassificationRoundResult(stopped=RoundStop.NO_MODEL)
+    message = classification_message(
+        ClassifiedEvent(EVENT, (MAL.id,), result=result, without_model=(NEW.id, KEV.id))
+    )
+    assert groups(message)["Matching is enough (3):"] == [
+        "- MAL-2026-1, malicious package, answered by code: web1 (npm evil 1.0.0)",
+        (
+            "- CVE-2026-1, answered by code until a model is set:"
+            " db1 (Debian:12 openssl 3.0.9-1), web1 (Debian:12 openssl 3.0.11-1~deb12u2)"
+        ),
+        "- CVE-2020-1, answered by code until a model is set: db1 (Debian:12 bash 5.2.15)",
+    ]
+    assert "Not asked" not in message
+
+
 @pytest.mark.parametrize(
     ("stop", "why"),
     [
