@@ -39,7 +39,9 @@ def application(tmp_path, database, monkeypatch):
 
 @pytest.fixture
 def client(application):
-    return TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    return TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
 
 
 def events(response):
@@ -139,7 +141,9 @@ def test_turn_of_a_busy_conversation_is_refused(application, add_model, monkeypa
     model = add_model("a", AIMessage("unused"))
     conversations = Application.conversations(application, InMemorySaver())
     monkeypatch.setattr(application, "conversations", lambda checkpointer: conversations)
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     running = conversations.start(model, "t1")
     received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
     assert [event for event, _ in received] == ["error"]
@@ -163,7 +167,9 @@ class UnreachableCheckpointer(InMemorySaver):
 
 def test_database_error_during_a_turn_is_an_error_event(application, add_model, caplog):
     """#46: the browser is told, instead of the stream breaking off. The cause stays in the log."""
-    app = create_app(application, hosts=["testserver"], checkpointer=UnreachableCheckpointer())
+    app = create_app(
+        application, hosts=["testserver"], checkpointer=UnreachableCheckpointer(), production=False
+    )
     client = TestClient(app, headers=GUARD)
     model = add_model("a", AIMessage("unused"))
     received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
@@ -175,7 +181,9 @@ def test_database_error_during_a_turn_is_an_error_event(application, add_model, 
     ("method", "path"), [("GET", "/api/chat"), ("GET", "/api/chat/t1"), ("DELETE", "/api/chat/t1")]
 )
 def test_database_error_answers_503(application, caplog, method, path):
-    app = create_app(application, hosts=["testserver"], checkpointer=UnreachableCheckpointer())
+    app = create_app(
+        application, hosts=["testserver"], checkpointer=UnreachableCheckpointer(), production=False
+    )
     response = TestClient(app, headers=GUARD).request(method, path)
     assert response.status_code == 503
     assert response.json() == {"detail": "Could not reach the database. Try again later."}
@@ -187,7 +195,9 @@ def test_conversation_with_a_running_turn_is_not_deleted(application, add_model,
     model = add_model("a", AIMessage("Hello"))
     conversations = Application.conversations(application, InMemorySaver())
     monkeypatch.setattr(application, "conversations", lambda checkpointer: conversations)
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"})
     running = conversations.start(model, "t1")
     response = client.delete("/api/chat/t1")
@@ -199,14 +209,14 @@ def test_conversation_with_a_running_turn_is_not_deleted(application, add_model,
 
 def test_changes_need_the_header(application):
     """CSRF: another site can send a form, but not a custom header."""
-    client = TestClient(create_app(application, hosts=["testserver"]))
+    client = TestClient(create_app(application, hosts=["testserver"], production=False))
     assert client.post("/api/checks/ports/2/dismiss").status_code == 403
     assert client.get("/api/servers").status_code == 200
 
 
 def test_other_host_names_are_refused(application):
     """A site that points its own name at this computer cannot reach the app."""
-    client = TestClient(create_app(application), headers=GUARD)
+    client = TestClient(create_app(application, production=False), headers=GUARD)
     refused = client.get("/api/servers", headers={"Host": "attacker.example:8000"})
     assert refused.status_code == 400
     assert "--allow-host attacker.example" in refused.text
@@ -217,7 +227,7 @@ def test_other_host_names_are_refused(application):
 def test_trusted_proxy_name_can_be_allowed(application):
     """VS Code port forwarding may bring its own host name."""
     hosts = ["127.0.0.1", "localhost", "abc-8000.devtunnels.ms"]
-    client = TestClient(create_app(application, hosts=hosts), headers=GUARD)
+    client = TestClient(create_app(application, hosts=hosts, production=False), headers=GUARD)
     assert client.get("/api/servers", headers={"Host": "abc-8000.devtunnels.ms"}).status_code == 200
 
 
@@ -299,7 +309,9 @@ def test_turns_are_kept_for_the_first_administrator(application, add_model, empt
     """#69, #47: until sign-in is decided, the page stands for the first administrator (WEB-01)."""
     admin = application.users.create_admin("admin")
     application.preferences.set(admin.id, "language", "ko")
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     model = add_model("a", AIMessage("Hello there"))
     thread = uuid4().hex
     client.post(f"/api/chat/{thread}/messages", json={"model": model, "text": "Is web1 safe?"})
@@ -342,7 +354,9 @@ def checks(application, monkeypatch):
 
 
 def test_check_is_shown_with_its_previous_version_and_examples(application, checks):
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     detail = client.get("/api/checks/ports/2").json()
     assert (detail["source"], detail["previous_source"]) == ("v2", "v1")
     assert detail["examples"] == [
@@ -361,7 +375,9 @@ def test_permission_bits_are_marked_for_the_screen_to_show_in_octal(
     monkeypatch.setattr(application, "facts", facts)
     example = Snapshot("example", _now(), facts={"shadow.mode": 0o644, "sshd.port": 22})
     checks.examples.return_value = [CheckExample(Status.VULNERABLE, example)]
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     [shown] = client.get("/api/checks/ports/2").json()["examples"]
     assert (shown["facts"]["shadow.mode"], shown["octal"]) == (420, ["shadow.mode"])
 
@@ -369,13 +385,17 @@ def test_permission_bits_are_marked_for_the_screen_to_show_in_octal(
 @pytest.mark.parametrize(("body", "server"), [({"server": "web1"}, "web1"), ({}, None)])
 def test_check_is_activated_on_one_server_or_all(application, checks, body, server):
     """SRV-04: the administrator's decision goes to the store, not through the conversation."""
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     assert client.post("/api/checks/ports/2/activate", json=body).status_code == 200
-    checks.activate.assert_called_once_with("ports", 2, server)
+    checks.activate.assert_called_once_with("ports", 2, server, actor=None)
 
 
 def test_unregistered_server_cannot_be_named(application, checks):
-    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
     response = client.post("/api/checks/ports/2/activate", json={"server": "10.0.0.9"})
     assert (response.status_code, response.json()) == (400, {"detail": "Unknown server '10.0.0.9'"})
     checks.activate.assert_not_called()
@@ -409,7 +429,7 @@ def test_root_decision_is_saved_for_the_file_the_catalog_reads(client, grants):
         "decision": "always",
     }
     request = RootRequest("web1", "sshd.password_authentication", "/etc/ssh/sshd_config")
-    grants.decide.assert_called_once_with(request, RootDecision.ALWAYS)
+    grants.decide.assert_called_once_with(request, RootDecision.ALWAYS, actor=None)
 
 
 @pytest.mark.parametrize(
@@ -451,7 +471,9 @@ def test_built_frontend_is_served(application, tmp_path):
     built = tmp_path / "dist"
     built.mkdir()
     (built / "index.html").write_text("<title>vuln-agent</title>")
-    client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
+    client = TestClient(
+        create_app(application, frontend=built, hosts=["testserver"], production=False)
+    )
     assert "vuln-agent" in client.get("/").text
 
 
@@ -460,7 +482,9 @@ def test_go_serves_the_page_without_repeating_the_address(application, tmp_path)
     built = tmp_path / "dist"
     built.mkdir()
     (built / "index.html").write_text("<title>vuln-agent</title>")
-    client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
+    client = TestClient(
+        create_app(application, frontend=built, hosts=["testserver"], production=False)
+    )
     response = client.get("/go/https://attacker.example/c.png?d=web1")
     assert response.status_code == 200
     assert response.text == "<title>vuln-agent</title>"
@@ -469,8 +493,8 @@ def test_go_serves_the_page_without_repeating_the_address(application, tmp_path)
 
 def test_web_app_hides_go_addresses_in_the_access_log_once(application):
     access = logging.getLogger("uvicorn.access")
-    create_app(application)
-    create_app(application)
+    create_app(application, production=False)
+    create_app(application, production=False)
     assert sum(isinstance(known, GoAddressFilter) for known in access.filters) == 1
 
 
@@ -479,7 +503,9 @@ def test_pages_load_nothing_from_other_addresses(application, tmp_path):
     built = tmp_path / "dist"
     built.mkdir()
     (built / "index.html").write_text("<title>vuln-agent</title>")
-    client = TestClient(create_app(application, frontend=built, hosts=["testserver"]))
+    client = TestClient(
+        create_app(application, frontend=built, hosts=["testserver"], production=False)
+    )
     page, missing, refused = (
         client.get("/"),
         client.get("/api/nothing"),
@@ -518,7 +544,9 @@ def test_openai_list_is_shared_and_unlisted_models_cannot_start_turns(applicatio
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "get", lookup)
-    with TestClient(create_app(application, hosts=["testserver"]), headers=GUARD) as client:
+    with TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    ) as client:
         for _ in range(2):
             models = {m["id"]: m["available"] for m in client.get("/api/models").json()}
             assert models[f"openai:{allowed.id}"] is True

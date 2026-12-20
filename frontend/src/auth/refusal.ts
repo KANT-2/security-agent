@@ -1,0 +1,20 @@
+import type { TFunction } from 'i18next'
+import { ApiError } from '../api/client'
+
+const REFUSALS = {
+  wrong: 'auth.refused.wrong',
+  locked: 'auth.refused.locked',
+  pending: 'auth.refused.pending',
+  disabled: 'auth.refused.disabled',
+} as const
+
+/**
+ * What to tell the user of a failed request. A refused sign-in is told in the page's words by
+ * its outcome, the same whatever part was wrong; anything else with the server's reason.
+ */
+export function refusal(error: unknown, t: TFunction): string {
+  if (error instanceof ApiError && error.outcome && error.outcome in REFUSALS) {
+    return t(REFUSALS[error.outcome as keyof typeof REFUSALS])
+  }
+  return t('auth.failed', { reason: error instanceof Error ? error.message : String(error) })
+}

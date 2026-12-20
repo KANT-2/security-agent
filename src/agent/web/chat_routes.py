@@ -3,9 +3,9 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -27,10 +27,12 @@ from agent.models import ModelAvailability
 from agent.probes import FactError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
+from agent.users import User
 from agent.web.chat_message import ChatMessage
 from agent.web.main_conversation_info import MainConversationInfo
 from agent.web.model_choice import ModelChoice
 from agent.web.new_conversation import NewConversation
+from agent.web.page_access import PageAccess
 from agent.web.resume_request import ResumeRequest
 from agent.web.scan_activity import ScanActivity
 
@@ -41,6 +43,7 @@ DATABASE_UNAVAILABLE = "Could not reach the database. Try again later."
 BUSY = "This conversation is still answering. Wait for it to finish."
 NO_USER = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
 MAIN_KEPT = "The main conversation keeps the results of scheduled scans and cannot be deleted."
+NO_CONVERSATION = "No such conversation"
 
 # How often an open page's main conversation is looked at for new results (WEB-02).
 POLL_SECONDS = 5.0
@@ -55,6 +58,7 @@ def chat_router(
     scan_hours: float | None = None,
     poll_seconds: float = POLL_SECONDS,
     scan_channels: Sequence[str] = (),
+    access: PageAccess | None = None,
 ) -> APIRouter:
     """Conversations, streamed as server-sent events while the model writes (WEB-01).
 
@@ -72,10 +76,31 @@ def chat_router(
     every `poll_seconds`, when a result is posted or the scheduled scan's state changes; the
     scan may run in another process. `scan_hours` is how often this server runs scheduled
     scans, or None when it runs none, and `scan_channels` the channels that tell their results.
+
+    Each user lists, opens, deletes and continues only their own conversations (WEB-01): a
+    conversation is the user's whose record says so, and the page makes that record when it
+    makes the conversation. Another user's is answered as one that does not exist. In
+    development, where the page stands for the first administrator, every conversation is
+    theirs. Without `access` the page is in development.
     """
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     history = ConversationHistory(checkpointer)
     conversations = application.conversations(checkpointer)
+    records = application.conversation_records
+    if access is None:
+        access = PageAccess(application, production=False)
+    page = access
+
+    def own(thread_id: str, user: Annotated[User | None, Depends(page.user)]) -> User | None:
+        """The page's user, if the conversation is theirs. 404 for another user's (WEB-01)."""
+        if page.production:
+            record = records.get(thread_id)
+            if user is None or record is None or record.user_id != user.id:
+                raise HTTPException(404, NO_CONVERSATION)
+        return user
+
+    PageUser = Annotated[User | None, Depends(page.user)]
+    Owner = Annotated[User | None, Depends(own)]
 
     mains = application.main_conversations
 
@@ -87,30 +112,46 @@ def chat_router(
             activity=_activity(application, user, scan_hours, scan_channels),
         )
 
+    def listed(user: User | None) -> set[str] | None:
+        """The threads the user may list, or None for all of them in development."""
+        if not page.production or user is None:
+            return None
+        return {r.thread_id for r in records.of_user(user.id) if r.archived_at is None}
+
     @router.get("")
-    async def summaries() -> list[ConversationSummary]:
+    async def summaries(user: PageUser) -> list[ConversationSummary]:
         main = await run_in_threadpool(mains.threads)
-        return [summary for summary in await history.summaries() if summary.thread_id not in main]
+        mine = await run_in_threadpool(listed, user)
+        return [
+            summary
+            for summary in await history.summaries()
+            if summary.thread_id not in main and (mine is None or summary.thread_id in mine)
+        ]
 
     @router.get("/main")
-    async def main() -> MainConversationInfo:
+    async def main(user: PageUser) -> MainConversationInfo:
         """404 until there is a user for the page (WEB-01): results have nobody to go to."""
-        user = await run_in_threadpool(application.page_user)
         if user is None:
             raise HTTPException(404, NO_USER)
-        return await run_in_threadpool(main_info, user)
+        return await run_in_threadpool(main_info, user.id)
 
     @router.get("/main/events", response_class=EventSourceResponse)
-    async def main_events() -> AsyncIterator[ServerSentEvent]:
-        """A `main` event with the main conversation's info at once, and whenever it changes."""
-        user = await run_in_threadpool(application.page_user)
+    async def main_events(user: PageUser, request: Request) -> AsyncIterator[ServerSentEvent]:
+        """A `main` event with the main conversation's info at once, and whenever it changes.
+
+        The stream ends when the user's session does, as when they sign out or are disabled.
+        """
         if user is None:
             yield ServerSentEvent(event="error", data={"detail": NO_USER})
             return
         told = None
         while True:
             try:
-                info = await run_in_threadpool(main_info, user)
+                await run_in_threadpool(page.user, request)
+                info = await run_in_threadpool(main_info, user.id)
+            except HTTPException as refused:
+                yield ServerSentEvent(event="error", data={"detail": refused.detail})
+                return
             except DatabaseError as error:
                 logger.warning("Could not read the main conversation: %s", error)
             else:
@@ -121,13 +162,20 @@ def chat_router(
                 return
 
     @router.post("")
-    async def create() -> NewConversation:
-        """A conversation id made by the server: the browser does not choose one (#48)."""
-        return NewConversation(id=Conversations.new_thread())
+    async def create(user: PageUser) -> NewConversation:
+        """A conversation id made by the server: the browser does not choose one (#48).
+
+        In production its record is made now with its user, so it is theirs from the start; its
+        first turn gives it a title (WEB-01).
+        """
+        thread_id = Conversations.new_thread()
+        if page.production and user is not None:
+            await run_in_threadpool(records.start, user.id, thread_id, "")
+        return NewConversation(id=thread_id)
 
     @router.get("/{thread_id}")
-    async def transcript(thread_id: str) -> Transcript:
-        record = await run_in_threadpool(application.conversation_records.get, thread_id)
+    async def transcript(thread_id: str, user: Owner) -> Transcript:
+        record = await run_in_threadpool(records.get, thread_id)
         results = []
         if record is not None and record.main:
             results = await run_in_threadpool(mains.results, record)
@@ -140,7 +188,7 @@ def chat_router(
         return found
 
     @router.delete("/{thread_id}", status_code=204)
-    async def delete(thread_id: str) -> None:
+    async def delete(thread_id: str, user: Owner) -> None:
         """409 while a turn of it runs: that turn would save the conversation again (#46).
 
         Its record is only archived: the messages, tool calls and model calls stay (#69). A main
@@ -156,14 +204,14 @@ def chat_router(
             raise HTTPException(409, BUSY) from None
 
     async def events(
-        thread_id: str, choice: ModelChoice, run: Run
+        thread_id: str, choice: ModelChoice, run: Run, owner: User | None
     ) -> AsyncIterator[ServerSentEvent]:
         """`run` gets the turn and the page's user."""
         try:
             if not availability.available(choice.model):
                 raise ValueError("The selected model is unavailable. Please choose another model.")
-            # Until sign-in is decided, the page stands for the first administrator (WEB-01).
-            user = await run_in_threadpool(application.page_user)
+            # The signed-in user, or in development the first administrator (WEB-01).
+            user = owner.id if owner else None
             turn = conversations.start(choice.model, thread_id, choice.effort, user=user)
             # Closing the stream, as when the browser goes away, stops the turn (#48).
             async with aclosing(run(turn, user)) as stream:
@@ -181,24 +229,30 @@ def chat_router(
             yield ServerSentEvent(event="error", data={"detail": DATABASE_UNAVAILABLE})
 
     @router.post("/{thread_id}/messages", response_class=EventSourceResponse)
-    async def send(thread_id: str, message: ChatMessage) -> AsyncIterator[ServerSentEvent]:
+    async def send(
+        thread_id: str, message: ChatMessage, owner: Owner
+    ) -> AsyncIterator[ServerSentEvent]:
         def asked(turn: Turn, user: int | None) -> AsyncIterator[StreamEvent]:
             # In the main conversation, the results posted since its last turn go first (WEB-02).
             results = mains.undelivered(user, thread_id) if user is not None else []
             return turn.ask(message.text, results)
 
-        async for event in events(thread_id, message, asked):
+        async for event in events(thread_id, message, asked, owner):
             yield event
 
     @router.post("/{thread_id}/retry", response_class=EventSourceResponse)
-    async def retry(thread_id: str, choice: ModelChoice) -> AsyncIterator[ServerSentEvent]:
-        async for event in events(thread_id, choice, lambda turn, user: turn.retry()):
+    async def retry(
+        thread_id: str, choice: ModelChoice, owner: Owner
+    ) -> AsyncIterator[ServerSentEvent]:
+        async for event in events(thread_id, choice, lambda turn, user: turn.retry(), owner):
             yield event
 
     @router.post("/{thread_id}/resume", response_class=EventSourceResponse)
-    async def resume(thread_id: str, request: ResumeRequest) -> AsyncIterator[ServerSentEvent]:
+    async def resume(
+        thread_id: str, request: ResumeRequest, owner: Owner
+    ) -> AsyncIterator[ServerSentEvent]:
         async for event in events(
-            thread_id, request, lambda turn, user: turn.resume(request.answers)
+            thread_id, request, lambda turn, user: turn.resume(request.answers), owner
         ):
             yield event
 

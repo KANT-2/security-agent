@@ -9,6 +9,8 @@ interface Props {
   decisions: Partial<Record<string, RootDecision>>
   skipped: boolean
   onDecide: (fact: string, decision: RootDecision) => Promise<void>
+  /** Whether the user is an administrator: only they decide; others see it waiting (WEB-01). */
+  canDecide?: boolean
 }
 
 const CHOICES: RootDecision[] = ['once', 'always', 'deny']
@@ -20,7 +22,7 @@ const CHOICES: RootDecision[] = ['once', 'always', 'deny']
  * model: the agent's explanation stays in its own message above. Each decision is saved through
  * the server API before the conversation goes on (SEC-06).
  */
-export function RootRequestCard({ request, decisions, skipped, onDecide }: Props) {
+export function RootRequestCard({ request, decisions, skipped, onDecide, canDecide = true }: Props) {
   const { t } = useTranslation()
   const { server, files } = request
   const settled = skipped || files.every((file) => decisions[file.fact])
@@ -46,6 +48,7 @@ export function RootRequestCard({ request, decisions, skipped, onDecide }: Props
             file={file}
             decision={decisions[file.fact]}
             skipped={skipped}
+            canDecide={canDecide}
             onDecide={(decision) => onDecide(file.fact, decision)}
           />
         ))}
@@ -59,10 +62,11 @@ interface RowProps {
   file: RootFile
   decision: RootDecision | undefined
   skipped: boolean
+  canDecide: boolean
   onDecide: (decision: RootDecision) => Promise<void>
 }
 
-function FileRow({ file, decision, skipped, onDecide }: RowProps) {
+function FileRow({ file, decision, skipped, canDecide, onDecide }: RowProps) {
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -93,6 +97,11 @@ function FileRow({ file, decision, skipped, onDecide }: RowProps) {
         <p className="ask-outcome ask-outcome-waiting">
           <Clock size={16} aria-hidden="true" />
           {t('root.outcome.skipped')}
+        </p>
+      ) : !canDecide ? (
+        <p className="ask-outcome ask-outcome-waiting">
+          <Clock size={16} aria-hidden="true" />
+          {t('root.adminDecides')}
         </p>
       ) : (
         <div className="root-choices">

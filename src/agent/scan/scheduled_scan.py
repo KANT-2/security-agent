@@ -68,7 +68,7 @@ class ScheduledScan:
         if not self.can_tell(channels):
             raise NoRecipientError(
                 "Nobody would hear of the results: choose a notification channel, or have an"
-                " administrator receive them in the chat's main conversation"
+                " approved user receive them in the chat's main conversation"
             )
         try:
             names = [server.name for server in self.servers.all()]

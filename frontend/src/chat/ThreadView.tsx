@@ -18,6 +18,8 @@ export const PAGE = 40
 interface Props {
   thread: Thread
   canRetry: boolean
+  /** Whether the user makes the administrator's decisions; other users see them as waiting. */
+  canDecide?: boolean
   onRetry: () => void
   onDecide: (request: string, decision: Decision) => Promise<void>
   onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
@@ -33,7 +35,7 @@ interface Props {
  * only its answer is drawn again.
  */
 export function ThreadView(props: Props) {
-  const { thread, canRetry, onRetry, onSkip } = props
+  const { thread, canRetry, canDecide = true, onRetry, onSkip } = props
   const { t } = useTranslation()
   const content = useRef<HTMLDivElement>(null)
   const earlier = useRef<HTMLDivElement>(null)
@@ -108,6 +110,7 @@ export function ThreadView(props: Props) {
           key={item.id}
           item={item}
           writing={thread.busy && item === last}
+          canDecide={canDecide}
           onDecide={onDecide}
           onDecideRoot={onDecideRoot}
           onAnswer={onAnswer}
@@ -139,13 +142,14 @@ export function ThreadView(props: Props) {
 interface MessageProps {
   item: Item
   writing: boolean
+  canDecide: boolean
   onDecide: (request: string, decision: Decision) => Promise<void>
   onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
   onAnswer: (request: string, values: string[]) => void
 }
 
 /** One message. Drawn again only when it changes: earlier messages stay as they are. */
-const Message = memo(function Message({ item, writing, onDecide, onDecideRoot, onAnswer }: MessageProps) {
+const Message = memo(function Message({ item, writing, canDecide, onDecide, onDecideRoot, onAnswer }: MessageProps) {
   const { t } = useTranslation()
   return (
     <div className={`msg msg-${item.kind}`}>
@@ -157,7 +161,12 @@ const Message = memo(function Message({ item, writing, onDecide, onDecideRoot, o
         </>
       )}
       {item.kind === 'activation' && (
-        <ActivationCard request={item.request} decision={item.decision} onDecide={(decision) => onDecide(item.id, decision)} />
+        <ActivationCard
+          request={item.request}
+          decision={item.decision}
+          canDecide={canDecide}
+          onDecide={(decision) => onDecide(item.id, decision)}
+        />
       )}
       {item.kind === 'question' && (
         <QuestionCard request={item.request} answer={item.answer} onAnswer={(values) => onAnswer(item.id, values)} />
@@ -167,6 +176,7 @@ const Message = memo(function Message({ item, writing, onDecide, onDecideRoot, o
           request={item.request}
           decisions={item.decisions}
           skipped={item.skipped}
+          canDecide={canDecide}
           onDecide={(fact, decision) => onDecideRoot(item.id, fact, decision)}
         />
       )}

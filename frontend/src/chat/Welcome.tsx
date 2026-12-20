@@ -8,6 +8,8 @@ import type { ModelChoice } from './modelChoice'
 
 interface Props {
   models: ModelSummary[] | undefined
+  /** Administrators are shown the registered servers; other users see only their results. */
+  admin?: boolean
   choice: ModelChoice
   onChoice: (choice: ModelChoice) => void
   /** Rejects if the conversation could not be made; the text is then put back. */
@@ -15,18 +17,25 @@ interface Props {
 }
 
 /** A new conversation: the question first, with examples about the registered servers. */
-export function Welcome({ models, choice, onChoice, onStart }: Props) {
+export function Welcome({ models, admin = true, choice, onChoice, onStart }: Props) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState('')
   const [failed, setFailed] = useState<string | null>(null)
-  const servers = useQuery({ queryKey: ['servers'], queryFn: () => getJson<ServerSummary[]>('/api/servers') })
+  // Only administrators see the servers page and its list (WEB-01).
+  const servers = useQuery({
+    queryKey: ['servers'],
+    queryFn: () => getJson<ServerSummary[]>('/api/servers'),
+    enabled: admin,
+  })
   const names = servers.data?.map((server) => server.name) ?? []
   const first = names[0]
-  const suggestions = [
-    ...(first ? [t('welcome.suggestion.explain', { server: first })] : []),
-    t(first ? 'welcome.suggestion.liveServer' : 'welcome.suggestion.registration'),
-    t('welcome.suggestion.facts'),
-  ]
+  const suggestions = admin
+    ? [
+        ...(first ? [t('welcome.suggestion.explain', { server: first })] : []),
+        t(first ? 'welcome.suggestion.liveServer' : 'welcome.suggestion.registration'),
+        t('welcome.suggestion.facts'),
+      ]
+    : [t('welcome.suggestion.results'), t('welcome.suggestion.facts')]
 
   async function start(text: string) {
     setFailed(null)

@@ -24,6 +24,7 @@ from agent.settings import (
     database_app_role,
     database_owner_url,
     database_url,
+    production,
     scan_channels,
     scan_hours,
     summary_tokens,
@@ -156,9 +157,10 @@ async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
 
 
 async def serve_web(app: Application, args: argparse.Namespace) -> None:
-    # It listens only on this computer, until users and login are decided (WEB-01). A trusted
-    # proxy on this computer, such as VS Code port forwarding, may bring other host names.
+    # It listens only on this computer: others come through a proxy in front that gives HTTPS
+    # (WEB-01). A trusted proxy, such as VS Code port forwarding, may bring other host names.
     hosts = [*LOCAL_HOSTS, *args.allow_host]
+    signing_in = production()
     # The scheduled scan runs in this process (OPS-01), with or without channels: the chat tells
     # its results too (WEB-02). Settings that cannot be used stop the start, rather than a scan
     # finding something hours later that it cannot tell.
@@ -179,26 +181,31 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             checkpointer=checkpointer,
             scan_hours=hours,
             scan_channels=channels,
+            production=signing_in,
         )
-        # Until sign-in is decided, the page stands for the first administrator (WEB-01).
+        if not signing_in:
+            # For developing on this computer only (WEB-01).
+            print(
+                "Development mode (VULN_AGENT_PRODUCTION=false): nobody signs in, and whoever"
+                " opens the page acts as the first administrator. Do not let others reach it."
+            )
         if app.page_user() is None:
             print(
-                "There is no administrator yet: conversations are kept, but not their records or"
-                " answer settings. Make one with: vuln-agent user create-admin LOGIN"
+                "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
             )
         server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port))
-        # Results go to the main conversation unless its user stopped them in the settings.
-        received = app.result_recipient() is not None
+        # Results go to every approved user's main conversation, but those who stopped them.
+        receivers = len(app.result_recipients())
         tells = [
-            *(["post their results in the main conversation"] if received else []),
+            *([f"post their results in {_main_conversations(receivers)}"] if receivers else []),
             *([f"tell: {', '.join(channels)}"] if channels else []),
         ]
         if tells:
             print(f"Scheduled scans run every {hours:g} hours. They {' and '.join(tells)}.")
         else:
             print(
-                "Scheduled scans have nobody to tell: they wait until an administrator receives"
-                " their results in the main conversation or VULN_AGENT_SCAN_NOTIFY names a channel."
+                "Scheduled scans have nobody to tell: they wait until a user receives their"
+                " results in the main conversation or VULN_AGENT_SCAN_NOTIFY names a channel."
             )
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
         scans = asyncio.create_task(app.scan_timer(channels, hours).run_forever())
@@ -208,6 +215,12 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             scans.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await scans
+
+
+def _main_conversations(users: int) -> str:
+    if users == 1:
+        return "the main conversation of 1 user"
+    return f"the main conversations of {users} users"
 
 
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:

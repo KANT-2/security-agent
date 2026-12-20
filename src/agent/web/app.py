@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -16,16 +16,28 @@ from agent.probes import FactError
 from agent.results import UnknownError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
+from agent.users import LoginOutcome, SignInError, UserError
+from agent.web.auth_routes import auth_router
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
 from agent.web.content_security_policy import ContentSecurityPolicy
 from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.model_routes import model_router
+from agent.web.page_access import PageAccess
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
 from agent.web.settings_routes import settings_router
+from agent.web.user_routes import user_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+# A refused sign-in is told by its status, the same for every wrong part (WEB-01).
+SIGN_IN_STATUS = {
+    LoginOutcome.WRONG: 401,
+    LoginOutcome.LOCKED: 429,
+    LoginOutcome.PENDING: 403,
+    LoginOutcome.DISABLED: 403,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +50,15 @@ def create_app(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     scan_hours: float | None = None,
     scan_channels: Sequence[str] = (),
+    production: bool = True,
 ) -> FastAPI:
-    """Build the web app for one computer: users and login are not decided yet (WEB-01).
+    """Build the web app (WEB-01). It listens on this computer; others reach it through a proxy
+    in front that gives HTTPS.
+
+    In `production` every API but signing in needs a signed-in user, and the administrator's APIs
+    an administrator: servers, check activation, reading as root and users. Each user sees only
+    their own conversations and settings. Without it, for developing on this computer, nobody
+    signs in and the page stands for the first administrator (VULN_AGENT_PRODUCTION=false).
 
     `frontend` is the built React app. It is served from the same address, so no cross-origin
     access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
@@ -56,20 +75,35 @@ def create_app(
     app.add_middleware(ContentSecurityPolicy)
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
+    app.add_exception_handler(SignInError, _refused_sign_in)
+    app.add_exception_handler(UserError, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
     app.add_exception_handler(DatabaseError, _unavailable)
     app.add_exception_handler(UnknownError, _unreachable)
     if checkpointer is None:
         checkpointer = InMemorySaver()
+    access = PageAccess(application, production)
+    signed_in = [Depends(access.user)]
+    admin = [Depends(access.admin)]
+    app.include_router(auth_router(application, access))
     app.include_router(
         chat_router(
-            application, checkpointer, availability, scan_hours, scan_channels=scan_channels
-        )
+            application,
+            checkpointer,
+            availability,
+            scan_hours,
+            scan_channels=scan_channels,
+            access=access,
+        ),
+        dependencies=signed_in,
     )
-    app.include_router(settings_router(application, scan_hours, scan_channels))
-    app.include_router(check_router(application))
-    app.include_router(server_router(application))
-    app.include_router(model_router(availability))
+    app.include_router(
+        settings_router(application, scan_hours, scan_channels, access), dependencies=signed_in
+    )
+    app.include_router(check_router(application, access), dependencies=signed_in)
+    app.include_router(server_router(application, access), dependencies=admin)
+    app.include_router(model_router(availability), dependencies=signed_in)
+    app.include_router(user_router(application, access), dependencies=admin)
     if frontend is not None and frontend.is_dir():
         page = frontend / "index.html"
 
@@ -92,6 +126,14 @@ def _hide_go_addresses() -> None:
 
 async def _rejected(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status_code=400)
+
+
+async def _refused_sign_in(request: Request, error: Exception) -> JSONResponse:
+    # The outcome lets the page say why in its own language; what was wrong is never told.
+    outcome = error.outcome if isinstance(error, SignInError) else LoginOutcome.WRONG
+    return JSONResponse(
+        {"detail": str(error), "outcome": outcome.value}, status_code=SIGN_IN_STATUS[outcome]
+    )
 
 
 async def _not_implemented(request: Request, error: Exception) -> JSONResponse:

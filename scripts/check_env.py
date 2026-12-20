@@ -14,7 +14,7 @@ from langsmith.utils import LangSmithError
 
 from agent.models import PROVIDERS
 from agent.notify import CHANNELS
-from agent.settings import database_url
+from agent.settings import database_url, production
 from agent.storage import Database, DatabaseError
 
 
@@ -31,6 +31,14 @@ def main() -> int:
             missing = option.missing_setting()
             state = f"{missing} is not set" if missing else f"ready, sends to: {option.destination}"
             print(f"  {option.label}: {state}")
+
+    print("Web page")
+    try:
+        signing_in = production()
+    except ValueError as error:
+        print(f"  {error}")
+    else:
+        print("  sign-in required" if signing_in else "  development mode: nobody signs in")
 
     print("Database")
     for name in ("DATABASE_URL", "DATABASE_OWNER_URL"):

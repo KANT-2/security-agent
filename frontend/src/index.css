@@ -845,6 +845,219 @@ textarea {
   color: var(--ink);
 }
 
+/* Signed in as, with signing out, at the foot of the sidebar (WEB-01). */
+.account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0.5rem 0.5rem;
+  padding: 0.2rem 0.25rem 0.2rem 0.6rem;
+  font-size: 0.875rem;
+}
+
+.account-login {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+/* Development mode: nobody signs in, so the page says so (WEB-01). */
+.dev-banner {
+  position: fixed;
+  bottom: 0.75rem;
+  right: 0.75rem;
+  z-index: 30;
+  max-width: min(32rem, calc(100vw - 1.5rem));
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--unsure-tint);
+  color: var(--unsure);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.gate-note {
+  max-width: var(--column);
+  margin: 3rem auto;
+  padding: 0 1.5rem;
+  color: var(--ink-soft);
+}
+
+/* Signing in, up and setting up (WEB-01): one card in the middle of the page. */
+.auth {
+  display: grid;
+  min-height: 100dvh;
+  place-items: start center;
+  padding: 3rem 1rem 4rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.auth-card {
+  width: min(100%, 28rem);
+  padding: 1.75rem 1.75rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.auth-wordmark {
+  margin-bottom: 1.25rem;
+}
+
+.auth-card h1 {
+  margin-bottom: 0.75rem;
+  font-size: var(--step-2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.auth-card h2 {
+  margin-bottom: 0.5rem;
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.auth-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.auth-form .form-actions,
+.auth-step .form-actions {
+  margin-top: 0.25rem;
+}
+
+.auth-step {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.auth-steps {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.auth-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--form);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+/* The authenticator app's QR code: dark on white whatever the colour scheme, as scanners need. */
+.enroll {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+}
+
+.qr {
+  width: min(100%, 13rem);
+  height: auto;
+  border-radius: 0.5rem;
+}
+
+.enroll-secret {
+  text-align: center;
+}
+
+.secret {
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+
+.recovery {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--paper);
+}
+
+.recovery-codes {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem 1rem;
+  margin: 0;
+  padding-left: 1.5rem;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+}
+
+/* The users page (WEB-01). */
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.user-tag {
+  padding: 0 0.45rem;
+  border-radius: 0.4rem;
+  background: var(--form-tint);
+  color: var(--form);
+  font-size: 0.75rem;
+}
+
+.user-note {
+  margin-top: 0.4rem;
+}
+
+.setup-code {
+  margin: 1.25rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--form);
+  border-radius: 0.75rem;
+  background: var(--form-tint);
+}
+
+.page .setup-code h2 {
+  margin: 0 0 0.5rem;
+}
+
+.setup-code-value {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+}
+
 /* Preview label (development only) */
 .preview-banner {
   position: fixed;

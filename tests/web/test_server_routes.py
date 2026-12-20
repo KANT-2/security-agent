@@ -23,7 +23,9 @@ def application(tmp_path, database, empty_database):
 
 @pytest.fixture
 def client(application):
-    return TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    return TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
 
 
 def _form(server, **changes):
@@ -271,7 +273,7 @@ def test_removing_a_server_deletes_only_the_key_the_agent_made(client, applicati
 
 def test_changes_to_servers_need_the_header(application, lab):
     """CSRF: another site cannot register or remove a server."""
-    client = TestClient(create_app(application, hosts=["testserver"]))
+    client = TestClient(create_app(application, hosts=["testserver"], production=False))
     with lab.serving() as server:
         assert client.post("/api/servers/host-key", json=_form(server)).status_code == 403
         assert client.post("/api/servers/web1/test").status_code == 403
@@ -373,7 +375,7 @@ def test_reading_as_root_names_only_a_registered_server(client, path):
 def test_sshd_records_are_allowed_only_with_the_header(application, lab, client):
     with lab.serving() as server:
         client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
-    bare = TestClient(create_app(application, hosts=["testserver"]))
+    bare = TestClient(create_app(application, hosts=["testserver"], production=False))
     for path in ("sshd-logins", "sshd-settings"):
         response = bare.post(f"/api/servers/web1/{path}", json={"decision": "always"})
         assert response.status_code == 403

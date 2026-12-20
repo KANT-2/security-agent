@@ -13,6 +13,8 @@ interface Props {
   request: ActivationRequest
   decision: Decision | 'pending' | 'skipped'
   onDecide: (decision: Decision) => Promise<void>
+  /** Whether the user is an administrator: only they decide; others see it waiting (WEB-01). */
+  canDecide?: boolean
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * the request waits; once decided, the card keeps only the outcome. The decision is saved through
  * the check API before the conversation goes on.
  */
-export function ActivationCard({ request, decision, onDecide }: Props) {
+export function ActivationCard({ request, decision, onDecide, canDecide = true }: Props) {
   const { t } = useTranslation()
   const { check, version, server } = request
   const detail = useQuery({
@@ -140,7 +142,12 @@ export function ActivationCard({ request, decision, onDecide }: Props) {
       {detail.error && <p className="ask-note">{t('activation.detailFailed', { reason: detail.error.message })}</p>}
 
       <footer className="ask-actions">
-        {pending ? (
+        {pending && !canDecide ? (
+          <p className="ask-outcome ask-outcome-waiting">
+            <Clock size={16} aria-hidden="true" />
+            {t('activation.adminDecides')}
+          </p>
+        ) : pending ? (
           <>
             <button type="button" className="button" disabled={saving} onClick={() => decide({ kind: 'all' })}>
               {t('activation.applyAll')}

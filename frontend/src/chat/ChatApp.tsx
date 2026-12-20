@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type ConversationSummary, getJson, type ModelSummary } from '../api/client'
+import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
+import { UsersPage } from '../users/UsersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
 import { MainActivity } from './MainActivity'
@@ -18,13 +19,24 @@ import { Welcome } from './Welcome'
 
 const WIDE = '(min-width: 52rem)'
 
+interface Props {
+  /** The signed-in user, or in development the first administrator, if there is one. */
+  user?: PageUser | null
+  /** Whether the page shows the servers and users pages and the administrator's decisions. */
+  admin?: boolean
+  /** Signing out, in production only. */
+  onSignOut?: () => Promise<void>
+}
+
 /** The chat: conversations on the left, the open one or the servers in the middle (WEB-01). */
-export function ChatApp() {
+export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   const { t } = useTranslation()
   // The user's last choice is kept in this browser; nothing is picked on the first visit (MDL-01).
   const [stored, setStored] = useState<ModelChoice>(loadChoice)
   const [sidebar, setSidebar] = useState(() => window.matchMedia?.(WIDE).matches ?? true)
-  const [route, go] = useRoute()
+  const [asked, go] = useRoute()
+  // The administrator's pages are only shown to administrators; the server refuses them anyway.
+  const route = !admin && (asked.page === 'servers' || asked.page === 'users') ? { page: 'chat' as const, conversation: null } : asked
   const current = route.page === 'chat' ? route.conversation : null
   const open = (id: string | null) => go({ page: 'chat', conversation: id })
   const models = useQuery({
@@ -80,6 +92,11 @@ export function ChatApp() {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
+  function showUsers() {
+    go({ page: 'users' })
+    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
+  }
+
   function choose(next: ModelChoice) {
     setStored(next)
     saveChoice(next)
@@ -108,11 +125,15 @@ export function ChatApp() {
             current={current}
             serversOpen={route.page === 'servers'}
             settingsOpen={route.page === 'settings'}
+            usersOpen={route.page === 'users'}
             onSettings={showSettings}
+            onUsers={admin ? showUsers : undefined}
+            account={user?.login ?? null}
+            onSignOut={onSignOut}
             failed={listed.isError ? listed.error.message : null}
             loading={listed.isPending}
             onNew={() => navigate(null)}
-            onServers={showServers}
+            onServers={admin ? showServers : undefined}
             onOpen={navigate}
             onDelete={remove}
             onClose={() => setSidebar(false)}
@@ -141,10 +162,13 @@ export function ChatApp() {
             <ServersPage />
           ) : route.page === 'settings' ? (
             <SettingsPage />
+          ) : route.page === 'users' ? (
+            <UsersPage me={user?.login ?? null} />
           ) : thread ? (
             <ThreadView
               key={thread.id}
               thread={thread}
+              canDecide={admin}
               canRetry={!!choice.model && !thread.busy}
               onRetry={() => chat.retry(thread.id)}
               onDecide={(request, decision) => chat.decide(thread.id, request, decision)}
@@ -153,7 +177,7 @@ export function ChatApp() {
               onSkip={() => chat.skip(thread.id)}
             />
           ) : (
-            <Welcome models={models.data} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
+            <Welcome models={models.data} admin={admin} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
           )}
         </div>
         {thread && !thread.missing && (

@@ -31,7 +31,9 @@ def admin(application):
 
 
 def client(application, channels=()):
-    app = create_app(application, hosts=["testserver"], scan_hours=3, scan_channels=channels)
+    app = create_app(
+        application, hosts=["testserver"], scan_hours=3, scan_channels=channels, production=False
+    )
     return TestClient(app, headers=GUARD)
 
 
@@ -45,6 +47,7 @@ def test_results_come_to_the_main_conversation_unless_stopped(application, admin
     web = client(application, ["email"])
     assert web.get("/api/settings").json() == {
         "receive_results": True,
+        "others_receive": False,
         "channels": ["email"],
         "interval_hours": 3,
     }
@@ -78,6 +81,18 @@ def test_with_nobody_receiving_and_no_channel_the_scan_waits(application, admin)
     assert application.scheduled_scan.can_tell([])
 
 
+def test_while_another_user_receives_results_the_scan_goes_on(application, admin):
+    """WEB-02: every approved user receives them, so one who stops them does not stop the scan."""
+    kim = application.users.approve(application.users.sign_up("kim").id, admin)
+    web = client(application)
+    assert web.get("/api/settings").json()["others_receive"] is True
+    web.post("/api/settings/results", json={"receive": False})
+    assert web.get("/api/chat/main").json()["activity"]["paused"] is False
+    application.result_deliveries.choose(kim.id, False)
+    assert web.get("/api/settings").json()["others_receive"] is False
+    assert web.get("/api/chat/main").json()["activity"]["paused"] is True
+
+
 @pytest.mark.parametrize("body", [{}, {"receive": "maybe"}])
 def test_a_choice_must_say_yes_or_no(application, admin, body):
     web = client(application)
@@ -87,6 +102,6 @@ def test_a_choice_must_say_yes_or_no(application, admin, body):
 
 def test_a_choice_needs_the_page_header(application, admin):
     """Another site's page cannot stop the results (WEB-01)."""
-    web = TestClient(create_app(application, hosts=["testserver"]))
+    web = TestClient(create_app(application, hosts=["testserver"], production=False))
     assert web.post("/api/settings/results", json={"receive": False}).status_code == 403
     assert application.result_deliveries.receives(admin)

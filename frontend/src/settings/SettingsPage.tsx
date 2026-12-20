@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError, getJson, postJson, type UserSettings } from '../api/client'
 
 /**
- * The page user's settings (WEB-01). Only this page changes them, never the model (AGT-04): with
+ * The signed-in user's settings (WEB-01). Only this page changes them, never the model (AGT-04): with
  * nobody receiving scheduled scan results and no notification channel, the scan waits (OPS-01).
  */
 export function SettingsPage() {
@@ -13,7 +13,8 @@ export function SettingsPage() {
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: () => getJson<UserSettings>('/api/settings'),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    // A refusal, such as no user or an ended session, is not tried again.
+    retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
   })
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -21,7 +22,7 @@ export function SettingsPage() {
   async function receive(next: boolean) {
     const current = settings.data
     if (!current) return
-    if (!next && current.interval_hours !== null && current.channels.length === 0) {
+    if (!next && current.interval_hours !== null && current.channels.length === 0 && !current.others_receive) {
       if (!window.confirm(t('settings.results.confirmPause'))) return
     }
     setSaving(true)
@@ -87,5 +88,6 @@ function effect(settings: UserSettings, t: ReturnType<typeof useTranslation>['t'
   if (settings.channels.length > 0) {
     return t('settings.results.withChannels', { channels: settings.channels.join(', '), hours })
   }
+  if (settings.others_receive) return t('settings.results.othersReceive', { hours })
   return settings.receive_results ? t('settings.results.onlyHere', { hours }) : t('settings.results.paused', { hours })
 }

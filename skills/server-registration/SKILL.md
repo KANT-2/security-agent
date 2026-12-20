@@ -16,11 +16,14 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 ## Who registers servers
 
-- Only administrators register servers and their SSH keys.
-- Until the sign-in method is decided, the web screen opens only on the computer the agent runs
-  on, and whoever opens it registers and removes servers.
-- The first administrator is made on the command line with `vuln-agent user create-admin LOGIN`.
-  Later users sign up on the web screen, and an administrator approves them.
+- Only administrators register servers and their SSH keys. Only they see **서버** in the
+  sidebar.
+- Users sign in with a password and a code from an authenticator app, both required.
+- The first administrator is made on the command line with `vuln-agent user create-admin LOGIN`,
+  which prints a one-time setup code. With it, they set their password and authenticator app on
+  the web screen's **설정 코드가 있어요** page.
+- Later users sign up on the web screen with **가입하기**, and an administrator approves them on
+  **사용자**.
 
 ## Prepare the server
 

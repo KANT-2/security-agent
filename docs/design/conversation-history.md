@@ -82,9 +82,9 @@ psycopg는 Windows의 기본 이벤트 루프(`ProactorEventLoop`)에서 비동�
 체크포인트는 대화를 이어 가기 위한 상태이고, 지울 수 있다. 감사용 기록은 따로 `conversations`, `messages`, `tool_calls`, `model_calls`에 쌓는다. 차례가 끝날 때 `ConversationRecorder`가 그 차례에 더해진 것을 한 번에 저장한다.
 
 - **사용자가 있는 차례만 남긴다.**
-  - 대화는 한 사용자의 것이고(`conversations.user_id`), 누가 기록을 볼지는 아직 정하지 않았다(#120).
-  - 웹 화면에는 아직 로그인이 없다(WEB-01). 로그인을 정하기 전까지 웹 서버는 화면을 연 사람을 첫 관리자로 보고, 그 번호를 `user`로 넘긴다(`Application.page_user()`). 화면은 이 컴퓨터에서만 열리고, 화면을 연 사람이 이미 서버 등록 같은 관리자의 결정을 하기 때문이다. 로그인이 생기면 로그인한 사용자를 넘긴다.
-  - 첫 관리자는 승인된 관리자 중 가장 먼저 만든 사람이다(`UserStore.first_admin()`). 관리자가 없으면(`vuln-agent user create-admin` 전) 대화는 체크포인트에 남지만 기록은 남지 않는다. `vuln-agent web`이 켜질 때 그렇게 알린다.
+  - 대화는 한 사용자의 것이고(`conversations.user_id`), 화면에서는 그 사용자만 본다. 관리자도 남의 대화 내용은 화면에서 보지 못한다(WEB-01, 2026-12-20).
+  - 웹 서버는 로그인한 사용자의 번호를 `user`로 넘긴다. production에서는 화면이 대화를 만들 때 빈 제목으로 기록을 먼저 남겨 그 사용자의 것으로 하고, 첫 턴이 제목을 정한다([로그인 설계](login.md#사용자별로-나누기)).
+  - 로그인 없이 여는 개발 모드(`VULN_AGENT_PRODUCTION=false`)에서는 화면을 연 사람을 첫 관리자로 보고 그 번호를 넘긴다(`Application.page_user()`). 첫 관리자는 승인된 관리자 중 가장 먼저 만든 사람이다(`UserStore.first_admin()`). 관리자가 없으면(`vuln-agent user create-admin` 전) 대화는 체크포인트에 남지만 기록은 남지 않는다. `vuln-agent web`이 켜질 때 그렇게 알린다.
   - 다른 사용자의 대화(`thread_id`)에 온 차례는 섞지 않고 남기지 않는다.
 - **무엇을 남기나**
   - 메시지: 사용자의 글(`user`)과 모델의 글(`assistant`). 압축(#51)이 만든 요약은 모델에게 쓴 것이라 남기지 않는다.
@@ -106,5 +106,5 @@ psycopg는 Windows의 기본 이벤트 루프(`ProactorEventLoop`)에서 비동�
 ## 아직 하지 않은 것
 
 - **보관 기간:** 기록 테이블(`messages`, `tool_calls`, `model_calls`)은 12개월 둔 뒤 `vuln-agent db upgrade`가 달 단위로 `archive` 스키마로 옮기고, 지우지 않는다. 체크포인트에 남는 대화 원문의 보관 기간은 아직 정하지 않았고, 정하기 전에는 저절로 지우는 코드를 만들지 않는다 (#120).
-- **누가 어떤 대화를 보나 (#120):** `ConversationHistory.summaries()`는 지금 모든 대화를 돌려준다. 사용자별 대화 목록은 #69의 `conversations` 테이블과 `thread_id`로 잇는다. 이 테이블은 사용자가 있어야 해서, 로그인(WEB-01)이 정해지면 목록을 그쪽으로 옮긴다. 그 전의 웹 대화 기록은 첫 관리자의 것으로 남는다(위 "대화 기록").
+- **누가 어떤 대화를 보나 (#120):** 자기 대화만 본다(WEB-01, 2026-12-20). `ConversationHistory.summaries()`는 체크포인트의 모든 대화를 돌려주고, 채팅 경로가 그중 그 사용자의 기록(`conversations`)에 있는 것만 남긴다. 개발 모드에서는 나누지 않는다.
 - **암호화:** 하지 않는다. 가림이 이미 주소를 빼고, 암호화하면 키를 따로 관리해야 한다.
