@@ -305,21 +305,7 @@ def test_a_scan_runs_to_the_end_without_any_model_key(
 
     Making a model fails here, so nothing on the way can lean on one (AGT-03).
     """
-    for name in (
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "GOOGLE_API_KEY",
-        "OPENAI_COMPATIBLE_API_KEY",
-        "OPENAI_COMPATIBLE_BASE_URL",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    assert available_providers() == []
-
-    def no_model(*arguments, **options):
-        raise AssertionError("a model was made")
-
-    for provider in {type(provider) for provider in PROVIDERS.values()}:
-        monkeypatch.setattr(provider, "create", no_model)
+    _without_any_model(monkeypatch)
     # Built only now, in the environment without keys.
     app = Application(tmp_path, database)
     monkeypatch.setattr(cli, "Application", lambda data, database: app)
@@ -389,6 +375,54 @@ def test_a_scheduled_scan_posts_its_results_in_the_main_conversation(
     assert "DEBIAN-CVE-2024-6387" in sent
     for hidden in ("web1", "127.0.0.1", "1:9.2p1-2+deb12u2"):
         assert hidden not in sent
+
+
+def test_a_scheduled_scan_tells_its_results_without_any_model_key(
+    run, lab, osv, monkeypatch, tmp_path, database, empty_database
+):
+    """#66, #67: with no model key, model server or task model set, the scheduled scan ends and
+    tells the match in the main conversation and the channels. Making a model fails here, so
+    nothing on the way, the vulnerability classification included, can lean on one (AGT-03)."""
+    _without_any_model(monkeypatch)
+    app = Application(tmp_path, database)
+    monkeypatch.setattr(cli, "Application", lambda data, database: app)
+    monkeypatch.setattr(scheduled_scan, "send_all", AsyncMock(return_value=[Delivery("email")]))
+    admin = app.users.create_admin("admin").id
+    _vulnerable_openssh(app, lab, osv)
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scheduled-scan", "--notify", "email") == 0
+
+    [(channels, notification)] = [call.args for call in scheduled_scan.send_all.await_args_list]
+    assert list(channels) == ["email"]
+    assert "DEBIAN-CVE-2024-6387" in notification.body
+    [posted] = app.main_conversations.results(app.main_conversations.of(admin))
+    result = PostedResult.from_json(posted.content)
+    [report] = result.reports
+    assert [f.advisory_id for f in report.findings] == ["DEBIAN-CVE-2024-6387"]
+    assert result.summary == ""
+    assert result.note == "no model is set for automatic tasks (VULN_AGENT_TASK_MODEL)"
+    assert posted.provider is None
+
+
+def _without_any_model(monkeypatch):
+    """Unset every model key and model server, and make building a model fail."""
+    for name in (
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_COMPATIBLE_API_KEY",
+        "OPENAI_COMPATIBLE_BASE_URL",
+        "VULN_AGENT_TASK_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert available_providers() == []
+
+    def no_model(*arguments, **options):
+        raise AssertionError("a model was made")
+
+    for provider in {type(provider) for provider in PROVIDERS.values()}:
+        monkeypatch.setattr(provider, "create", no_model)
 
 
 KEV_CATALOG = {"vulnerabilities": [{"cveID": "CVE-2021-44228"}]}

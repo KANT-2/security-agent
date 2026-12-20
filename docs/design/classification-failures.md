@@ -123,7 +123,7 @@ flowchart TD
 - 다음은 모두 "모델 없음"이다: 분류에 쓸 모델을 정하지 않음, 모르는 제공사, 모델 이름이 빠짐(`anthropic`처럼 `:` 뒤가 없음), 그 제공사에 필요한 설정이 없음(API 키, OpenAI 호환 서버라면 서버 주소).
 - 이때는 아무것도 묻지 않는다. "사람 확인 필요"인 취약점은 이력을 보고 그대로 알리고, 나머지는 모두 다음 실행으로 넘기며 그 이유를 결과에 남긴다.
 - 대조 결과의 알림은 그대로 나간다 (OPS-01). 정기 점검 모듈(`agent.scan`)이 모델 코드(모델 등록, 대화, 제공사 라이브러리)를 불러오지 않는 것을 테스트로 확인한다. `langchain_core`는 #86 뒤로 저장소의 LangGraph 체크포인터를 통해 불러오지만, 모델을 부르지는 않는다. 정기 점검 명령은 `agent.application`을 거쳐 `agent.assistant`를 불러오기는 하지만, 분류를 부르거나 모델을 만들지는 않는다.
-- 키 없이 앱을 만들 수 있는지는 기존 `tests/test_application.py`의 `test_scanning_needs_no_model`이 보고, 정기 점검이 알림을 보내는지는 `tests/scan/test_scheduled_scan.py`가 가짜 스캐너로 본다. 키 없이 정기 점검 명령을 끝까지 돌려 알림까지 보는 테스트는 아직 없다.
+- 키 없이 앱을 만들 수 있는지는 기존 `tests/test_application.py`의 `test_scanning_needs_no_model`이 보고, 정기 점검이 알림을 보내는지는 `tests/scan/test_scheduled_scan.py`가 가짜 스캐너로 본다. 키 없이 정기 점검 명령을 끝까지 돌려 기본 대화와 알림 채널까지 보는 것은 `tests/test_cli.py`의 `test_a_scheduled_scan_tells_its_results_without_any_model_key`가 본다(2026-12-20). 모델을 만들려 하면 실패하게 해 둔다.
 - 분류에 쓸 모델은 정기 작업용 모델 `VULN_AGENT_TASK_MODEL`이다 **(2026-12-20 정함)**. `Application.task_agent()`가 이 설정으로 `TaskAgent`를 만들고, `ClassificationRound`는 그 `TaskAgent`를 받는다. 실행 전에 `TaskAgent.has_model`을 보고, 모델이 없거나 만들 수 없으면 아무것도 묻지 않고 이력에도 쓰지 않는다(12/18 결정 9번 (a)).
 - 분류 명령(`vuln-agent classify`)은 이 설정이 없으면 그렇다고 출력하고, 묻지 않은 채 끝까지 돈다. 결과 메시지에도 `RoundStop.NO_MODEL`의 문장이 실린다. 정기 점검은 분류를 부르지 않는다.
 
@@ -331,7 +331,7 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
 |---|---|
 | 취약점 하나에서 모델이 실패해도 나머지 취약점은 분류된다 | 테스트로 확인 |
 | 거부나 오류 뒤에 다른 모델로 요청이 나가지 않는다 | 거부는 다른 모델을 등록해 둔 테스트로 확인. 오류는 모델 하나만 둔 테스트에서 호출 수로만 확인. 코드에 다른 모델로 넘기는 길은 없다 |
-| 모델 키가 없어도 정기 점검이 끝까지 실행되고 대조 결과가 알림으로 나간다 | `agent.scan`이 모델 코드를 불러오지 않는 테스트만 더함. 키 없이 앱을 만드는 것은 기존 `tests/test_application.py`가, 알림은 `tests/scan/test_scheduled_scan.py`(가짜 스캐너)가 본다. 명령 전체를 키 없이 돌리는 테스트는 없다 |
+| 모델 키가 없어도 정기 점검이 끝까지 실행되고 대조 결과가 알림으로 나간다 | `agent.scan`이 모델 코드를 불러오지 않는 테스트만 더함. 키 없이 앱을 만드는 것은 기존 `tests/test_application.py`가, 알림은 `tests/scan/test_scheduled_scan.py`(가짜 스캐너)가 본다. 명령 전체를 키 없이 돌리는 것은 `tests/test_cli.py`의 `test_a_scheduled_scan_tells_its_results_without_any_model_key`가 본다 (2026-12-20) |
 | 관리자가 분류하지 못한 취약점과 실패 종류를 볼 수 있다 | 결과에 담고, #67의 `classification_message`가 실패 종류와 횟수만 글로 만든다(`test_failures_show_their_kind_and_count_only`). 메시지를 올리는 곳은 아직 없다 (WEB-02) |
 | 형식에 맞지 않는 답이 오면 그 답이 기록에 남는다 | `ClassificationStore`가 `classification_attempts` 표에 남긴다 (#65). DB 테스트로 확인 |
 | 같은 취약점이 정해진 횟수만큼 실패하면 더 묻지 않고 "사람 확인 필요"로 나온다 | 테스트로 확인 |

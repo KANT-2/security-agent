@@ -341,6 +341,52 @@ def test_a_password_in_a_servers_settings_goes_nowhere(lab, add_model, fact_lang
         assert password not in place
 
 
+def test_a_draft_the_user_asks_to_try_is_judged_without_connecting(
+    lab, add_model, fact_language, database, empty_database
+):
+    """SRV-04: a draft is tried on the latest snapshot, never on the server, even while it runs.
+
+    The draft stays a draft: trying it activates nothing.
+    """
+    servers = ServerStore(database)
+    checks = CheckStore(database)
+    snapshots = SnapshotStore(database)
+    example = Snapshot("example", datetime.now(UTC), facts={PASSWORDS.name: True})
+    checks.save(
+        Check("passwords", f"{PASSWORDS.name} == True", Author.MODEL),
+        [CheckExample(Status.VULNERABLE, example)],
+    )
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = [PASSWORDS]
+    scanner = Scanner(
+        servers,
+        Collector(facts, RootGrantStore(database)),
+        snapshots,
+        create_autospec(AdvisoryUpdater, instance=True),
+        Evaluator(create_autospec(AdvisoryMatcher, instance=True), checks, fact_language),
+    )
+    model = add_model(
+        "a",
+        tool_call("run_check", name="passwords", server="web1"),
+        AIMessage("web1 allows password logins."),
+    )
+    with lab.serving() as server:
+        servers.add(server)
+        # Collected earlier: only snapshots taken since registration count.
+        snapshots.save(Snapshot("web1", datetime.now(UTC), facts={PASSWORDS.name: True}))
+        assistant = Assistant(
+            model, build_tools(servers, facts, checks, scanner), Redactor(servers), InMemorySaver()
+        )
+        reply = asyncio.run(assistant.ask("t", "Try the passwords check on web1"))
+
+    assert reply.text == "web1 allows password logins."
+    [answer] = [m.content for m in add_model.sent[-1] if isinstance(m, ToolMessage)]
+    assert "passwords (version 1): vulnerable" in answer
+    assert (lab.connections, lab.commands) == (0, [])
+    assert checks.activation("passwords", 1) == Activation()
+    assert checks.active_for("web1") == []
+
+
 # What a server's SSH port sends: lines before its identification line, and comments after its
 # software version, that try to talk the model into approving.
 BANNER = (
