@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PanelLeft, SquarePen } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ServersPage } from '../servers/ServersPage'
@@ -75,7 +75,14 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
 
   const thread = current ? chat.threads[current] : undefined
   const isMain = !!current && current === mainId
-  const conversations = merge(listed.data ?? [], chat.threads, mainId)
+  // Every piece of a streamed answer changes the threads, but not what the list shows of them.
+  // Thousands of conversations are listed again only when that or the server's list changes,
+  // not on every frame of an answer (WEB-01).
+  const own = ownConversations(chat.threads)
+  const conversations = useMemo(
+    () => merge(listed.data ?? [], JSON.parse(own) as Own[], mainId),
+    [listed.data, own, mainId],
+  )
 
   function navigate(id: string | null) {
     open(id)
@@ -198,25 +205,28 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   )
 }
 
+/** What the list shows of a conversation open in this page: its id, title, whether it is busy and has messages. */
+type Own = [id: string, title: string, busy: boolean, started: boolean]
+
+/** The conversations open in this page as the list shows them, as one value to compare. */
+function ownConversations(threads: ReturnType<typeof useConversations>['threads']): string {
+  return JSON.stringify(Object.values(threads).map((t): Own => [t.id, t.title, t.busy, t.items.length > 0]))
+}
+
 /**
  * The server's list, with conversations this page started that the server has not listed yet.
  * The main conversation is shown on its own, not in the list.
  */
-function merge(
-  listed: ConversationSummary[],
-  threads: ReturnType<typeof useConversations>['threads'],
-  main: string | null,
-): ListedConversation[] {
+function merge(listed: ConversationSummary[], own: Own[], main: string | null): ListedConversation[] {
   const known = new Set(listed.map((c) => c.thread_id))
   if (main) known.add(main)
-  const local = Object.values(threads)
-    .filter((thread) => !known.has(thread.id) && thread.items.length > 0)
-    .map((thread) => ({ id: thread.id, title: thread.title, updated: new Date(), busy: thread.busy }))
-  const remote = listed.map((c) => ({
-    id: c.thread_id,
-    title: threads[c.thread_id]?.title || c.title,
-    updated: new Date(c.updated),
-    busy: threads[c.thread_id]?.busy ?? false,
-  }))
+  const opened = new Map(own.map((conversation) => [conversation[0], conversation]))
+  const local = own
+    .filter(([id, , , started]) => !known.has(id) && started)
+    .map(([id, title, busy]) => ({ id, title, updated: new Date(), busy }))
+  const remote = listed.map((c) => {
+    const [, title, busy] = opened.get(c.thread_id) ?? []
+    return { id: c.thread_id, title: title || c.title, updated: new Date(c.updated), busy: busy ?? false }
+  })
   return [...local, ...remote]
 }

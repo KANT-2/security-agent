@@ -87,6 +87,15 @@ export function ThreadView(props: Props) {
     if (sent) toBottom()
   }, [sent, toBottom])
 
+  // Earlier messages the user scrolled up to are let go when they send one, as it takes them to
+  // the bottom anyway. Hundreds of messages kept below an answer made every frame of it late
+  // (WEB-01); scrolling up shows them again.
+  const [seenSent, setSeenSent] = useState(sent)
+  if (sent !== seenSent) {
+    setSeenSent(sent)
+    if (start !== null && thread.items.length - start > 2 * PAGE) setStart(thread.items.length - PAGE)
+  }
+
   if (thread.missing) {
     return (
       <div className="thread">
@@ -151,8 +160,9 @@ interface MessageProps {
 /** One message. Drawn again only when it changes: earlier messages stay as they are. */
 const Message = memo(function Message({ item, writing, canDecide, onDecide, onDecideRoot, onAnswer }: MessageProps) {
   const { t } = useTranslation()
+  const settled = useSettled()
   return (
-    <div className={`msg msg-${item.kind}`}>
+    <div ref={settled} className={`msg msg-${item.kind}`}>
       {item.kind === 'user' && <p className="user-bubble">{item.text}</p>}
       {item.kind === 'agent' && (
         <>
@@ -185,6 +195,27 @@ const Message = memo(function Message({ item, writing, canDecide, onDecide, onDe
     </div>
   )
 })
+
+/**
+ * Marks a message the browser may skip drawing while it is far from view (WEB-01). With hundreds
+ * of earlier messages, laying out and painting them all made every frame of a streamed answer
+ * late. The mark comes only after the message was drawn once, so the browser knows its real
+ * height and keeps it: nothing moves when it comes back into view, and the conversation keeps
+ * its own place (useStickToBottom). The mark is not one React draws, so drawing the message again
+ * keeps it.
+ */
+function useSettled() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (typeof requestAnimationFrame === 'undefined') return
+    // The first frame lays it out; its height is remembered at the end of that frame.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => ref.current?.setAttribute('data-settled', ''))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return ref
+}
 
 function CopyButton({ turn }: { turn: AgentTurn }) {
   const { t } = useTranslation()
