@@ -87,6 +87,25 @@ it.each([
   expect(screen.getByLabelText('비밀번호')).toHaveValue('')
 })
 
+it('takes the saved recovery codes pasted whole into the code field', async () => {
+  const fetch = serve()
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('로그인 이름'), 'kim')
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'correct horse battery')
+  const field = screen.getByLabelText('인증 코드')
+  await userEvent.click(field)
+  await userEvent.paste(CODES[0])
+  expect(field).toHaveValue(CODES[0])
+  // The file is one code a line: every code stays, apart and in view, for the server to pick from.
+  await userEvent.paste(`${CODES.join('\n')}\n`)
+  expect(field).toHaveValue('K7QPM-WX3RT H2NVD-8EJYC')
+  await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+  await screen.findByRole('alert')
+  expect(sent(fetch, '/api/auth/sign-in')).toEqual([
+    { login: 'kim', password: 'correct horse battery', code: 'K7QPM-WX3RT H2NVD-8EJYC' },
+  ])
+})
+
 /** Catches what the page saves through a download link, instead of letting jsdom follow it. */
 function saveDownloads() {
   const saved: { name: string; type: string; text: Promise<string> }[] = []
@@ -148,10 +167,7 @@ it('signs up with the QR code for the authenticator app, then shows the recovery
   expect(saved).toHaveLength(1)
   expect(saved[0].name).toBe('vuln-agent-recovery-codes-kim.txt')
   expect(saved[0].type).toBe('text/plain;charset=utf-8')
-  const lines = (await saved[0].text).split('\n')
-  expect(lines.slice(0, 2)).toEqual(['vuln-agent 복구 코드', '로그인 이름: kim'])
-  expect(lines[2]).toMatch(/^만든 때: \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
-  expect(lines.slice(-3)).toEqual([...CODES, ''])
+  expect(await saved[0].text).toBe('K7QPM-WX3RT\nH2NVD-8EJYC\n')
   expect(next).toBeDisabled()
 
   await userEvent.click(screen.getByLabelText('복구 코드를 안전한 곳에 두었습니다'))

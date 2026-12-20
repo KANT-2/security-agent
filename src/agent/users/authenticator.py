@@ -1,4 +1,5 @@
 import base64
+import re
 import secrets
 from datetime import timedelta
 from typing import NoReturn
@@ -76,6 +77,9 @@ class Authenticator:
     def sign_in(self, login: str, password: str, code: str) -> str:
         """Return the token of a new session. `code` is the app's code or a recovery code.
 
+        `code` may also be the recovery codes pasted together, as the page saves them: the first
+        one not used yet is spent, and the attempt counts once, right or wrong.
+
         Raises SignInError: wrong, locked, or, once everything was right, waiting for approval or
         disabled. The token is a secret: hand it to the browser and never log it.
         """
@@ -85,8 +89,11 @@ class Authenticator:
         if not self.hasher.matches(credential.password_hash if credential else None, password):
             self._wrong(name, user, "password")
         assert user is not None and credential is not None
-        if _is_recovery_code(code):
-            if not self.credentials.spend_recovery_code(credential.id, code):
+        recovery_codes = _recovery_codes_in(code)
+        if recovery_codes:
+            if not any(
+                self.credentials.spend_recovery_code(credential.id, one) for one in recovery_codes
+            ):
                 self._wrong(name, user, "recovery code")
             detail = "recovery code"
         else:
@@ -188,6 +195,14 @@ def _code(length: int, group: int) -> str:
     return "-".join(raw[i : i + group] for i in range(0, length, group))
 
 
-def _is_recovery_code(code: str) -> bool:
-    """Recovery codes are 10 characters, the app's codes 6 digits; dashes and spaces aside."""
-    return len(code.replace("-", "").replace(" ", "")) == RECOVERY_LENGTH
+def _recovery_codes_in(code: str) -> list[str]:
+    """The recovery codes in `code`, empty when it is the app's code.
+
+    Recovery codes are 10 characters, the app's codes 6 digits; dashes, spaces and line breaks
+    aside. Several recovery codes in a row are a pasted list of them, up to as many as one
+    credential has: browsers put a pasted list in one line with or without spaces.
+    """
+    raw = re.sub(r"[\s-]", "", code)
+    if not raw or len(raw) % RECOVERY_LENGTH or len(raw) > RECOVERY_LENGTH * RECOVERY_CODES:
+        return []
+    return [raw[i : i + RECOVERY_LENGTH] for i in range(0, len(raw), RECOVERY_LENGTH)]
