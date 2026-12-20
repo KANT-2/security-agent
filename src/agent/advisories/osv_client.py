@@ -176,7 +176,25 @@ def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
             record.get("summary", ""),
             record_id.startswith("MAL-"),
             bool(record.get("withdrawn")),
+            published_at(record.get("published")),
         )
+
+
+def published_at(value: object) -> datetime | None:
+    """When a record was published, in UTC, from OSV's RFC 3339 time. None if it has none.
+
+    A time that cannot be read is None too, so one odd record does not stop a download: such a
+    record is never new (AGT-05).
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        published = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        return published.replace(tzinfo=UTC)
+    return published.astimezone(UTC)
 
 
 def _intervals(events: list[dict[str, str]]) -> Iterator[AffectedRange]:

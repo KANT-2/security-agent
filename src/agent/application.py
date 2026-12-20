@@ -6,10 +6,21 @@ from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession
-from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
+from agent.advisories import (
+    AdvisoryMatcher,
+    AdvisoryStore,
+    AdvisoryUpdater,
+    KevClient,
+    KevStore,
+    OsvClient,
+)
 from agent.assistant import (
     TASK_TOOLS,
     Assistant,
+    ClassificationJob,
+    ClassificationRound,
+    ClassificationStore,
+    Classifier,
     ConversationRecorder,
     Conversations,
     ConversationStore,
@@ -40,6 +51,7 @@ from agent.remediation import (
     upgrade_tester,
 )
 from agent.scan import (
+    AdvisoryEventStore,
     Evaluator,
     ReportStore,
     Scanner,
@@ -104,7 +116,7 @@ class Application:
         self.records = ConversationRecorder(
             self.conversation_records, ToolCallLog(database, redactor), ModelCallLog(database)
         )
-        advisories = AdvisoryStore(data / "advisories.db")
+        self.advisories = advisories = AdvisoryStore(data / "advisories.db")
         self.scanner = Scanner(
             self.servers,
             Collector(self.facts, self.grants),
@@ -112,15 +124,21 @@ class Application:
             AdvisoryUpdater(OsvClient(), advisories),
             Evaluator(AdvisoryMatcher(advisories), self.checks, language),
         )
+        # New vulnerabilities and their classification (AGT-05): CISA's KEV list beside the
+        # vulnerability data, the events (#63), and the history with administrators' answers.
+        self.kev = KevStore(data / "kev.json")
+        self.advisory_events = AdvisoryEventStore(database)
+        self.classifications = ClassificationStore(database)
         reports = ReportStore(database)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
         self.result_deliveries = ResultDeliveryStore(database)
+        self.notifications = NotificationLog(database)
         self.scheduled_scan = ScheduledScan(
             self.servers,
             self.scanner,
             reports,
-            NotificationLog(database),
+            self.notifications,
             self.suppressions,
             MainConversationDelivery(
                 self.main_conversations,
@@ -145,6 +163,28 @@ class Application:
             stored_runbooks=RunbookWriter(
                 UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
             ),
+        )
+
+    def classification_job(self, max_asked: int | None = None) -> ClassificationJob:
+        """The job `vuln-agent classify` runs (AGT-05), asking at most `max_asked` at a time.
+
+        It uses the model for automatic tasks (VULN_AGENT_TASK_MODEL) through the task agent,
+        never another one (MDL-04). Without it nothing is asked, and the result says so. Its
+        result goes where the scheduled scan's does: to every user who receives results, and to
+        the channels the administrator names (WEB-02).
+        """
+        asking = ClassificationRound(self.task_agent(), self.classifications, max_asked=max_asked)
+        return ClassificationJob(
+            self.servers,
+            self.scanner,
+            self.advisories,
+            KevClient(),
+            self.kev,
+            self.advisory_events,
+            Classifier(asking),
+            self.main_conversations,
+            self.result_recipients,
+            self.notifications,
         )
 
     def scan_timer(self, channels: Sequence[str], hours: float) -> ScanTimer:
@@ -273,7 +313,8 @@ class Application:
         """The agent for simple automatic tasks (#78), with the model the administrator set.
 
         Give a budget made for the job to stop its runs once the tokens are used (AGT-05). A
-        setting that cannot be used is told by each run, not raised, so the job goes on.
+        setting that cannot be used is told by each run, not raised, so the job goes on. Each
+        model call is kept in model_calls (#124 (c)).
         """
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
         try:
@@ -287,4 +328,5 @@ class Application:
             timeout=timeout,
             budget=budget,
             setup_error=setup_error,
+            calls=ModelCallLog(self.database),
         )

@@ -54,6 +54,21 @@ class AdvisoryEventStore:
             [recorded] = _read(connection, [(event_id, recorded_at, kind)])
         return recorded
 
+    def latest_with(self, advisory_id: str) -> RecordedAdvisoryEvent | None:
+        """The latest event that holds the vulnerability, or None if no kept event does.
+
+        The ID is compared as the record keeps it, with NUL and lone surrogates replaced. Events
+        moved to the archive schema after twelve months are not read (#120).
+        """
+        with self.database.transaction() as connection:
+            found = connection.execute(
+                "SELECT e.id, e.at, e.kind FROM advisory_event_findings f"
+                " JOIN advisory_events e ON e.id = f.event_id AND e.at = f.at"
+                " WHERE f.advisory_id = %s ORDER BY f.at DESC, f.event_id DESC LIMIT 1",
+                (storable_text(advisory_id),),
+            ).fetchone()
+            return _read(connection, [found])[0] if found else None
+
     def recent(self, limit: int = 20) -> list[RecordedAdvisoryEvent]:
         """The last events, newest first."""
         with self.database.transaction() as connection:

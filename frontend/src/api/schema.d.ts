@@ -704,6 +704,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/classifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Classifications
+         * @description The vulnerabilities of the latest event, new, KEV and MAL- in that order, then those
+         *     only an administrator's answer stands for, by ID (classification-admin-api.md item 3).
+         */
+        get: operations["list_classifications_api_classifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifications/{advisory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Classification
+         * @description Where one vulnerability stands, its answer, and its attempts since it was last asked
+         *     again. The model's text in them is for administrators to read, never a tool's.
+         */
+        get: operations["show_classification_api_classifications__advisory_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifications/{advisory_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description Set the answer, as an approved administrator. The model never asks about it again
+         *     until it is asked again (#65). The record's data is kept by its fingerprint, so the
+         *     result message tells when it changes (2026-12-20).
+         */
+        post: operations["decide_api_classifications__advisory_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifications/{advisory_id}/ask-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Again
+         * @description Have the vulnerability asked again in the next run, withdrawing the answer an
+         *     administrator set (12/18 decisions 14 and 15).
+         */
+        post: operations["ask_again_api_classifications__advisory_id__ask_again_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -715,6 +800,50 @@ export interface components {
         ActivationScope: {
             /** Server */
             server?: string | null;
+        };
+        /**
+         * AttemptKind
+         * @description How one attempt to classify a vulnerability ended (#66).
+         *
+         *     It is separate from FailureKind, which the chat shows, because only classification has
+         *     answers outside a fixed format. REFUSAL comes from refusal_reason, the chat's check (#89),
+         *     or, if it misses one, from the answer parser. ERROR is any exception during the call.
+         * @enum {string}
+         */
+        AttemptKind: "answer" | "invalid" | "refusal" | "error";
+        /**
+         * AttemptSummary
+         * @description One attempt to classify a vulnerability, for administrators to read (#66).
+         *
+         *     `reason`, `returned_text` and `refusal_reason` were written by a model or a provider: text
+         *     from outside, shown apart from what code made and never as HTML (SEC-06). `current` tells
+         *     whether it was for the question as it is now.
+         */
+        AttemptSummary: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Current */
+            current: boolean;
+            kind: components["schemas"]["AttemptKind"];
+            triage?: components["schemas"]["Triage"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Returned Text */
+            returned_text?: string | null;
+            /** Refusal Reason */
+            refusal_reason?: string | null;
+            /** Error Type */
+            error_type?: string | null;
+            /**
+             * Caused By Request
+             * @default false
+             */
+            caused_by_request: boolean;
         };
         /**
          * ChatMessage
@@ -790,6 +919,67 @@ export interface components {
             activation: string;
         };
         /**
+         * ClassificationDetail
+         * @description One vulnerability: where it stands, the answer an administrator set, and every attempt
+         *     since it was last asked again, oldest first (classification-admin-api.md).
+         */
+        ClassificationDetail: {
+            /** Advisory Id */
+            advisory_id: string;
+            /** Category */
+            category?: string | null;
+            /** Servers */
+            servers?: string[];
+            status: components["schemas"]["ClassificationStatus"];
+            triage?: components["schemas"]["Triage"] | null;
+            /** Decided By */
+            decided_by?: string | null;
+            failure?: components["schemas"]["AttemptKind"] | null;
+            /** Error Type */
+            error_type?: string | null;
+            /** Failures In A Row */
+            failures_in_a_row?: number | null;
+            decision?: components["schemas"]["DecisionSummary"] | null;
+            /** Attempts */
+            attempts?: components["schemas"]["AttemptSummary"][];
+        };
+        /**
+         * ClassificationStatus
+         * @description Where one vulnerability stands in classification, for administrators (AGT-05).
+         *
+         *     The first that fits, in this order, as the classifier decides (classification-admin-api.md).
+         * @enum {string}
+         */
+        ClassificationStatus: "by_code" | "decided" | "answered" | "needs_person" | "unclassified" | "not_asked";
+        /**
+         * ClassificationSummary
+         * @description Where one vulnerability stands in classification (AGT-05, #66).
+         *
+         *     `category` is the list of its event: new, kev or malicious, or None when no kept event
+         *     holds it. `servers` are the registered names it was found on, never an address (SEC-04).
+         *     `triage` is the answer that stands, and `decided_by` the login of the administrator who set
+         *     it. For one that needs a person, `failure` is the kind of the last failure and
+         *     `failures_in_a_row` how many; for one unclassified, the kind of the last attempt. An error
+         *     is named by its type only.
+         */
+        ClassificationSummary: {
+            /** Advisory Id */
+            advisory_id: string;
+            /** Category */
+            category?: string | null;
+            /** Servers */
+            servers?: string[];
+            status: components["schemas"]["ClassificationStatus"];
+            triage?: components["schemas"]["Triage"] | null;
+            /** Decided By */
+            decided_by?: string | null;
+            failure?: components["schemas"]["AttemptKind"] | null;
+            /** Error Type */
+            error_type?: string | null;
+            /** Failures In A Row */
+            failures_in_a_row?: number | null;
+        };
+        /**
          * ConnectionTest
          * @description Whether the agent logged in to a registered server and read its system (SRV-01).
          *
@@ -823,6 +1013,29 @@ export interface components {
              * Format: date-time
              */
             updated: string;
+        };
+        /**
+         * DecisionForm
+         * @description The answer an administrator sets for a vulnerability, with an optional note (#65).
+         */
+        DecisionForm: {
+            triage: components["schemas"]["Triage"];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * DecisionSummary
+         * @description An answer an administrator set for a vulnerability: never the note (#67).
+         */
+        DecisionSummary: {
+            triage: components["schemas"]["Triage"];
+            /** Decided By */
+            decided_by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /**
          * EnrollmentInfo
@@ -1010,6 +1223,10 @@ export interface components {
          *     Code made everything but `summary`: `reports` hold what the scan's alert told, and `failure`
          *     is the error's type when the scan failed (AGT-03). `summary` is what a model wrote about the
          *     reports for the user, shown apart from them, and `note` says why there is none.
+         *
+         *     `classification` is what classifying new vulnerabilities did, as code wrote it
+         *     (classification_message, AGT-05). It is plain text, shown exactly as it is: no model wrote
+         *     any of it, and the IDs and package names in it come from outside (SEC-06).
          */
         PostedResult: {
             /**
@@ -1032,6 +1249,11 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Classification
+             * @default
+             */
+            classification: string;
         };
         /**
          * RecoveryCodes
@@ -1385,6 +1607,15 @@ export interface components {
             tool: string;
             outcome?: components["schemas"]["ToolOutcome"] | null;
         };
+        /**
+         * Triage
+         * @description The three answers of classification (#64). Only the code decides verdicts (AGT-03).
+         *
+         *     The answer only decides whether a check is written. The findings of version matching stay in
+         *     the report and the alerts whatever the answer is (AGT-05, AGT-04).
+         * @enum {string}
+         */
+        Triage: "matching_is_enough" | "check_needed" | "no_further_check";
         /**
          * Unknown
          * @description Something that could not be checked. Must not contain addresses or file contents.
@@ -2557,6 +2788,121 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SetupCodeInfo"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_classifications_api_classifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassificationSummary"][];
+                };
+            };
+        };
+    };
+    show_classification_api_classifications__advisory_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                advisory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassificationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_classifications__advisory_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                advisory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_again_api_classifications__advisory_id__ask_again_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                advisory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

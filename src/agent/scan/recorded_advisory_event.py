@@ -23,3 +23,14 @@ class RecordedAdvisoryEvent:
     kev: tuple[str, ...] = ()
     malicious: tuple[str, ...] = ()
     affected: tuple[AffectedPackage, ...] = ()
+
+    def category(self, advisory_id: str) -> str | None:
+        """Which list holds the vulnerability: new, kev or malicious, or None if none does."""
+        for name, ids in (("new", self.new), ("kev", self.kev), ("malicious", self.malicious)):
+            if advisory_id in ids:
+                return name
+        return None
+
+    def affected_by(self, advisory_id: str) -> tuple[AffectedPackage, ...]:
+        """Where the vulnerability was found, as the event was recorded."""
+        return tuple(package for package in self.affected if package.advisory_id == advisory_id)

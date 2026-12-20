@@ -14,6 +14,10 @@ class ClassificationDecision:
     result message; `actor_id` is who it was. The note an administrator may write is kept in
     the table but is not a field: nothing that reads a decision can pass it on, to the result
     message, to check writing or to a model (#67 design).
+
+    `data_fingerprint` is the SHA-256 of the vulnerability data the answer was set on, if the
+    record was found then (ClassificationRequest.data_fingerprint). The result message tells
+    when the data has changed since (2026-12-20, classification-admin-api.md).
     """
 
     advisory_id: str
@@ -21,6 +25,7 @@ class ClassificationDecision:
     actor_id: int
     actor: str
     at: datetime
+    data_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "triage", Triage(self.triage))

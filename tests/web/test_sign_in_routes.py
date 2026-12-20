@@ -80,7 +80,13 @@ def test_every_api_but_signing_in_needs_a_session(application):
     assert len(paths) > 20
     for template, operations in paths.items():
         path = template.format(
-            thread_id="t1", name="web1", version=1, fact="f", user_id=1, address="a"
+            thread_id="t1",
+            name="web1",
+            version=1,
+            fact="f",
+            user_id=1,
+            address="a",
+            advisory_id="GHSA-1",
         )
         for method in operations:
             status = client.request(method.upper(), path).status_code
@@ -189,6 +195,10 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("GET", "/api/users"),
         ("POST", f"/api/users/{admin.id}/disable"),
         ("POST", f"/api/users/{admin.id}/setup-code"),
+        ("GET", "/api/classifications"),
+        ("GET", "/api/classifications/CVE-2026-1"),
+        ("POST", "/api/classifications/CVE-2026-1/decision"),
+        ("POST", "/api/classifications/CVE-2026-1/ask-again"),
     ]
     for method, path in refused:
         assert kim.request(method, path, json={}).status_code == 403, path

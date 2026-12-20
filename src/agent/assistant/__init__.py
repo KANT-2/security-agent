@@ -6,11 +6,19 @@ from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_attempt import ClassificationAttempt
 from agent.assistant.classification_decision import ClassificationDecision
+from agent.assistant.classification_job import ClassificationJob
 from agent.assistant.classification_message import classification_message
 from agent.assistant.classification_request import ClassificationRequest
-from agent.assistant.classification_round import ClassificationRound
+from agent.assistant.classification_round import (
+    CLASSIFY_TASK,
+    FAILURES_BEFORE_PERSON,
+    ClassificationRound,
+    failures_in_a_row,
+    latest_failure,
+)
 from agent.assistant.classification_round_result import ClassificationRoundResult
-from agent.assistant.classification_store import ClassificationStore
+from agent.assistant.classification_run import ClassificationRun
+from agent.assistant.classification_store import ClassificationStore, is_malicious
 from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.classifier import Classifier
 from agent.assistant.conversation_busy_error import ConversationBusyError
@@ -59,6 +67,8 @@ from agent.assistant.turn import Turn
 from agent.assistant.unclassified import Unclassified
 
 __all__ = [
+    "CLASSIFY_TASK",
+    "FAILURES_BEFORE_PERSON",
     "TASK_TOOLS",
     "Assistant",
     "AttemptHistory",
@@ -66,9 +76,11 @@ __all__ = [
     "ClassificationAnswer",
     "ClassificationAttempt",
     "ClassificationDecision",
+    "ClassificationJob",
     "ClassificationRequest",
     "ClassificationRound",
     "ClassificationRoundResult",
+    "ClassificationRun",
     "ClassificationStore",
     "ClassifiedEvent",
     "Classifier",
@@ -117,5 +129,8 @@ __all__ = [
     "build_tools",
     "classification_message",
     "configure_tracing",
+    "failures_in_a_row",
+    "is_malicious",
+    "latest_failure",
     "remediation_tools",
 ]

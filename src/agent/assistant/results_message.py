@@ -9,8 +9,9 @@ from agent.assistant.posted_result import PostedResult
 RESULTS_SOURCE = "posted_results"
 
 RESULTS_START = (
-    "Results the scheduled scan posted in this conversation since the last message. Code wrote"
-    " them, not the user; the verdicts are final (AGT-03)."
+    "Results scheduled jobs posted in this conversation since the last message, such as the"
+    " scheduled scan or the classification of new vulnerabilities. Code wrote them, not the"
+    " user; the verdicts are final (AGT-03)."
 )
 
 

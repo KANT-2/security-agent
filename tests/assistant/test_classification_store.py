@@ -2,10 +2,11 @@
 
 import asyncio
 import json
+from unittest.mock import create_autospec
 
 import psycopg
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
 from agent.assistant import (
@@ -16,9 +17,13 @@ from agent.assistant import (
     ClassificationRequest,
     ClassificationRound,
     ClassificationStore,
+    Redactor,
+    TaskAgent,
     Triage,
 )
 from agent.assistant.classification_attempt import RETURNED_TEXT_LIMIT
+from agent.assistant.task_agent import ANSWER_TOOL
+from agent.servers import ServerStore
 from agent.users import Role, UserStore
 
 F1, F2 = "1" * 64, "2" * 64
@@ -44,6 +49,17 @@ def store(database, empty_database):
     return ClassificationStore(database)
 
 
+@pytest.fixture
+def admin(database, store):
+    return UserStore(database).create_admin("admin")
+
+
+def round_of(spec, store):
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    return ClassificationRound(TaskAgent(spec, [], Redactor(servers)), store)
+
+
 def test_every_kind_comes_back_as_it_was_added(store):
     for attempt in ATTEMPTS:
         store.add(attempt)
@@ -64,12 +80,12 @@ def test_only_the_same_vulnerability_and_fingerprint_are_given(store):
     assert store.attempts("GHSA-3", F1) == []
 
 
-def test_asking_again_hides_the_earlier_attempts_of_that_vulnerability(store):
+def test_asking_again_hides_the_earlier_attempts_of_that_vulnerability(store, admin):
     """12/16 decision on #90: the history gives only the attempts after it, for any fingerprint."""
     for fingerprint in (F1, F2):
         store.add(ClassificationAttempt.refused("GHSA-1", fingerprint, "cyber"))
     store.add(ClassificationAttempt.refused("GHSA-2", F1, "cyber"))
-    store.ask_again("GHSA-1")
+    store.ask_again("GHSA-1", admin.id)
     assert store.attempts("GHSA-1", F1) == []
     assert store.attempts("GHSA-1", F2) == []
     assert store.attempts("GHSA-2", F1) != [], "others keep theirs"
@@ -78,11 +94,11 @@ def test_asking_again_hides_the_earlier_attempts_of_that_vulnerability(store):
     assert store.attempts("GHSA-1", F1) == [later]
 
 
-def test_the_latest_request_to_ask_again_counts(store):
-    store.ask_again("GHSA-1")
+def test_the_latest_request_to_ask_again_counts(store, admin):
+    store.ask_again("GHSA-1", admin.id)
     for _ in range(3):
         store.add(ClassificationAttempt.refused("GHSA-1", F1, "cyber"))
-    store.ask_again("GHSA-1")
+    store.ask_again("GHSA-1", admin.id)
     assert store.attempts("GHSA-1", F1) == []
     later = ClassificationAttempt.invalid("GHSA-1", F1, "?")
     store.add(later)
@@ -106,8 +122,7 @@ def test_text_the_model_wrote_is_always_saved(store):
     assert kept[0].answer.reason == kept[1].returned_text == "a\ufffdb\ufffdc"
 
 
-def test_asking_again_keeps_who_asked(store, database):
-    admin = UserStore(database).create_admin("admin")
+def test_asking_again_keeps_who_asked(store, database, admin):
     store.ask_again("GHSA-1", admin.id)
     with database.transaction() as connection:
         rows = connection.execute(
@@ -117,7 +132,8 @@ def test_asking_again_keeps_who_asked(store, database):
 
 
 def test_asking_again_needs_a_known_user(store):
-    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+    """Like deciding, only an approved administrator may (12/18 decision 15, 2026-12-20)."""
+    with pytest.raises(PermissionError):
         store.ask_again("GHSA-1", 999)
 
 
@@ -130,9 +146,9 @@ def test_asking_again_needs_a_known_user(store):
         "DELETE FROM classification_reasks",
     ],
 )
-def test_app_cannot_change_or_delete_the_history(store, database, statement):
+def test_app_cannot_change_or_delete_the_history(store, database, admin, statement):
     store.add(ClassificationAttempt.refused("GHSA-1", F1, "cyber"))
-    store.ask_again("GHSA-1")
+    store.ask_again("GHSA-1", admin.id)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
         c.execute(statement)
 
@@ -192,7 +208,7 @@ def test_the_fingerprint_must_be_a_sha256(database, empty_database):
 
 def request(advisory_id):
     data = json.dumps({"id": advisory_id, "summary": "Heap overflow"})
-    return ClassificationRequest(advisory_id, F1, (HumanMessage(data),))
+    return ClassificationRequest(advisory_id, F1, data)
 
 
 def refusal():
@@ -207,19 +223,17 @@ def refusal():
     )
 
 
-def test_a_person_is_needed_across_rounds_until_asked_again(add_model, store):
+def test_a_person_is_needed_across_rounds_until_asked_again(add_model, store, admin):
     """#66 over the real history: three refusals in three rounds, then the administrator asks
     for it again and the next round asks the model once more."""
     answer = AIMessage(
         "",
-        tool_calls=[
-            tool_call(name="ClassificationAnswer", args={"triage": "check_needed"}, id="call-1")
-        ],
+        tool_calls=[tool_call(name=ANSWER_TOOL, args={"triage": "check_needed"}, id="call-1")],
     )
     spec = add_model("a", refusal(), refusal(), refusal(), answer)
 
     def run():
-        return asyncio.run(ClassificationRound(spec, store).run([request("GHSA-1")]))
+        return asyncio.run(round_of(spec, store).run([request("GHSA-1")]))
 
     for _ in range(3):
         last = run()
@@ -227,7 +241,7 @@ def test_a_person_is_needed_across_rounds_until_asked_again(add_model, store):
     assert (waiting.attempt.kind, waiting.failures_in_a_row) == ("refusal", 3)
     assert run().needs_person == (waiting,), "not asked again by itself"
     assert len(add_model.sent) == 3
-    store.ask_again("GHSA-1")
+    store.ask_again("GHSA-1", admin.id)
     [answered] = run().classified
     assert answered.answer.triage is Triage.CHECK_NEEDED
     assert len(add_model.sent) == 4
@@ -238,7 +252,7 @@ def test_a_reply_with_nul_is_kept_and_the_round_goes_on(add_model, store):
         "",
         tool_calls=[
             tool_call(
-                name="ClassificationAnswer",
+                name=ANSWER_TOOL,
                 args={"triage": "check_needed", "reason": "a\x00b"},
                 id="call-1",
             )
@@ -246,16 +260,11 @@ def test_a_reply_with_nul_is_kept_and_the_round_goes_on(add_model, store):
     )
     spec = add_model("a", nul, AIMessage("\x00"), refusal())
     requests = [request(f"GHSA-{n}") for n in (1, 2, 3)]
-    result = asyncio.run(ClassificationRound(spec, store).run(requests))
+    result = asyncio.run(round_of(spec, store).run(requests))
     assert [a.advisory_id for a in result.classified] == ["GHSA-1"]
     assert [u.attempt.advisory_id for u in result.unclassified] == ["GHSA-2", "GHSA-3"]
     assert store.attempts("GHSA-1", F1)[0].answer.reason == "a\ufffdb"
     assert store.attempts("GHSA-2", F1)[0].returned_text == "\ufffd"
-
-
-@pytest.fixture
-def admin(database, store):
-    return UserStore(database).create_admin("admin")
 
 
 def test_a_decision_keeps_the_answer_who_and_when(store, admin):
@@ -343,7 +352,7 @@ def test_asking_again_withdraws_a_decision(store, admin):
 
 def test_a_decision_after_asking_again_counts(store, admin):
     store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
-    store.ask_again("GHSA-1")
+    store.ask_again("GHSA-1", admin.id)
     later = store.decide("GHSA-1", Triage.NO_FURTHER_CHECK, actor=admin.id)
     assert store.decision("GHSA-1") == later
 
@@ -450,3 +459,75 @@ def test_app_cannot_change_or_delete_decisions(store, admin, database, statement
     store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
         c.execute(statement)
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [_user, _pending_admin, _disabled_admin],
+    ids=["user", "pending administrator", "disabled administrator"],
+)
+def test_only_an_approved_administrator_asks_again(store, database, admin, actor):
+    """12/18 decision 15: asking again withdraws an administrator's answer, so only an
+    approved administrator may, as with deciding."""
+    store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id)
+    with pytest.raises(PermissionError):
+        store.ask_again("GHSA-1", actor(database, admin))
+    assert store.decision("GHSA-1") is not None
+    with database.transaction() as connection:
+        assert connection.execute("SELECT count(*) FROM classification_reasks").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("advisory_id", ["MAL-2026-1", "MAL-\x00x"])
+def test_a_malicious_record_takes_no_decision(store, admin, advisory_id):
+    """12/18 decision 16: code answers MAL- records, so the store refuses an answer for one,
+    whatever way it comes (proposal)."""
+    with pytest.raises(ValueError, match="malicious"):
+        store.decide(advisory_id, Triage.CHECK_NEEDED, actor=admin.id)
+    assert store.decision(advisory_id) is None
+
+
+def test_a_decision_keeps_the_data_it_was_made_on(store, admin):
+    """classification-admin-api.md: the result message tells when the data changed since."""
+    data = ClassificationRequest("GHSA-1", F1, '{"id": "GHSA-1"}').data_fingerprint
+    made = store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id, data_fingerprint=data)
+    assert made.data_fingerprint == data
+    assert store.decision("GHSA-1") == made
+    without = store.decide("GHSA-2", Triage.CHECK_NEEDED, actor=admin.id)
+    assert store.decision("GHSA-2") == without and without.data_fingerprint is None
+
+
+@pytest.mark.parametrize("fingerprint", ["f1", "F" * 64, ""])
+def test_the_data_fingerprint_must_be_a_sha256(store, admin, database, fingerprint):
+    with pytest.raises(ValueError, match="SHA-256"):
+        store.decide("GHSA-1", Triage.CHECK_NEEDED, actor=admin.id, data_fingerprint=fingerprint)
+    with pytest.raises(psycopg.errors.CheckViolation), database.transaction() as c:
+        c.execute(
+            "INSERT INTO classification_decisions (advisory_id, triage, actor_id, data_fingerprint)"
+            " VALUES ('GHSA-1', 'check_needed', %s, %s)",
+            (admin.id, fingerprint),
+        )
+
+
+def test_the_standing_decisions_are_one_for_each_vulnerability(store, admin):
+    store.decide("GHSA-2", Triage.NO_FURTHER_CHECK, actor=admin.id)
+    later = store.decide("GHSA-2", Triage.CHECK_NEEDED, actor=admin.id)
+    first = store.decide("GHSA-1", Triage.MATCHING_IS_ENOUGH, actor=admin.id)
+    store.decide("GHSA-3", Triage.CHECK_NEEDED, actor=admin.id)
+    store.ask_again("GHSA-3", admin.id)
+    assert store.decided() == [first, later]
+
+
+def test_every_attempt_since_asking_again_comes_with_its_time(store, admin):
+    """For the administrators' page: every fingerprint, oldest first (#66)."""
+    store.add(ClassificationAttempt.refused("GHSA-1", F1, "before"))
+    store.ask_again("GHSA-1", admin.id)
+    attempts = [
+        ClassificationAttempt.refused("GHSA-1", F1, "cyber"),
+        ClassificationAttempt.invalid("GHSA-1", F2, "?"),
+    ]
+    for attempt in attempts:
+        store.add(attempt)
+    store.add(ClassificationAttempt.refused("GHSA-2", F1, "other"))
+    kept = store.since_asked_again("GHSA-1")
+    assert [attempt for _, attempt in kept] == attempts
+    assert kept[0][0] <= kept[1][0]

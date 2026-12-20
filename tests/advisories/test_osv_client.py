@@ -117,3 +117,24 @@ def test_failed_download_is_an_advisory_error(osv, path):
 
     with pytest.raises(AdvisoryError, match="HTTP 500"):
         asyncio.run(download())
+
+
+@pytest.mark.parametrize(
+    "published, expected",
+    [
+        ("2026-12-01T09:30:00Z", datetime(2026, 12, 1, 9, 30, tzinfo=UTC)),
+        ("2026-12-01T01:00:00.123456789+09:00", datetime(2026, 11, 30, 16, 0, 0, 123456, UTC)),
+        ("2026-12-01", datetime(2026, 12, 1, tzinfo=UTC)),
+        ("someday", None),
+        (None, None),
+        (20261201, None),
+    ],
+    ids=["utc", "nanoseconds in another zone", "date only", "unreadable", "none", "a number"],
+)
+def test_the_publication_date_is_kept_in_utc(osv, published, expected):
+    """AGT-05 (2026-12-20): a vulnerability is new by when OSV says it was published. One that
+    cannot be read is never new, and does not stop the download."""
+    fields = {} if published is None else {"published": published}
+    osv.add("Debian", osv.record("DSA-1", "Debian:12", "openssh", "1:2", **fields))
+    [advisory] = asyncio.run(collect(OsvClient(osv.transport).fetch_all("Debian")))
+    assert advisory.published == expected

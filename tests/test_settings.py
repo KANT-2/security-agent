@@ -1,12 +1,15 @@
 import sys
+from datetime import date
 
 import pytest
 
 from agent.settings import (
+    classify_limit,
     data_dir,
     database_app_role,
     database_owner_url,
     database_url,
+    new_since,
     scan_channels,
     scan_hours,
     task_model,
@@ -95,3 +98,32 @@ def test_scan_channels_are_named_with_commas(monkeypatch):
     assert scan_channels() == []
     monkeypatch.setenv("VULN_AGENT_SCAN_NOTIFY", " email, slack ,,")
     assert scan_channels() == ["email", "slack"]
+
+
+def test_new_vulnerabilities_need_a_date_set(monkeypatch):
+    """AGT-05 (2026-12-20): no default, so nothing is new until an administrator says since when."""
+    with pytest.raises(ValueError, match="Set VULN_AGENT_NEW_SINCE"):
+        new_since()
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", " 2026-12-01 ")
+    assert new_since() == date(2026, 12, 1)
+
+
+@pytest.mark.parametrize("value", ["December", "2026-13-01", "01/12/2026"])
+def test_the_new_since_date_must_be_a_date(monkeypatch, value):
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", value)
+    with pytest.raises(ValueError, match="VULN_AGENT_NEW_SINCE must be a date"):
+        new_since()
+
+
+def test_a_classification_run_asks_twenty_unless_set(monkeypatch):
+    """AGT-05 (2026-12-20): 20 a run; the rest wait for the next run."""
+    assert classify_limit() == 20
+    monkeypatch.setenv("VULN_AGENT_CLASSIFY_LIMIT", "5")
+    assert classify_limit() == 5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "many", "2.5"])
+def test_the_classification_limit_must_be_a_positive_whole_number(monkeypatch, value):
+    monkeypatch.setenv("VULN_AGENT_CLASSIFY_LIMIT", value)
+    with pytest.raises(ValueError, match="VULN_AGENT_CLASSIFY_LIMIT"):
+        classify_limit()

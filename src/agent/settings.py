@@ -2,6 +2,7 @@
 
 import os
 import re
+from datetime import date
 from pathlib import Path
 
 # A Postgres role name that needs no quoting, so it can be put in GRANT statements as it is.
@@ -68,6 +69,42 @@ def task_timeout() -> float | None:
     if not seconds > 0:
         raise ValueError("VULN_AGENT_TASK_TIMEOUT must be more than 0 seconds")
     return seconds
+
+
+def new_since() -> date:
+    """The date after which a published vulnerability is new, from VULN_AGENT_NEW_SINCE (AGT-05).
+
+    `vuln-agent classify` asks the model about vulnerabilities that OSV says were published
+    after it, and those in CISA's KEV list (2026-12-20). There is no default: without it the
+    command does not run.
+    """
+    value = os.getenv("VULN_AGENT_NEW_SINCE", "").strip()
+    if not value:
+        raise ValueError(
+            "Set VULN_AGENT_NEW_SINCE to the date, as YYYY-MM-DD, after which published"
+            " vulnerabilities are new and asked about"
+        )
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("VULN_AGENT_NEW_SINCE must be a date such as 2026-12-01") from None
+
+
+def classify_limit() -> int:
+    """How many vulnerabilities one run of `vuln-agent classify` asks the model about, 20 unless
+    VULN_AGENT_CLASSIFY_LIMIT says otherwise (AGT-05). The rest wait for the next run, new ones
+    before those only in KEV.
+    """
+    value = os.getenv("VULN_AGENT_CLASSIFY_LIMIT", "")
+    if not value:
+        return 20
+    try:
+        limit = int(value)
+    except ValueError:
+        raise ValueError("VULN_AGENT_CLASSIFY_LIMIT must be a whole number") from None
+    if limit < 1:
+        raise ValueError("VULN_AGENT_CLASSIFY_LIMIT must be at least 1")
+    return limit
 
 
 def scan_hours() -> float:

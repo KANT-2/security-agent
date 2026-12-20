@@ -20,6 +20,7 @@ from agent.users import LoginOutcome, SignInError, UserError
 from agent.web.auth_routes import auth_router
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
+from agent.web.classification_routes import classification_router
 from agent.web.content_security_policy import ContentSecurityPolicy
 from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.model_routes import model_router
@@ -104,6 +105,7 @@ def create_app(
     app.include_router(server_router(application, access), dependencies=admin)
     app.include_router(model_router(availability), dependencies=signed_in)
     app.include_router(user_router(application, access), dependencies=admin)
+    app.include_router(classification_router(application, access), dependencies=admin)
     if frontend is not None and frontend.is_dir():
         page = frontend / "index.html"
 

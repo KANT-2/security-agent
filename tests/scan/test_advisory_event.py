@@ -8,7 +8,7 @@ import pytest
 
 from agent.advisories import Advisory, AdvisoryStore
 from agent.results import Finding, FixStatus, ServerReport
-from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage
+from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage, pick_record
 
 RECORDS = (
     Advisory("CVE-2026-1", "Debian:12", "openssl", summary="New"),
@@ -281,3 +281,33 @@ def test_an_id_cleaned_for_storing_finds_its_packages():
     made = AdvisoryEvent(AdvisoryEventKind.SERVER_CHANGED, (record,), affected=(found,))
     assert made.affected_by("GHSA-\ufffdx") == made.affected_by(record.id) == (found,)
     assert made.affected_by("GHSA-x") == ()
+
+
+def test_the_record_is_picked_again_from_the_recorded_places(store):
+    """classification-admin-api.md: the administrators' list and decisions take the record the
+    event took, from the places it recorded, in any order. One record on two servers under two
+    packages: only one package holds it."""
+    keep(store, Advisory("CVE-2026-9", "Debian:12", "openssl", summary="In openssl"))
+    first = ServerReport("db1", (finding("db1", "CVE-2026-9", "libssl3"),))
+    later = ServerReport("web1", (finding("web1", "CVE-2026-9", "openssl"),))
+    made = event(store, first, later, new={"CVE-2026-9"})
+    [taken] = made.new
+    places = made.affected_by("CVE-2026-9")
+    assert [p.package for p in places] == ["libssl3", "openssl"]
+    assert pick_record(store, "CVE-2026-9", places) == taken
+    assert pick_record(store, "CVE-2026-9", tuple(reversed(places))) == taken
+    assert pick_record(store, "CVE-2026-8", places) is None
+
+
+def test_a_record_in_two_packages_is_picked_by_the_first_package(store):
+    keep(
+        store,
+        Advisory("CVE-2026-9", "Debian:12", "openssl", summary="From openssl"),
+        Advisory("CVE-2026-9", "Debian:12", "libssl3", summary="From libssl3"),
+    )
+    first = ServerReport("web1", (finding("web1", "CVE-2026-9", "openssl"),))
+    later = ServerReport("db1", (finding("db1", "CVE-2026-9", "libssl3"),))
+    for reports in ((first, later), (later, first)):
+        made = event(store, *reports, new={"CVE-2026-9"})
+        assert [record.summary for record in made.new] == ["From libssl3"]
+        assert pick_record(store, "CVE-2026-9", made.affected) == made.new[0]

@@ -11,6 +11,8 @@ from langchain_openai.chat_models.base import _convert_dict_to_message
 from pydantic import BaseModel, ValidationError
 
 from agent.assistant import (
+    ModelCallLog,
+    ModelCallOutcome,
     Redactor,
     TaskAgent,
     TaskBudget,
@@ -24,7 +26,7 @@ from agent.assistant.system_prompt import TASK_SERVER
 from agent.assistant.task_agent import ANSWER_TOOL
 from agent.assistant.tool_outcome import EMPTY_RESULT
 from agent.checks import CheckStore
-from agent.models import PROVIDERS, ModelTask
+from agent.models import PROVIDERS, ModelTask, ReasoningEffort
 from agent.probes import FactCatalog
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
@@ -72,9 +74,11 @@ def tools(servers, facts):
 def agent(servers, tools):
     """A task agent with the tools a task may have."""
 
-    def make(spec, *, timeout=None, budget=None):
+    def make(spec, *, timeout=None, budget=None, calls=None):
         allowed = [tools[name] for name in ("list_facts", "write_check", "propose_fact")]
-        return TaskAgent(spec, allowed, Redactor(servers), timeout=timeout, budget=budget)
+        return TaskAgent(
+            spec, allowed, Redactor(servers), timeout=timeout, budget=budget, calls=calls
+        )
 
     return make
 
@@ -433,3 +437,112 @@ def test_two_answers_keep_both_calls(agent, add_model):
     assert result.detail == json.dumps(
         [{"name": ANSWER_TOOL, "args": {"outcome": o}} for o in ("check", "none")]
     )
+
+
+@pytest.mark.parametrize(
+    "spec, key, field",
+    [
+        ("anthropic:claude-opus-5-5", "ANTHROPIC_API_KEY", "default_request_timeout"),
+        ("openai:gpt-6.3-astra", "OPENAI_API_KEY", "request_timeout"),
+        ("google_genai:gemini-4-neon", "GOOGLE_API_KEY", "timeout"),
+    ],
+)
+def test_the_hosted_providers_take_the_timeout(servers, monkeypatch, spec, key, field):
+    """Moved from the classification round, which asks through the task agent now (#124)."""
+    monkeypatch.setenv(key, "placeholder")
+    model = TaskAgent(spec, [], Redactor(servers), timeout=120, max_retries=1)._model
+    assert getattr(model, field) == 120
+    # langchain-google-genai counts the first call among its retries (attempts).
+    assert model.max_retries == (2 if spec.startswith("google_genai:") else 1)
+
+
+def test_google_is_not_asked_again_without_retries(servers, monkeypatch):
+    """0 attempts would mean the Google SDK's default of five more."""
+    monkeypatch.setenv("GOOGLE_API_KEY", "placeholder")
+    model = TaskAgent("google_genai:gemini-4-neon", [], Redactor(servers), max_retries=0)._model
+    assert model.max_retries == 1
+
+
+def calls_log():
+    return create_autospec(ModelCallLog, instance=True)
+
+
+REFUSED = AIMessage(
+    "",
+    response_metadata={
+        "model_provider": "anthropic",
+        "stop_reason": "refusal",
+        "stop_details": {"category": "cyber", "type": "refusal"},
+    },
+    usage_metadata=USAGE,
+)
+
+
+def test_each_model_call_of_a_run_is_kept_with_its_tokens(agent, add_model):
+    """#124 (c): a refusal keeps the tokens it used, as the call is measured inside the check
+    that turns it into a failure."""
+    calls = calls_log()
+    spec = TaskSpec(ModelTask.WRITE_CHECK, "Write a check.", Verdict, tools=("list_facts",))
+    tool = AIMessage("", tool_calls=[{"name": "list_facts", "args": {}, "id": "0"}])
+    model = add_model(
+        "a",
+        AIMessage("", tool_calls=tool.tool_calls, usage_metadata=USAGE),
+        answer(usage=USAGE),
+        REFUSED,
+        AIMessage("prose", usage_metadata=USAGE),
+        TimeoutError(),
+        supports_effort=True,
+    )
+    tasks = agent(model, calls=calls)
+    kinds = [run(tasks, spec).kind, run(tasks).kind, run(tasks).kind, run(tasks).kind]
+    assert kinds == [
+        TaskResultKind.ANSWER,
+        TaskResultKind.REFUSAL,
+        TaskResultKind.INVALID,
+        TaskResultKind.ERROR,
+    ]
+    records = [c.args[0] for c in calls.add.call_args_list]
+    assert [(r.task, r.outcome, r.input_tokens, r.output_tokens) for r in records] == [
+        (ModelTask.WRITE_CHECK, ModelCallOutcome.ANSWER, 7, 3),
+        (ModelTask.WRITE_CHECK, ModelCallOutcome.ANSWER, 7, 3),
+        (ModelTask.CLASSIFY, ModelCallOutcome.REFUSAL, 7, 3),
+        (ModelTask.CLASSIFY, ModelCallOutcome.ANSWER, 7, 3),
+        (ModelTask.CLASSIFY, ModelCallOutcome.ERROR, 0, 0),
+    ], "one record for each call; an invalid reply was still answered by the provider"
+    assert {(r.provider, r.model) for r in records} == {("a", "model")}
+    assert [r.effort for r in records] == [
+        ModelTask.WRITE_CHECK.effort,
+        ModelTask.WRITE_CHECK.effort,
+        *[ReasoningEffort.LOW] * 3,
+    ]
+    assert all(r.conversation_id is None and r.message_id is None for r in records)
+
+
+def test_structured_output_that_does_not_fit_is_kept_as_answered(agent, add_model):
+    calls = calls_log()
+    model = add_model(
+        "a", AIMessage('{"outcome": "maybe"}', usage_metadata=USAGE), structured_output=True
+    )
+    assert run(agent(model, calls=calls)).kind is TaskResultKind.INVALID
+    [record] = [c.args[0] for c in calls.add.call_args_list]
+    assert (record.outcome, record.input_tokens, record.effort) == (
+        ModelCallOutcome.ANSWER,
+        7,
+        None,
+    )
+
+
+def test_without_a_model_no_call_is_kept(agent):
+    calls = calls_log()
+    assert run(agent(None, calls=calls)).kind is TaskResultKind.NO_MODEL
+    calls.add.assert_not_called()
+
+
+def test_a_call_that_cannot_be_kept_does_not_fail_the_run(agent, add_model, caplog):
+    calls = calls_log()
+    calls.add.side_effect = ValueError("postgresql://agent:secret-password@db refused")
+    with caplog.at_level(logging.WARNING):
+        result = run(agent(add_model("a", answer()), calls=calls))
+    assert result.kind is TaskResultKind.ANSWER
+    assert "Could not keep a model call of a task in model_calls (ValueError)" in caplog.text
+    assert "secret-password" not in caplog.text

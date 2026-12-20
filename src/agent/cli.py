@@ -20,10 +20,12 @@ from agent.remediation import RemediationError, format_impact
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError, check_key_file
 from agent.settings import (
+    classify_limit,
     data_dir,
     database_app_role,
     database_owner_url,
     database_url,
+    new_since,
     production,
     scan_channels,
     scan_hours,
@@ -168,6 +170,29 @@ async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
     channels = args.notify or []
     for report in await app.scheduled_scan.run(channels, collect=not args.advisories_only):
         print(f"{report.server}: {report.status}")
+
+
+async def classify(app: Application, args: argparse.Namespace) -> None:
+    """Classify the new vulnerabilities and tell the result (AGT-05). Run by an administrator.
+
+    Without VULN_AGENT_NEW_SINCE nothing runs. Without VULN_AGENT_TASK_MODEL it still runs, asks
+    no model and says so: code answers malicious packages, and earlier answers still count.
+    """
+    since = new_since()
+    limit = classify_limit()
+    if task_model() is None:
+        print(
+            "VULN_AGENT_TASK_MODEL is not set, so no vulnerability is asked: set it to the model"
+            " for automatic tasks. No other model is used (MDL-04)."
+        )
+    run = await app.classification_job(limit).run(since, args.notify or [])
+    print(_shown_lines(run.message))
+    tells = []
+    if run.posted:
+        tells.append(f"posted in {_main_conversations(run.posted)}")
+    if run.channels:
+        tells.append(f"sent to {', '.join(run.channels)}")
+    print(f"The result was {' and '.join(tells)}." if tells else "Nobody else was told the result.")
 
 
 async def serve_web(app: Application, args: argparse.Namespace) -> None:
@@ -451,6 +476,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="update vulnerability data and judge the latest snapshots without connecting",
     )
     scheduled.set_defaults(handler=scheduled_scan)
+
+    classifying = commands.add_parser(
+        "classify",
+        help="ask the model which new vulnerabilities need a check, and post the result in the"
+        " chat's main conversation (AGT-05)",
+    )
+    classifying.add_argument(
+        "--notify",
+        action="append",
+        choices=CHANNELS,
+        help="also tell this channel; can be repeated",
+    )
+    classifying.set_defaults(handler=classify)
 
     db = commands.add_parser("db", help="manage the database")
     actions = db.add_subparsers(required=True, metavar="ACTION")

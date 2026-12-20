@@ -26,6 +26,9 @@ class Classifier:
     before group 1 even when some new ones failed with errors before, so a round's limit leaves
     KEV ones for later first (12/16 decision on #49). Only public vulnerability data reaches the
     model (SEC-04).
+
+    An administrator's answer whose record's data has changed since it was set is marked, so
+    the result message can tell; it is not asked again for that (2026-12-20).
     """
 
     def __init__(self, round: ClassificationRound) -> None:
@@ -34,6 +37,7 @@ class Classifier:
     async def classify(self, event: AdvisoryEvent) -> ClassifiedEvent:
         history = self.round.history
         decided: list[ClassificationDecision] = []
+        changed: list[str] = []
         earlier: list[ClassificationAttempt] = []
         to_ask: list[ClassificationRequest] = []
         groups = [(advisory, NEW) for advisory in event.new]
@@ -47,6 +51,9 @@ class Classifier:
             asked.add(request.advisory_id)
             if (decision := history.decision(request.advisory_id)) is not None:
                 decided.append(decision)
+                kept = decision.data_fingerprint
+                if kept is not None and kept != request.data_fingerprint:
+                    changed.append(request.advisory_id)
                 continue
             attempts = history.attempts(request.advisory_id, request.fingerprint)
             if (answer := _latest_answer(attempts)) is not None:
@@ -55,7 +62,9 @@ class Classifier:
                 to_ask.append(request)
         result = await self.round.run(to_ask)
         by_code = tuple(advisory.id for advisory in event.malicious)
-        return ClassifiedEvent(event, by_code, tuple(earlier), result, tuple(decided))
+        return ClassifiedEvent(
+            event, by_code, tuple(earlier), result, tuple(decided), tuple(changed)
+        )
 
 
 def _latest_answer(attempts: Sequence[ClassificationAttempt]) -> ClassificationAttempt | None:

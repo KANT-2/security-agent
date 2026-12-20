@@ -12,3 +12,6 @@ class RoundStop(StrEnum):
     # The round asked as many as one round may (12/16 decision on #49). The rest wait for the
     # next round.
     LIMIT = "limit"
+    # A prehook of the task stopped the run before the model was called, such as a token
+    # budget (#78). Nothing was asked; the rest wait for the next round (proposal).
+    STOPPED = "stopped"

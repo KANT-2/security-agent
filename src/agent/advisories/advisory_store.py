@@ -14,9 +14,16 @@ from agent.ecosystems import get_ecosystem
 INSERT_BATCH = 1000
 # How long a write waits for another process that is writing.
 LOCK_TIMEOUT_SECONDS = 120.0
+# What the records of a release hold. 1: their publication date (AGT-05, 2026-12-20). A release
+# downloaded in full before it is downloaded in full again: changes alone would leave the
+# records that did not change without a date.
+FORMAT = 1
 
 _SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS releases (ecosystem TEXT PRIMARY KEY, updated_at TEXT NOT NULL)",
+    (
+        "CREATE TABLE IF NOT EXISTS releases (ecosystem TEXT PRIMARY KEY, updated_at TEXT NOT NULL,"
+        " format INTEGER NOT NULL DEFAULT 0)"
+    ),
     (
         "CREATE TABLE IF NOT EXISTS advisories ("
         " ecosystem TEXT NOT NULL, id TEXT NOT NULL, osv_ecosystem TEXT NOT NULL,"
@@ -78,6 +85,19 @@ class AdvisoryStore:
         with self._read() as connection:
             row = connection.execute(
                 "SELECT updated_at FROM releases WHERE ecosystem = ?", (ecosystem,)
+            ).fetchone()
+        return datetime.fromisoformat(row[0]) if row else None
+
+    def changes_since(self, ecosystem: str) -> datetime | None:
+        """When the release was last brought up to date, if changes alone can update it now.
+
+        None when it has to be downloaded in full: it never was, or its records were kept in
+        an earlier format, such as without their publication date.
+        """
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT updated_at FROM releases WHERE ecosystem = ? AND format >= ?",
+                (ecosystem, FORMAT),
             ).fetchone()
         return datetime.fromisoformat(row[0]) if row else None
 
@@ -143,10 +163,13 @@ class AdvisoryStore:
                         rows.clear()
                 advisory = await anext(iterator, None)
             _insert(connection, rows)
+            # Changes keep the format the release was downloaded in full with.
+            format = FORMAT if replace else 0
             connection.executemany(
-                "INSERT INTO releases (ecosystem, updated_at) VALUES (?, ?)"
-                " ON CONFLICT (ecosystem) DO UPDATE SET updated_at = excluded.updated_at",
-                [(release, updated_at.isoformat()) for release in releases],
+                "INSERT INTO releases (ecosystem, updated_at, format) VALUES (?, ?, ?)"
+                " ON CONFLICT (ecosystem) DO UPDATE SET updated_at = excluded.updated_at,"
+                " format = max(releases.format, excluded.format)",
+                [(release, updated_at.isoformat(), format) for release in releases],
             )
             connection.execute("COMMIT")
         except sqlite3.Error as error:
@@ -167,6 +190,12 @@ class AdvisoryStore:
             connection.execute("PRAGMA journal_mode = WAL")
             for statement in _SCHEMA:
                 connection.execute(statement)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(releases)")}
+            if "format" not in columns:
+                # Kept before formats: its releases are downloaded in full once more.
+                connection.execute(
+                    "ALTER TABLE releases ADD COLUMN format INTEGER NOT NULL DEFAULT 0"
+                )
             self._ready = True
         return connection
 
@@ -189,6 +218,7 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
         "aliases": list(advisory.aliases),
         "summary": advisory.summary,
         "malicious": advisory.malicious,
+        "published": advisory.published.isoformat() if advisory.published else None,
     }
     package = get_ecosystem(advisory.ecosystem).normalize(advisory.package)
     return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
@@ -205,7 +235,12 @@ def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advis
         tuple(fields["aliases"]),
         fields["summary"],
         fields["malicious"],
+        published=_published(fields.get("published")),
     )
+
+
+def _published(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
 
 
 def _insert(connection: sqlite3.Connection, rows: list[tuple[str, str, str, str, str]]) -> None:

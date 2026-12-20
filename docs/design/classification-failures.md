@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16 검토 반영. 팀장님이 #90 리뷰에서 1~4번을 정했다("정한 것"). pang789789 님이 #66 댓글(12/16)로 5, 7, 8, 9, 12번에 의견을 주어 반영했다. 12/17 이 설계와 12/16 결정대로 코드를 만들었다(`src/agent/assistant/`의 `ClassificationRound` 등). 처음 만든 코드는 커밋 `6b25602`이다. 12/17 분류를 `TaskAgent`(#114)로 그대로 옮기면 바뀌는 것(G1~G8), 바뀌는 테스트, 옮기기 전에 정할 것을 적었다 |
+| 상태 | 2026-12-16 검토 반영. 팀장님이 #90 리뷰에서 1~4번을 정했다("정한 것"). pang789789 님이 #66 댓글(12/16)로 5, 7, 8, 9, 12번에 의견을 주어 반영했다. 12/17 이 설계와 12/16 결정대로 코드를 만들었다(`src/agent/assistant/`의 `ClassificationRound` 등). 처음 만든 코드는 커밋 `6b25602`이다. 12/17 분류를 `TaskAgent`(#114)로 그대로 옮기면 바뀌는 것(G1~G8), 바뀌는 테스트, 옮기기 전에 정할 것을 적었다. 12/19 보완 PR이 (a)와 G1~G6을 고쳤고, 12/20 (c)(작업 에이전트의 모델 호출 기록)를 더하고 분류를 `TaskAgent`로 옮겼다([옮긴 뒤 (2026-12-20)](#옮긴-뒤-2026-12-20)) |
 | 관련 이슈 | #66 (#32의 서브 이슈), #64, #65, #67, #78, #36, #38, #41, #44, #89, #87, #95 (모두 머지됨), #99 |
 | 관련 요구사항 | [AGT-05](../requirements/AGT-05-automatic-checks.md), [MDL-04](../requirements/MDL-04-no-automatic-fallback.md), [OPS-01](../requirements/OPS-01-scheduled-scans.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md) |
 
@@ -124,9 +124,24 @@ flowchart TD
 - 이때는 아무것도 묻지 않는다. "사람 확인 필요"인 취약점은 이력을 보고 그대로 알리고, 나머지는 모두 다음 실행으로 넘기며 그 이유를 결과에 남긴다.
 - 대조 결과의 알림은 그대로 나간다 (OPS-01). 정기 점검 모듈(`agent.scan`)이 모델 코드(모델 등록, 대화, 제공사 라이브러리)를 불러오지 않는 것을 테스트로 확인한다. `langchain_core`는 #86 뒤로 저장소의 LangGraph 체크포인터를 통해 불러오지만, 모델을 부르지는 않는다. 정기 점검 명령은 `agent.application`을 거쳐 `agent.assistant`를 불러오기는 하지만, 분류를 부르거나 모델을 만들지는 않는다.
 - 키 없이 앱을 만들 수 있는지는 기존 `tests/test_application.py`의 `test_scanning_needs_no_model`이 보고, 정기 점검이 알림을 보내는지는 `tests/scan/test_scheduled_scan.py`가 가짜 스캐너로 본다. 키 없이 정기 점검 명령을 끝까지 돌려 알림까지 보는 테스트는 아직 없다.
-- 분류에 쓸 모델은 #78이 제안한 설정 `VULN_AGENT_TASK_MODEL`에서 읽는 것을 제안한다 **(제안)**. 관리자가 설정에서 모델 하나를 고른다는 것은 #44의 A안이다. 코드는 이 설정을 읽지 않고, `ClassificationRound`가 모델을 `spec` 인자로 받는다.
+- 분류에 쓸 모델은 정기 작업용 모델 `VULN_AGENT_TASK_MODEL`이다 **(2026-12-20 정함)**. `Application.task_agent()`가 이 설정으로 `TaskAgent`를 만들고, `ClassificationRound`는 그 `TaskAgent`를 받는다. 실행 전에 `TaskAgent.has_model`을 보고, 모델이 없거나 만들 수 없으면 아무것도 묻지 않고 이력에도 쓰지 않는다(12/18 결정 9번 (a)).
+- 분류 명령(`vuln-agent classify`)은 이 설정이 없으면 그렇다고 출력하고, 묻지 않은 채 끝까지 돈다. 결과 메시지에도 `RoundStop.NO_MODEL`의 문장이 실린다. 정기 점검은 분류를 부르지 않는다.
 
 ## 모델을 부르는 법
+
+### 옮긴 뒤 (2026-12-20)
+
+분류는 작업 에이전트로 묻는다. `ClassificationRound(agent, history, ...)`가 `TaskAgent`를 받아 취약점마다 `agent.run(CLASSIFY_TASK, request.data)`를 한 번 부른다. `CLASSIFY_TASK`는 작업 `classify`, 지침 `CLASSIFICATION_INSTRUCTIONS`, 답 `ClassificationAnswer`, 도구 없음이다.
+
+- 강도(낮음), 시간 제한과 다시 보내는 횟수, 등록된 주소 가림, 구조화 출력이나 `give_answer` 도구, 한 번만 묻기(`AnswerCheckMiddleware`)는 `TaskAgent`가 한다. 아래 "옮기기 전"의 규칙 중 이 부분은 `TaskAgent`의 같은 규칙이 대신한다.
+- 결과는 이렇게 시도가 된다: `ANSWER` → 답, `INVALID` → 형식 밖의 답(돌려준 글), `REFUSAL` → 거부(사유), `ERROR` → 오류(클래스 이름, 원인이 `request`일 때만 요청이 원인). `NO_MODEL`과 `STOPPED`은 묻지 않은 것이라 이력에 쓰지 않고, 그 취약점과 남은 것을 다음 실행으로 넘긴다. `STOPPED`(예산 같은 prehook이 멈춤)는 `RoundStop.STOPPED`로 알린다 **(제안)**.
+- 거부를 가르는 확인이 거부를 놓치면, 그 응답에는 답이 없으므로 형식 밖의 답(빈 글)이 된다. 옮기기 전에는 LangChain의 답 해석기가 거부로 잡았다.
+- 모델 호출 기록(12/18 결정 9번 (c)): `TaskAgent`가 `ModelCallLog`를 받으면 실행의 모델 호출마다 `model_calls`에 남긴다. 작업 이름, 제공사, 모델, 보낸 강도, 토큰, 걸린 시간, 결과다. `CallTimingMiddleware`를 실패 확인(`ModelFailureMiddleware`) 안쪽, 모델 바로 옆에 두어 거부도 응답의 토큰과 함께 `refusal`로 남는다. 형식 밖의 답과 구조화 출력이 답 모양에 맞지 않은 것도 제공사는 답했으므로 `answer`로 남는다(8번 pang789789 님 의견대로). 남기지 못해도 실행은 멈추지 않고, 로그에는 오류 종류만 남긴다.
+- 순서가 바뀌었다. 옮기기 전에는 시도를 이력에 먼저 더하고 `model_calls`에 남겼다. 지금은 `TaskAgent`가 실행이 끝날 때 `model_calls`에 남기고, 그다음 분류가 이력에 더한다. 이력 저장이 실패하면 실행이 멈추는 것은 같지만, 그 호출은 `model_calls`에 남는다.
+- 지문은 [옮길 때의 지문](#옮길-때의-지문-1218-결정)대로 만든다(`ClassificationRequest.about`). 모델에 보내는 자료(`data`)만의 SHA-256은 따로 `data_fingerprint`로 준다. 관리자가 답을 정할 때 남기고, 결과 메시지가 자료가 바뀌었는지 본다([분류 답 정하기 API 설계](classification-admin-api.md)).
+- `TaskAgent`는 실행마다 그 작업의 훅을 붙이므로, 취약점마다 `RunLogHook`이 로그를 한 줄 남긴다.
+
+### 옮기기 전 (기록)
 
 ```python
 model = create_model(spec)
@@ -168,10 +183,11 @@ model.bind_tools(
 | `unclassified` | 이번에 실패한 취약점. 다음 실행에 다시 묻는다 |
 | `needs_person` | 사람 확인 필요인 취약점과 그 마지막 실패 |
 | `not_asked` | 묻지 않고 다음 실행으로 넘긴 취약점 번호 |
-| `stopped` | 묻지 않고 넘긴 이유. 모델이 없으면 넘긴 것이 없어도(예: 모두 사람 확인 필요이거나 목록이 비었을 때) `no_model`이다. 오류가 이어져 남은 것을 넘겼으면 `errors_in_a_row`이다. 한 번에 묻는 수의 상한 때문에 넘겼으면 `limit`이다. 마지막으로 물은 것에서 3번째 오류가 났는데 상한 때문에 남은 것만 있으면 `limit`이다. 그 밖에는 `None`이다 |
+| `stopped` | 묻지 않고 넘긴 이유. 모델이 없으면 넘긴 것이 없어도(예: 모두 사람 확인 필요이거나 목록이 비었을 때) `no_model`이다. 오류가 이어져 남은 것을 넘겼으면 `errors_in_a_row`이다. 한 번에 묻는 수의 상한 때문에 넘겼으면 `limit`이다. 마지막으로 물은 것에서 3번째 오류가 났는데 상한 때문에 남은 것만 있으면 `limit`이다. `TaskAgent`의 prehook(예: 토큰 예산)이 실행을 멈췄으면 `stopped`이다 **(제안)**. 그 밖에는 `None`이다 |
 
 - 미분류와 사람 확인 필요에는 실패한 시도와, 그 지문으로 몇 번째 이어진 실패인지를 함께 담는다. 오류는 횟수에 세지 않으므로 오류일 때는 그 전까지의 횟수다.
-- 이 실행은 다음 실행을 부르지 않는다. `unclassified`와 `not_asked`를 다음 실행의 목록에 다시 넣는 것은 실행을 부르는 쪽(#67)이 한다.
+- 이 실행은 다음 실행을 부르지 않는다. 다음 실행은 관리자가 다시 `vuln-agent classify`를 돌릴 때다. 그때 이벤트를 새로 만들므로 `unclassified`와 `not_asked`도 다시 들어간다(아직 새 것이거나 KEV에 있으면).
+- 이어진 실패의 횟수와 마지막 실패는 공개 함수 `failures_in_a_row`, `latest_failure`로 센다. 관리자의 분류 답 API도 같은 함수를 써서 둘이 어긋나지 않는다.
 
 ## 관리자에게 알리는 것
 
@@ -193,8 +209,8 @@ model.bind_tools(
 
 | 클래스 | 하는 일 |
 |---|---|
-| `ClassificationRound` | 한 번의 분류 실행. 모델을 만들고, 이력을 보고, 묻고, 결과를 만든다 |
-| `ClassificationRequest` | 취약점 하나에 대해 물을 것: 취약점 번호, 지문, 메시지, 묻는 순서의 묶음 번호. `ClassificationRequest.about`이 취약점 자료로 만든다 (#64, #65) |
+| `ClassificationRound` | 한 번의 분류 실행. 이력을 보고, `TaskAgent`로 묻고, 결과를 만든다 |
+| `ClassificationRequest` | 취약점 하나에 대해 물을 것: 취약점 번호, 지문, 모델에 보낼 자료(JSON 글), 묻는 순서의 묶음 번호. 자료만의 지문(`data_fingerprint`)도 준다. `ClassificationRequest.about`이 취약점 자료로 만든다 (#64, #65) |
 | `ClassificationAnswer`, `Triage` | 답의 모양. #64가 이름이나 설명을 바꿔도 된다 |
 | `ClassificationAttempt`, `AttemptKind` | 시도 하나: 답, 형식 밖의 답, 거부, 오류 |
 | `AttemptHistory` | 분류 이력의 인터페이스. DB에 두는 것은 `ClassificationStore`다 (#65). 관리자가 정한 답을 읽는 `decision`은 기본으로 없음(`None`)을 돌려준다 |
@@ -203,14 +219,14 @@ model.bind_tools(
 | `ClassificationRoundResult`, `RoundStop` | 실행의 결과와 묻지 않고 넘긴 이유 |
 
 - 대화의 `FailureKind`(거부, 오류)에 형식 밖의 답을 더하지 않는다. 형식 밖의 답은 대화에는 없는 것이라 분류 쪽 `AttemptKind`에만 둔다 **(제안)**. `FailureKind`는 대화에서 다른 모델을 고르라고 알릴 때 쓰는 값이라 두 가지면 된다는 #66 댓글의 의견과 같다.
-- 분류는 대화의 `ModelFailureError`를 거치지 않는다. 거부는 대화와 같은 `refusal_reason`으로 가르고([거부를 알아내는 법](#거부를-알아내는-법)), 오류는 원래 오류의 클래스 이름만 담는다. 오류 문장에는 주소나 키가 섞일 수 있기 때문이다.
+- 옮긴 뒤로 분류는 `TaskAgent`의 `ModelFailureMiddleware`를 거친다. 거부는 대화와 같은 `refusal_reason`으로 가르고([거부를 알아내는 법](#거부를-알아내는-법)), 오류는 원래 오류의 클래스 이름만 담는다. 오류 문장에는 주소나 키가 섞일 수 있기 때문이다.
 
 ## #78 작업 에이전트와 겹치는 것
 
 #78은 대화 밖 작업을 돌리는 틀(`TaskAgent`)이다 (#114로 머지됨). 모델 설정, 강도, 가림, 실패 처리를 그 틀이 맡고, 분류는 `TaskSpec`(작업 `classify`, 지침, 답 형식, 도구 없음)만 채우는 안이다. 같은 건을 몇 번 다시 물을지는 분류 쪽이 정한다.
 
 - 지금 `ClassificationRound`는 모델을 직접 만들고 부른다. #78이 머지되었으므로 모델을 부르는 부분은 `TaskAgent`로 옮기고, `ClassificationRound`에는 묻는 순서, 횟수 세기, 사람 확인 필요, 멈춤, 결과만 남긴다 **(제안)**. pang789789 님도 #78이 정해지면 옮기는 것과 이 나누기에 찬성했다 (12/16).
-- 다만 지금 그대로 옮기면 아래 "그대로 옮기면 바뀌는 것"의 G1~G8처럼 동작이 바뀐다. 그래서 코드는 아직 옮기지 않았다. 9번의 "옮기기 전에 정할 것"에 답을 받은 뒤 옮긴다 **(제안)**.
+- 그대로 옮기면 아래 "그대로 옮기면 바뀌는 것"의 G1~G8처럼 동작이 바뀌었다. 12/18 결정 9번의 순서대로 `TaskAgent`를 보완한 뒤(12/19, 12/20) 옮겼다.
 - 시도의 종류 이름은 세 곳에 있다. pang789789 님은 DB에 남아 나중에 바꾸기 가장 어려운 #87 `ModelCallOutcome`에 맞추자고 했다 (12/16). `AttemptKind`는 그 이름에 `invalid`를 더한 것이라 그대로 두고, #78 `TaskResult`는 pang789789 님이 아래처럼 맞추기로 했다. kyeju 님 의견은 아직 없다.
 
 | 이 문서 `AttemptKind` | #78 `TaskResult` (맞추기로 한 이름) | #87 `ModelCallOutcome` |
@@ -264,6 +280,14 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
 
 팀장님은 #64, #65, #66의 끝난 기준을 아래 테스트로 체크했다 (12/17 각 이슈의 댓글). 옮기면 이 테스트도 고쳐야 한다. 이름은 지키고, 옮기는 PR의 리뷰에서 바뀐 확인을 본다. 확인이 약해진 테스트만 이슈의 체크를 풀었다가 다시 체크한다 **(12/18 결정)**.
 
+12/20 옮기면서 표의 테스트 이름은 모두 지켰다. 도우미(`answer()`는 `give_answer` 호출, `run()`과 `classify()`는 `TaskAgent`를 만들어 넘김, `request()`는 자료 글)를 고쳤고, 본문은 아래만 바뀌었다. 확인이 약해진 테스트는 없다고 본다.
+
+- `test_an_answer_is_classified_at_the_classification_effort`: 보낸 메시지의 마지막이 `<input>`으로 감싼 자료와 같은지 본다. 강도는 `low` 그대로다.
+- `test_ranges_and_versions_are_not_sent`, `test_an_instruction_in_the_summary_stays_data`: `request.data`를 본다. 뒤의 것은 지침에 요약이 없는 것과, 요약 속 `</input>`이 입력 태그를 닫지 못하는 것도 본다.
+- `test_only_the_answer_tool_is_offered`: 내놓는 도구가 `give_answer` 하나인지 본다.
+- `test_a_reply_outside_the_three_answers_is_kept`: 남는 글의 도구 이름이 `give_answer`로 바뀌었다. 경우마다 결과(형식 밖의 답)와 다음 취약점이 한 번에 묻히는 것은 그대로다.
+- 체크와 상관없는 것 중 요청 모양과 생성 인자를 보던 테스트는 `test_task_agent.py`로 옮겼다(`test_the_hosted_providers_take_the_timeout`, `test_google_is_not_asked_again_without_retries`). 도구를 강제하지 않는 것은 `test_without_structured_output_the_answer_tool_is_offered_and_not_forced`가 본다. `test_the_history_is_kept_before_the_call`은 순서가 바뀌어 `test_the_call_is_kept_before_the_history`가 되었고, `test_a_refusal_the_check_misses_is_still_a_refusal`은 `test_a_refusal_the_check_misses_is_not_an_answer`가 되었다.
+
 - 이 테스트들의 가짜 모델은 `ClassificationAnswer` 도구를 부르는 답을 준다. `TaskAgent`에는 그런 도구가 없어서, 모델을 한 번 더 부르고 다음 가짜 답을 쓴다 (G6, G7). 가짜 모델로 확인했다.
 - 그래서 가짜 답(`answer()`)과, 실행과 질문을 만드는 도우미(`classify()`, `run()`, `request()`)는 모두 바뀐다.
 - 표의 "도우미만"은 도우미를 고치면 본문의 확인은 그대로 둘 수 있다는 뜻이다. 코드를 읽고 판단했고, 옮긴 코드로 돌려 보지는 않았다.
@@ -297,7 +321,8 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
   - `ClassificationAnswer.model_json_schema()`
 - 모델마다 다른 것은 넣지 않는다. `ANSWER_RULE`, 답 도구의 이름, 구조화 출력을 쓰는지가 그렇다. 그래야 모델을 바꿔도 다시 묻지 않는다. 5번의 pang789789 님 의견과 같다.
 - 이력의 행은 지우지 않으므로 남는다. 하지만 `attempts()`가 지문으로 거르므로(`classification_store.py:27-36`) 전에 받은 답을 다시 쓰지 않는다. 묻는 취약점(새 것과 KEV)을 모두 한 번씩 다시 묻고, "사람 확인 필요" 횟수도 0부터 센다.
-- 지금은 분류를 부르는 곳이 없다 (`application.py`, `cli.py`, `web`). 그래서 쌓인 이력도 없다. 옮기는 것은 분류를 부르는 명령(#67)보다 먼저 한다 **(12/18 결정)**. 명령이 먼저 돌기 시작하면 옮길 때 한 번 전체를 다시 묻는 비용이 든다.
+- 옮기는 것은 분류를 부르는 명령(#67)보다 먼저 했다 **(12/18 결정)**. 명령은 옮긴 뒤에 만들었으므로, 옮기기 전 지문으로 쌓인 이력은 없다.
+- 지문에 넣는 답 모양이 `convert_to_openai_tool`에서 `model_json_schema()`로 바뀌어, `Triage`의 docstring처럼 스키마에 드는 설명도 지문에 든다. 구조화 출력을 쓰는 모델에는 그 스키마가 가기 때문이다(`test_the_answer_counts_as_its_json_schema`).
 - `TASK_ROLE`을 넣지 않으므로 위 "지문이 남의 코드에 묶인다"의 비용은 없다. 분류 지침을 고치면 다시 묻는 것은 지금과 같다.
 
 ## #66의 끝난 기준과 이 설계
@@ -356,6 +381,12 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
   3. 분류를 부르는 명령을 만든다(#67).
   - 지문은 [옮길 때의 지문](#옮길-때의-지문-1218-결정)대로다. 분류를 prehook으로 붙이지 않는다([훅 설계](hooks.md#나중에-넣을-것)).
 - 13번: "사람 확인 필요"에도 모델이 돌려준 글과 거부 사유를 싣지 않는다([관리자에게 알리는 것](#관리자에게-알리는-것)).
+
+## 정한 것 (2026-12-20)
+
+- 분류에 쓸 모델은 `VULN_AGENT_TASK_MODEL`이다. 기본값은 없고, 없으면 분류 명령이 그렇게 알린다. 다른 모델로 넘기지 않는다 (MDL-04).
+- 분류를 부르는 명령은 `vuln-agent classify`다(이름은 제안). 한 번에 묻는 수는 `VULN_AGENT_CLASSIFY_LIMIT`, 기본 20이다(이름은 제안).
+- 9번의 세 단계를 마쳤다: (c) 작업 에이전트의 모델 호출 기록, 분류 옮기기, 명령.
 
 ## 정해지지 않은 것
 
