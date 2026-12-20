@@ -62,6 +62,24 @@ it('keeps the earlier messages on screen when new ones come in', () => {
   expect(screen.getByText(`Question ${firstShown}`)).toBeInTheDocument()
 })
 
+it('lets the earlier messages go when the user sends one, having scrolled far up (WEB-01)', () => {
+  const thread = conversation(100)
+  const update = show(thread)
+  for (let i = 0; i < 3; i++) Watcher.active()?.reach()
+  expect(screen.getByText('Question 20')).toBeInTheDocument()
+
+  const pending: Item = { kind: 'agent', id: 'answer', parts: [], reports: [], error: null }
+  update({ ...thread, items: [...thread.items, { kind: 'user', id: 'new', text: 'One more' }, pending] })
+  expect(screen.getByText('One more')).toBeInTheDocument()
+  expect(screen.queryByText('Question 20')).toBeNull()
+  expect(screen.queryByText('Question 80')).toBeNull()
+  expect(screen.getByText('Question 81')).toBeInTheDocument()
+
+  // Scrolling up shows them again.
+  Watcher.active()?.reach()
+  expect(screen.getByText('Question 61')).toBeInTheDocument()
+})
+
 it('shows a short conversation whole', () => {
   show(conversation(3))
   expect(screen.getByText('Question 0')).toBeInTheDocument()

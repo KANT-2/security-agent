@@ -489,7 +489,28 @@ textarea {
 }
 
 .msg {
+  /* Laid out on its own from the start, as it is once the browser may skip it below: the margins
+     inside no longer join its own then, and its height must not change when that begins. */
+  display: flow-root;
   margin-top: 1.25rem;
+  /* The height drawn last stands in for a message the browser skips (WEB-01). */
+  contain-intrinsic-size: auto 12rem;
+}
+
+/* The message's own margin makes the space; inside, the margins that used to join it are left out. */
+.msg > :first-child {
+  margin-top: 0;
+}
+
+.msg > :last-child {
+  margin-bottom: 0;
+}
+
+/* Once drawn, a message far from view is neither laid out nor painted until it comes near again.
+   Skipping contains its painting, so focus rings at its edge get room to show. */
+.msg[data-settled] {
+  content-visibility: auto;
+  overflow-clip-margin: 0.5rem;
 }
 
 .msg-user {
