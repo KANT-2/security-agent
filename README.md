@@ -279,6 +279,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
 - [로그인 설계](docs/design/login.md): 비밀번호와 OTP, 복구 코드와 설정 코드, 잠금
 - [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
+- [NVD로 대조하기 설계](docs/design/nvd-matching.md): OSV에 없는 소프트웨어를 NVD의 CPE로 대조하는 안 (제안)
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [분류 답 정하기 API 설계](docs/design/classification-admin-api.md): 관리자가 분류의 답을 정하고 다시 묻게 하기
