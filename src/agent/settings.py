@@ -84,6 +84,22 @@ def scan_hours() -> float:
     return hours
 
 
+def summary_tokens() -> int:
+    """Tokens the summary of one scheduled scan's results may use, 20,000 unless
+    VULN_AGENT_SUMMARY_TOKENS says otherwise (WEB-02). The call that goes over still finishes.
+    """
+    value = os.getenv("VULN_AGENT_SUMMARY_TOKENS", "")
+    if not value:
+        return 20_000
+    try:
+        tokens = int(value)
+    except ValueError:
+        raise ValueError("VULN_AGENT_SUMMARY_TOKENS must be a whole number of tokens") from None
+    if tokens < 1:
+        raise ValueError("VULN_AGENT_SUMMARY_TOKENS must be at least 1")
+    return tokens
+
+
 def scan_channels() -> list[str]:
     """The channels that tell the results of scheduled scans, from VULN_AGENT_SCAN_NOTIFY.
 

@@ -8,6 +8,7 @@ import { type AgentTurn, type Decision, isPending, type Item, type Thread, turnT
 import { FailureNotice } from './FailureNotice'
 import { Logo } from './Logo'
 import { QuestionCard } from './QuestionCard'
+import { ResultCard } from './ResultCard'
 import { RootRequestCard } from './RootRequestCard'
 import { useStickToBottom } from './useStickToBottom'
 
@@ -170,6 +171,7 @@ const Message = memo(function Message({ item, writing, onDecide, onDecideRoot, o
         />
       )}
       {item.kind === 'unsupported' && <p className="turn-error">{t('chat.unsupported', { type: item.type })}</p>}
+      {item.kind === 'result' && <ResultCard result={item.result} postedAt={item.postedAt} />}
     </div>
   )
 })

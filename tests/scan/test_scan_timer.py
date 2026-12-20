@@ -126,3 +126,22 @@ def test_nothing_stops_the_timer_but_cancelling_it(timer, monkeypatch):
 def test_the_interval_must_be_more_than_zero(database, scan, runs):
     with pytest.raises(ValueError):
         ScanTimer(database, scan, runs, ["email"], timedelta(0))
+
+
+def test_the_latest_run_says_whether_it_is_running_and_how_it_ended(runs):
+    """WEB-02: what the main conversation shows of the scheduled scan."""
+    assert runs.latest() is None
+    runs.started()
+    running = runs.latest()
+    assert (running.ended_at, running.failure) == (None, "")
+    runs.failed("OSError")
+    failed = runs.latest()
+    assert failed.started_at == running.started_at
+    assert failed.ended_at >= failed.started_at
+    assert failed.failure == "OSError"
+    runs.started()
+    assert runs.latest().ended_at is None
+    runs.finished()
+    finished = runs.latest()
+    assert finished.started_at > failed.started_at
+    assert (finished.ended_at is not None, finished.failure) == (True, "")

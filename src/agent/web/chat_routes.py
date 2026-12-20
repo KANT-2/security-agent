@@ -1,6 +1,8 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -26,15 +28,22 @@ from agent.probes import FactError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
 from agent.web.chat_message import ChatMessage
+from agent.web.main_conversation_info import MainConversationInfo
 from agent.web.model_choice import ModelChoice
 from agent.web.new_conversation import NewConversation
 from agent.web.resume_request import ResumeRequest
+from agent.web.scan_activity import ScanActivity
 
-Run = Callable[[Turn], AsyncIterator[StreamEvent]]
+Run = Callable[[Turn, int | None], AsyncIterator[StreamEvent]]
 
 # What the browser is told of a database error. The error's own text stays in the server's log.
 DATABASE_UNAVAILABLE = "Could not reach the database. Try again later."
 BUSY = "This conversation is still answering. Wait for it to finish."
+NO_USER = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
+MAIN_KEPT = "The main conversation keeps the results of scheduled scans and cannot be deleted."
+
+# How often an open page's main conversation is looked at for new results (WEB-02).
+POLL_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +52,8 @@ def chat_router(
     application: Application,
     checkpointer: BaseCheckpointSaver[Any],
     availability: ModelAvailability,
+    scan_hours: float | None = None,
+    poll_seconds: float = POLL_SECONDS,
 ) -> APIRouter:
     """Conversations, streamed as server-sent events while the model writes (WEB-01).
 
@@ -53,14 +64,60 @@ def chat_router(
     decides on activation requests through the check routes (SRV-04). An error event, with no end
     after it, stands for anything else that stopped the turn, such as a turn of the same
     conversation that is still running or a database that could not be reached.
+
+    The user's main conversation (WEB-02) is where scheduled scans post results. It is not
+    listed with the others, cannot be deleted, and its transcript holds the results. Its first
+    message after new results gives them to the model. `/main/events` tells an open page,
+    every `poll_seconds`, when a result is posted or the scheduled scan's state changes; the
+    scan may run in another process. `scan_hours` is how often this server runs scheduled
+    scans, or None when it runs none.
     """
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     history = ConversationHistory(checkpointer)
     conversations = application.conversations(checkpointer)
 
+    mains = application.main_conversations
+
+    def main_info(user: int) -> MainConversationInfo:
+        conversation = mains.of(user)
+        return MainConversationInfo(
+            thread_id=conversation.thread_id,
+            latest_result_id=mains.latest(conversation),
+            activity=_activity(application, scan_hours),
+        )
+
     @router.get("")
     async def summaries() -> list[ConversationSummary]:
-        return await history.summaries()
+        main = await run_in_threadpool(mains.threads)
+        return [summary for summary in await history.summaries() if summary.thread_id not in main]
+
+    @router.get("/main")
+    async def main() -> MainConversationInfo:
+        """404 until there is a user for the page (WEB-01): results have nobody to go to."""
+        user = await run_in_threadpool(application.page_user)
+        if user is None:
+            raise HTTPException(404, NO_USER)
+        return await run_in_threadpool(main_info, user)
+
+    @router.get("/main/events", response_class=EventSourceResponse)
+    async def main_events() -> AsyncIterator[ServerSentEvent]:
+        """A `main` event with the main conversation's info at once, and whenever it changes."""
+        user = await run_in_threadpool(application.page_user)
+        if user is None:
+            yield ServerSentEvent(event="error", data={"detail": NO_USER})
+            return
+        told = None
+        while True:
+            try:
+                info = await run_in_threadpool(main_info, user)
+            except DatabaseError as error:
+                logger.warning("Could not read the main conversation: %s", error)
+            else:
+                if info != told:
+                    yield ServerSentEvent(event="main", data=jsonable_encoder(info))
+                    told = info
+            if not await _pause(poll_seconds):
+                return
 
     @router.post("")
     async def create() -> NewConversation:
@@ -69,7 +126,14 @@ def chat_router(
 
     @router.get("/{thread_id}")
     async def transcript(thread_id: str) -> Transcript:
-        found = await history.transcript(thread_id)
+        record = await run_in_threadpool(application.conversation_records.get, thread_id)
+        results = []
+        if record is not None and record.main:
+            results = await run_in_threadpool(mains.results, record)
+        found = await history.transcript(thread_id, results)
+        if found is None and record is not None and record.main:
+            # A main conversation is there before anything is posted in it.
+            return Transcript(thread_id, "", ())
         if found is None:
             raise HTTPException(404, "No such conversation")
         return found
@@ -78,8 +142,11 @@ def chat_router(
     async def delete(thread_id: str) -> None:
         """409 while a turn of it runs: that turn would save the conversation again (#46).
 
-        Its record is only archived: the messages, tool calls and model calls stay (#69).
+        Its record is only archived: the messages, tool calls and model calls stay (#69). A main
+        conversation is not deleted: the results posted there have no other place (WEB-02).
         """
+        if thread_id in await run_in_threadpool(mains.threads):
+            raise HTTPException(409, MAIN_KEPT)
         try:
             with conversations.held(thread_id):
                 await history.delete(thread_id)
@@ -90,6 +157,7 @@ def chat_router(
     async def events(
         thread_id: str, choice: ModelChoice, run: Run
     ) -> AsyncIterator[ServerSentEvent]:
+        """`run` gets the turn and the page's user."""
         try:
             if not availability.available(choice.model):
                 raise ValueError("The selected model is unavailable. Please choose another model.")
@@ -97,7 +165,7 @@ def chat_router(
             user = await run_in_threadpool(application.page_user)
             turn = conversations.start(choice.model, thread_id, choice.effort, user=user)
             # Closing the stream, as when the browser goes away, stops the turn (#48).
-            async with aclosing(run(turn)) as stream:
+            async with aclosing(run(turn, user)) as stream:
                 async for event in stream:
                     yield _encode(event)
         except ConversationBusyError:
@@ -113,20 +181,49 @@ def chat_router(
 
     @router.post("/{thread_id}/messages", response_class=EventSourceResponse)
     async def send(thread_id: str, message: ChatMessage) -> AsyncIterator[ServerSentEvent]:
-        async for event in events(thread_id, message, lambda turn: turn.ask(message.text)):
+        def asked(turn: Turn, user: int | None) -> AsyncIterator[StreamEvent]:
+            # In the main conversation, the results posted since its last turn go first (WEB-02).
+            results = mains.undelivered(user, thread_id) if user is not None else []
+            return turn.ask(message.text, results)
+
+        async for event in events(thread_id, message, asked):
             yield event
 
     @router.post("/{thread_id}/retry", response_class=EventSourceResponse)
     async def retry(thread_id: str, choice: ModelChoice) -> AsyncIterator[ServerSentEvent]:
-        async for event in events(thread_id, choice, lambda turn: turn.retry()):
+        async for event in events(thread_id, choice, lambda turn, user: turn.retry()):
             yield event
 
     @router.post("/{thread_id}/resume", response_class=EventSourceResponse)
     async def resume(thread_id: str, request: ResumeRequest) -> AsyncIterator[ServerSentEvent]:
-        async for event in events(thread_id, request, lambda turn: turn.resume(request.answers)):
+        async for event in events(
+            thread_id, request, lambda turn, user: turn.resume(request.answers)
+        ):
             yield event
 
     return router
+
+
+async def _pause(seconds: float) -> bool:
+    """Wait before looking again, and go on. The page closing the stream ends it instead."""
+    await asyncio.sleep(seconds)
+    return True
+
+
+def _activity(application: Application, scan_hours: float | None) -> ScanActivity:
+    latest = application.scan_runs.latest()
+    next_at = None
+    if scan_hours is not None and latest is not None:
+        next_at = latest.started_at + timedelta(hours=scan_hours)
+    return ScanActivity(
+        servers=len(application.servers.all()),
+        interval_hours=scan_hours,
+        running=latest is not None and latest.ended_at is None,
+        next_at=next_at,
+        last_started_at=latest.started_at if latest else None,
+        last_ended_at=latest.ended_at if latest else None,
+        last_failure=latest.failure if latest else "",
+    )
 
 
 def _encode(event: StreamEvent) -> ServerSentEvent:

@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 제안 |
 | 구현 단계 | 6 |
-| 구현 상황 | 진행 중. `vuln-agent web`이 3시간마다(`VULN_AGENT_SCAN_HOURS`) 정기 점검을 돌리고 `VULN_AGENT_SCAN_NOTIFY`의 채널로 알린다. 데이터베이스 잠금으로 한 번에 하나만 돌고, 실행 기록(`scheduled_scan_runs`)이 다음 실행 때를 정한다. 스냅숏을 믿을 수 있는 서버는 다시 수집하지 않는다(CHK-06). 정기 점검의 root 읽기는 서버에 sudo 규칙(SRV-05)이 있어야 동작한다 |
+| 구현 상황 | 진행 중. `vuln-agent web`이 3시간마다(`VULN_AGENT_SCAN_HOURS`) 정기 점검을 돌리고 `VULN_AGENT_SCAN_NOTIFY`의 채널로 알린다. 데이터베이스 잠금으로 한 번에 하나만 돌고, 실행 기록(`scheduled_scan_runs`)이 다음 실행 때를 정한다. 스냅숏을 믿을 수 있는 서버는 다시 수집하지 않는다(CHK-06). 정기 점검의 root 읽기는 서버에 sudo 규칙(SRV-05)이 있어야 동작한다. 알린 결과와 실패는 채팅의 기본 대화에도 남는다(WEB-02) |
 
 ## 요구사항
 

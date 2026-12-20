@@ -8,11 +8,13 @@ from agent.scan.advisory_event import AdvisoryEvent
 from agent.scan.advisory_event_kind import AdvisoryEventKind
 from agent.scan.advisory_event_store import AdvisoryEventStore
 from agent.scan.affected_package import AffectedPackage
-from agent.scan.alert import build_alert
+from agent.scan.alert import build_alert, told_reports
+from agent.scan.chat_delivery import ChatDelivery
 from agent.scan.evaluator import Evaluator
 from agent.scan.open_finding import OpenFinding
 from agent.scan.recorded_advisory_event import RecordedAdvisoryEvent
 from agent.scan.report_store import ReportStore
+from agent.scan.scan_run import ScanRun
 from agent.scan.scan_run_log import ScanRunLog
 from agent.scan.scan_timer import ScanTimer
 from agent.scan.scanner import Scanner
@@ -26,10 +28,12 @@ __all__ = [
     "AdvisoryEventKind",
     "AdvisoryEventStore",
     "AffectedPackage",
+    "ChatDelivery",
     "Evaluator",
     "OpenFinding",
     "RecordedAdvisoryEvent",
     "ReportStore",
+    "ScanRun",
     "ScanRunLog",
     "ScanTimer",
     "Scanner",
@@ -38,4 +42,5 @@ __all__ = [
     "SuppressionStore",
     "SuppressionTarget",
     "build_alert",
+    "told_reports",
 ]

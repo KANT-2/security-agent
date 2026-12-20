@@ -13,10 +13,12 @@ from agent.assistant import (
     Assistant,
     ConversationRecorder,
     ConversationStore,
+    MainConversations,
     MessageRole,
     ModelCallLog,
     ModelCallOutcome,
     ModelFailureError,
+    PostedResult,
     Redactor,
     ToolCallLog,
     ToolCallStatus,
@@ -276,3 +278,23 @@ def test_a_turn_at_any_effort_of_the_profile_is_answered_and_kept(
     assert add_model.efforts == [effort]
     [call] = model_calls.of_conversation(conversations.get("t").id)
     assert call.effort == effort
+
+
+def test_a_turn_in_the_main_conversation_stores_the_results_once(start, stores, alice, add_model):
+    """WEB-02: the message that gives the model the results is not stored as the user's."""
+    conversations, _, _ = stores
+    mains = MainConversations(conversations)
+    main = mains.of(alice)
+    result = mains.post(alice, PostedResult(failure="OSError"))
+    model = add_model("a", AIMessage("The scan could not run", usage_metadata=USAGE))
+
+    taken = mains.undelivered(alice, main.thread_id)
+    asyncio.run(start(model).ask(main.thread_id, "Why?", user=alice, results=taken))
+
+    stored = conversations.messages(main.id)
+    assert [(m.role, m.content) for m in stored] == [
+        (MessageRole.RESULT, result.content),
+        (MessageRole.USER, "Why?"),
+        (MessageRole.ASSISTANT, "The scan could not run"),
+    ]
+    assert conversations.get(main.thread_id).title == "Main conversation"

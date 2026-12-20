@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -6,6 +7,9 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 
 from agent.assistant.conversation_summary import ConversationSummary
+from agent.assistant.logged_message import LoggedMessage
+from agent.assistant.posted_result import PostedResult
+from agent.assistant.results_message import result_ids
 from agent.assistant.system_prompt_middleware import SUMMARY_SOURCE
 from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.transcript import Transcript
@@ -91,15 +95,22 @@ class ConversationHistory:
             if (title := titles.get(thread, ("", ""))[1])
         ]
 
-    async def transcript(self, thread_id: str) -> Transcript | None:
+    async def transcript(
+        self, thread_id: str, results: Sequence[LoggedMessage] = ()
+    ) -> Transcript | None:
         """The whole conversation, or None if there is no such conversation.
 
-        The parts compaction (#51) took out of the state are shown too.
+        The parts compaction (#51) took out of the state are shown too. `results` are those
+        posted in a main conversation (WEB-02): each is shown where the model read it, and the
+        ones it has not read yet come last. A main conversation with results and no turn yet is
+        not None.
         """
         config: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
         saved = await self._checkpointer.aget_tuple(config)
         if saved is None:
-            return None
+            if not results:
+                return None
+            return Transcript(thread_id, "", _with_results((), results))
         messages = await self._all_messages(config, saved)
         requests = tuple(
             {"id": pending.id, **pending.value}
@@ -107,7 +118,8 @@ class ConversationHistory:
             if channel == INTERRUPT
             for pending in value
         )
-        return Transcript(thread_id, _title(messages) or "", _entries(messages), requests)
+        entries = _with_results(_entries(messages), results)
+        return Transcript(thread_id, _title(messages) or "", entries, requests)
 
     async def delete(self, thread_id: str) -> None:
         await self._checkpointer.adelete_thread(thread_id)
@@ -162,6 +174,32 @@ def _is_summary(message: AnyMessage) -> bool:
     return message.additional_kwargs.get("lc_source") == SUMMARY_SOURCE
 
 
+def _with_results(
+    entries: Sequence[TranscriptEntry], results: Sequence[LoggedMessage]
+) -> tuple[TranscriptEntry, ...]:
+    """The entries with each result where the model read it, and the rest after them.
+
+    A result the model read is a placeholder entry until here. One it read without a placeholder
+    left, as when the checkpoints of a compacted part are gone, comes last too, so none is lost.
+    """
+    posted = {message.id: message for message in results}
+    shown: set[int] = set()
+    joined: list[TranscriptEntry] = []
+    for entry in entries:
+        if entry.role != "result":
+            joined.append(entry)
+        elif entry.result_id in posted and entry.result_id not in shown:
+            shown.add(entry.result_id)
+            joined.append(_result(posted[entry.result_id]))
+    joined += [_result(message) for message in results if message.id not in shown]
+    return tuple(joined)
+
+
+def _result(message: LoggedMessage) -> TranscriptEntry:
+    result = PostedResult.from_json(message.content)
+    return TranscriptEntry("result", (), result, message.id, message.created_at)
+
+
 def _summary_id(messages: list[AnyMessage]) -> str | None:
     return next((message.id for message in messages if _is_summary(message)), None)
 
@@ -192,7 +230,14 @@ def _joined(parts: list[list[AnyMessage]]) -> list[AnyMessage]:
 
 def _title(messages: list[AnyMessage]) -> str | None:
     """The user's first message, shortened. A summary is not the user's."""
-    first = next((m for m in messages if isinstance(m, HumanMessage) and not _is_summary(m)), None)
+    first = next(
+        (
+            m
+            for m in messages
+            if isinstance(m, HumanMessage) and not _is_summary(m) and result_ids(m) is None
+        ),
+        None,
+    )
     if first is None:
         return None
     text = " ".join(str(first.text).split())
@@ -203,7 +248,10 @@ def _entries(messages: list[AnyMessage]) -> tuple[TranscriptEntry, ...]:
     outcomes = {m.tool_call_id: ToolOutcome.of(m) for m in messages if isinstance(m, ToolMessage)}
     entries: list[TranscriptEntry] = []
     for message in messages:
-        if isinstance(message, HumanMessage):
+        if (ids := result_ids(message)) is not None:
+            # Filled in with the results themselves by _with_results.
+            entries += [TranscriptEntry("result", (), result_id=i) for i in ids]
+        elif isinstance(message, HumanMessage):
             entries.append(TranscriptEntry("user", (TranscriptPart("text", str(message.text)),)))
         elif isinstance(message, AIMessage):
             parts = [TranscriptPart("text", str(message.text))] if message.text else []

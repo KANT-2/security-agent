@@ -99,6 +99,7 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 | `VULN_AGENT_TASK_MODEL` | 대화 밖의 간단한 작업에 쓸 모델. `<provider>:<model ID>` 형식입니다. 비우면 작업이 모델을 부르지 않습니다. |
 | `VULN_AGENT_SCAN_NOTIFY` | 정기 점검의 결과를 알릴 채널. 쉼표로 나눕니다(예: `email,slack`). 비우면 웹 서버가 정기 점검을 돌리지 않습니다. |
 | `VULN_AGENT_SCAN_HOURS` | 정기 점검 사이의 시간. 비우면 3시간입니다. |
+| `VULN_AGENT_SUMMARY_TOKENS` | 기본 대화에 올리는 정기 점검 결과의 모델 요약이 쓸 수 있는 토큰. 넘을 것 같으면 요약 없이 올립니다. 비우면 20,000입니다. |
 | `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 쓰며, 그 기본값은 최대 10분입니다. 제공자의 재시도는 그대로입니다. |
 | `SMTP_*` | 이메일 알림. 암호화된 연결만 지원합니다. |
 | `SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL` | Slack과 웹훅 알림 |

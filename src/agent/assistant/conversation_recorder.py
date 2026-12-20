@@ -10,6 +10,7 @@ from agent.assistant.logged_message import LoggedMessage
 from agent.assistant.message_role import MessageRole
 from agent.assistant.model_call_log import ModelCallLog
 from agent.assistant.model_call_record import ModelCallRecord
+from agent.assistant.results_message import RESULTS_SOURCE
 from agent.assistant.system_prompt_middleware import SUMMARY_SOURCE
 from agent.assistant.task_context import TaskContext
 from agent.assistant.tool_call_log import ToolCallLog
@@ -78,7 +79,7 @@ class ConversationRecorder:
         stored: dict[str, LoggedMessage] = {}
         for message in new:
             if _is_summary(message):
-                continue  # Written for the model when the conversation was compacted (#51).
+                continue  # Written for the model by code (#51, WEB-02).
             if isinstance(message, HumanMessage):
                 role, made_by = MessageRole.USER, {}
             elif isinstance(message, AIMessage):
@@ -197,4 +198,7 @@ def _title(new: Sequence[AnyMessage]) -> str:
 
 
 def _is_summary(message: AnyMessage) -> bool:
-    return message.additional_kwargs.get("lc_source") == SUMMARY_SOURCE
+    """Whether code wrote the message for the model: a summary (#51), or posted results, which
+    are stored already (WEB-02).
+    """
+    return message.additional_kwargs.get("lc_source") in (SUMMARY_SOURCE, RESULTS_SOURCE)

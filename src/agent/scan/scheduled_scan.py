@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterable, Sequence
 
 from agent.notify import (
@@ -10,12 +11,15 @@ from agent.notify import (
     send_all,
 )
 from agent.results import ServerReport
-from agent.scan.alert import build_alert
+from agent.scan.alert import build_alert, told_reports
+from agent.scan.chat_delivery import ChatDelivery
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_store import SuppressionStore
 from agent.servers import ServerStore
+
+logger = logging.getLogger(__name__)
 
 
 class ScheduledScan:
@@ -27,6 +31,10 @@ class ScheduledScan:
     With a notification log, every notification is recorded channel by channel, whether it
     arrived or not, with the results it told about (#58). With suppressions, what an administrator
     suppressed is saved like any result but left out of the alert (AGT-04).
+
+    With a chat delivery, what the alert tells, and a failure, are also posted in the chat
+    (WEB-02). They are posted before the channels are sent to: a post that fails stops the scan
+    like any failure, and the next scan posts and sends again.
     """
 
     def __init__(
@@ -36,12 +44,14 @@ class ScheduledScan:
         reports: ReportStore,
         notifications: NotificationLog | None = None,
         suppressions: SuppressionStore | None = None,
+        chat: ChatDelivery | None = None,
     ) -> None:
         self.servers = servers
         self.scanner = scanner
         self.reports = reports
         self.notifications = notifications
         self.suppressions = suppressions
+        self.chat = chat
 
     async def run(self, channels: Iterable[str], *, collect: bool = True) -> list[ServerReport]:
         """Report what is new on every server.
@@ -58,6 +68,8 @@ class ScheduledScan:
                 reports = await self.scanner.reevaluate(names)
             new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]
             alert = build_alert(new)
+            if alert is not None and self.chat is not None:
+                await self.chat.deliver(told_reports(new))
         except Exception as error:
             await self._failed(channels, error)
             raise
@@ -91,7 +103,15 @@ class ScheduledScan:
 
     async def _failed(self, channels: list[str], error: Exception) -> None:
         # Only the type: the message may contain addresses or secrets.
-        notice = Notification("Scheduled scan failed", type(error).__name__)
+        cause = type(error).__name__
+        if self.chat is not None:
+            try:
+                await self.chat.failed(cause)
+            except Exception as posting:  # noqa: BLE001 - the channels are still told.
+                logger.warning(
+                    "Could not post the failure in the chat (%s)", type(posting).__name__
+                )
+        notice = Notification("Scheduled scan failed", cause)
         self._record(await self._deliver(channels, notice))
 
     async def _deliver(

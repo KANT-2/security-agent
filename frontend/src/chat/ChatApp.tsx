@@ -6,10 +6,12 @@ import { type ConversationSummary, getJson, type ModelSummary } from '../api/cli
 import { ServersPage } from '../servers/ServersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
+import { MainActivity } from './MainActivity'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
 import { type ListedConversation, Sidebar } from './Sidebar'
 import { ThreadView } from './ThreadView'
 import { useConversations } from './useConversations'
+import { markSeen, seenResult, useMainConversation } from './useMainConversation'
 import { useRoute } from './useRoute'
 import { Welcome } from './Welcome'
 
@@ -38,13 +40,29 @@ export function ChatApp() {
     refetchInterval: 15_000,
   })
 
-  const { load } = chat
+  // Where scheduled scans post results, and what the scheduled scan does (WEB-02).
+  const main = useMainConversation()
+  const mainId = main?.thread_id ?? null
+  const latestResult = main?.latest_result_id ?? null
+
+  const { load, addResults } = chat
   useEffect(() => {
     if (current) void load(current)
   }, [current, load])
 
+  // A result posted while the page is open is added to the conversation without reloading.
+  useEffect(() => {
+    if (mainId && latestResult) void addResults(mainId)
+  }, [mainId, latestResult, addResults])
+
+  // Results in the open main conversation are seen; elsewhere they mark it in the list.
+  useEffect(() => {
+    if (current && current === mainId) markSeen(latestResult)
+  }, [current, mainId, latestResult])
+
   const thread = current ? chat.threads[current] : undefined
-  const conversations = merge(listed.data ?? [], chat.threads)
+  const isMain = !!current && current === mainId
+  const conversations = merge(listed.data ?? [], chat.threads, mainId)
 
   function navigate(id: string | null) {
     open(id)
@@ -79,6 +97,8 @@ export function ChatApp() {
         <>
           <Sidebar
             conversations={conversations}
+            main={mainId ? { id: mainId, unread: !isMain && !!latestResult && latestResult > seenResult() } : null}
+            onMain={() => mainId && navigate(mainId)}
             current={current}
             serversOpen={route.page === 'servers'}
             failed={listed.isError ? listed.error.message : null}
@@ -104,8 +124,10 @@ export function ChatApp() {
               </button>
             </>
           )}
-          <h1 className="topbar-title">{thread ? thread.title : ''}</h1>
+          <h1 className="topbar-title">{isMain ? t('main.title') : thread ? thread.title : ''}</h1>
         </header>
+        {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
+        {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
         <div className="scroll">
           {route.page === 'servers' ? (
             <ServersPage />
@@ -142,9 +164,17 @@ export function ChatApp() {
   )
 }
 
-/** The server's list, with conversations this page started that the server has not listed yet. */
-function merge(listed: ConversationSummary[], threads: ReturnType<typeof useConversations>['threads']): ListedConversation[] {
+/**
+ * The server's list, with conversations this page started that the server has not listed yet.
+ * The main conversation is shown on its own, not in the list.
+ */
+function merge(
+  listed: ConversationSummary[],
+  threads: ReturnType<typeof useConversations>['threads'],
+  main: string | null,
+): ListedConversation[] {
   const known = new Set(listed.map((c) => c.thread_id))
+  if (main) known.add(main)
   const local = Object.values(threads)
     .filter((thread) => !known.has(thread.id) && thread.items.length > 0)
     .map((thread) => ({ id: thread.id, title: thread.title, updated: new Date(), busy: thread.busy }))

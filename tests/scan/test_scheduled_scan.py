@@ -12,8 +12,17 @@ from agent.notify import (
     NotificationItemKind,
     NotificationLog,
 )
-from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
+from agent.results import (
+    CheckResult,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    Unknown,
+    UnknownReason,
+)
 from agent.scan import (
+    ChatDelivery,
     ReportStore,
     Scanner,
     ScheduledScan,
@@ -161,3 +170,49 @@ def test_server_that_cannot_be_saved_does_not_stop_the_others(scan, send_all):
     assert scan.reports.save.call_count == 2
     failure = send_all.await_args_list[-1].args[1]
     assert failure == Notification("Scheduled scan failed", "RuntimeError")
+
+
+def test_new_results_are_posted_in_the_chat_before_the_channels(scan, send_all):
+    """WEB-02: what the alert tells, without OK checks and servers with nothing to tell."""
+    finding = Finding("web1", "CVE-2024-6387", "Debian:12", "openssh-server", "1", FixStatus.NONE)
+    fixed = CheckResult("db1", "ports", Status.OK, version=2)
+    scan.scanner.refresh.return_value = [
+        ServerReport("web1", (finding,), (CheckResult("web1", "ports", Status.OK, version=2),)),
+        ServerReport("db1", check_results=(fixed,)),
+    ]
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    send_all.side_effect = lambda *_: scan.chat.deliver.assert_awaited_once()
+
+    asyncio.run(scan.run(["email"]))
+
+    scan.chat.deliver.assert_awaited_once_with([ServerReport("web1", (finding,))])
+    send_all.assert_awaited_once()
+
+
+def test_nothing_is_posted_without_new_results(scan, build_alert):
+    build_alert.return_value = None
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    asyncio.run(scan.run([]))
+    scan.chat.deliver.assert_not_awaited()
+
+
+def test_a_post_that_fails_stops_the_scan_so_the_next_posts_again(scan, send_all):
+    """The results are not saved and no channel is told the results: the next scan tells both."""
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    scan.chat.deliver.side_effect = OSError("database down")
+    with pytest.raises(OSError):
+        asyncio.run(scan.run(["email"]))
+    scan.reports.save.assert_not_called()
+    send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))
+    scan.chat.failed.assert_awaited_once_with("OSError")
+
+
+def test_a_failed_scan_is_posted_without_details(scan, send_all):
+    """WEB-02: the error's type only. A failing post does not keep the channels from being told."""
+    scan.scanner.refresh.side_effect = OSError("web1.internal: secret")
+    scan.chat = create_autospec(ChatDelivery, instance=True)
+    scan.chat.failed.side_effect = RuntimeError("cannot post")
+    with pytest.raises(OSError):
+        asyncio.run(scan.run(["email"]))
+    scan.chat.failed.assert_awaited_once_with("OSError")
+    send_all.assert_awaited_once_with(["email"], Notification("Scheduled scan failed", "OSError"))

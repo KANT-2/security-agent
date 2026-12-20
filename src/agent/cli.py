@@ -26,6 +26,7 @@ from agent.settings import (
     database_url,
     scan_channels,
     scan_hours,
+    summary_tokens,
     task_model,
 )
 from agent.storage import MONTHS_KEPT, Database, DatabaseError, archive_partitions, upgrade
@@ -160,6 +161,7 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     # start, rather than a scan finding something hours later that it cannot tell.
     channels = scan_channels()
     hours = scan_hours()
+    summary_tokens()
     for name in channels:
         if name not in CHANNELS:
             raise ValueError(f"VULN_AGENT_SCAN_NOTIFY names an unknown channel: {name}")
@@ -167,7 +169,13 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             raise ValueError(f"Set {missing} for VULN_AGENT_SCAN_NOTIFY to use {name}")
     # Conversations are kept in the database, so they survive a restart (#46).
     async with app.database.checkpointer() as checkpointer:
-        web = create_app(app, frontend=FRONTEND, hosts=hosts, checkpointer=checkpointer)
+        web = create_app(
+            app,
+            frontend=FRONTEND,
+            hosts=hosts,
+            checkpointer=checkpointer,
+            scan_hours=hours if channels else None,
+        )
         # Until sign-in is decided, the page stands for the first administrator (WEB-01).
         if app.page_user() is None:
             print(
