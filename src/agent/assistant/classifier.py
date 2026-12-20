@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classification_attempt import ClassificationAttempt
@@ -6,6 +7,7 @@ from agent.assistant.classification_decision import ClassificationDecision
 from agent.assistant.classification_request import ClassificationRequest
 from agent.assistant.classification_round import ClassificationRound
 from agent.assistant.classified_event import ClassifiedEvent
+from agent.assistant.round_stop import RoundStop
 from agent.scan import AdvisoryEvent
 
 # The order to ask in (12/16 decision on #49).
@@ -29,6 +31,11 @@ class Classifier:
 
     An administrator's answer whose record's data has changed since it was set is marked, so
     the result message can tell; it is not asked again for that (2026-12-20).
+
+    Without a model, the vulnerabilities on the servers are still classified (2026-12-20): code
+    answers "matching is enough" for those the round could not ask, which leaves the findings of
+    version matching as the result. Those answers are not kept in the history, so once a model
+    is set it is asked about them. One that needs a person still does.
     """
 
     def __init__(self, round: ClassificationRound) -> None:
@@ -61,9 +68,12 @@ class Classifier:
             else:
                 to_ask.append(request)
         result = await self.round.run(to_ask)
+        without_model: tuple[str, ...] = ()
+        if result.stopped is RoundStop.NO_MODEL:
+            without_model, result = result.not_asked, replace(result, not_asked=())
         by_code = tuple(advisory.id for advisory in event.malicious)
         return ClassifiedEvent(
-            event, by_code, tuple(earlier), result, tuple(decided), tuple(changed)
+            event, by_code, tuple(earlier), result, tuple(decided), tuple(changed), without_model
         )
 
 

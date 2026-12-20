@@ -26,6 +26,9 @@ _ANSWERS = (
 # MAL- records: code answers them, never a model (12/16 decision on #49).
 _CODE = "malicious package, answered by code"
 
+# Without a model code answers "matching is enough", and a model is asked once set (2026-12-20).
+_WITHOUT_MODEL = "answered by code until a model is set"
+
 # Under "no further check needed": an administrator can change an answer (12/18 decision 13),
 # now that the administrators' API can (2026-12-20). No route or screen is named (proposal).
 _CHANGEABLE = "An administrator can change these answers, or have them asked again."
@@ -72,6 +75,7 @@ def classification_message(classified: ClassifiedEvent) -> str:
     why = _WHY.get(event.kind, _line(str(event.kind)))
     groups = [f"Classification after {why}: {_count(count, 'vulnerability', 'vulnerabilities')}."]
     by_code = {storable_text(advisory_id) for advisory_id in classified.by_code}
+    for_now = {storable_text(advisory_id) for advisory_id in classified.without_model}
     by_admin = {storable_text(decision.advisory_id): decision for decision in classified.decided}
     changed = {storable_text(advisory_id) for advisory_id in classified.data_changed}
     for triage, title, after in _ANSWERS:
@@ -82,8 +86,12 @@ def classification_message(classified: ClassifiedEvent) -> str:
             if decision is not None and decision.triage is triage:
                 note = _DATA_CHANGED if cleaned in changed else ""
                 items.append(_item(event, advisory_id, note, by=decision.actor))
+            elif cleaned in by_code:
+                items.append(_item(event, advisory_id, _CODE))
             else:
-                items.append(_item(event, advisory_id, _CODE if cleaned in by_code else ""))
+                items.append(
+                    _item(event, advisory_id, _WITHOUT_MODEL if cleaned in for_now else "")
+                )
         group = _group(f"{title} ({len(items)}){after}:", items)
         if triage is Triage.NO_FURTHER_CHECK and group:
             group += f"\n{_CHANGEABLE}"

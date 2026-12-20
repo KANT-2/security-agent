@@ -509,7 +509,7 @@ def test_classify_without_the_task_model_asks_nothing_and_says_so(
     app.users.create_admin("admin")
     assert run("classify") == 0
     out = capsys.readouterr().out
-    assert out.startswith("VULN_AGENT_TASK_MODEL is not set, so no vulnerability is asked")
+    assert out.startswith("VULN_AGENT_TASK_MODEL is not set, so no model is asked: code answers")
     assert "Classification after the vulnerability data was updated: 0 vulnerabilities." in out
 
 

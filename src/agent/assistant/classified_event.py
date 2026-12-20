@@ -19,7 +19,10 @@ class ClassifiedEvent:
     what was left for the next round (#66). `decided` are the answers administrators set for new
     and KEV records, so those were not asked (#65). `data_changed` are the advisory IDs of those
     whose vulnerability data has changed since the administrator set the answer (2026-12-20).
-    The findings and alerts of version matching do not depend on any of it (AGT-04).
+    `without_model` are those no model could be asked about, which code answers "matching is
+    enough" for now: no attempt is kept for them, so a model is asked once one is set
+    (2026-12-20). The findings and alerts of version matching do not depend on any of it
+    (AGT-04).
     """
 
     event: AdvisoryEvent
@@ -28,11 +31,14 @@ class ClassifiedEvent:
     result: ClassificationRoundResult = field(default_factory=ClassificationRoundResult)
     decided: tuple[ClassificationDecision, ...] = ()
     data_changed: tuple[str, ...] = ()
+    without_model: tuple[str, ...] = ()
 
     def answered(self, triage: Triage) -> tuple[str, ...]:
-        """The advisory IDs with this answer: from code, an administrator, an earlier round or
-        this one, in that order."""
-        coded = self.by_code if triage is Triage.MATCHING_IS_ENOUGH else ()
+        """The advisory IDs with this answer: from code for MAL- records, an administrator, an
+        earlier round, this one, then code for want of a model, in that order."""
+        matching = triage is Triage.MATCHING_IS_ENOUGH
+        coded = self.by_code if matching else ()
+        for_now = self.without_model if matching else ()
         set_by_admin = [
             decision.advisory_id for decision in self.decided if decision.triage is triage
         ]
@@ -41,7 +47,7 @@ class ClassifiedEvent:
             for attempt in (*self.earlier, *self.result.classified)
             if attempt.answer is not None and attempt.answer.triage is triage
         ]
-        return (*coded, *set_by_admin, *asked)
+        return (*coded, *set_by_admin, *asked, *for_now)
 
     def for_check_writing(self) -> tuple[Advisory, ...]:
         """The records to write checks for: those answered "check needed" (#67, AGT-05 step 4).
