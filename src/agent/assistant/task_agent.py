@@ -13,9 +13,12 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ValidationError
 
 from agent.assistant.answer_check_middleware import AnswerCheckMiddleware
+from agent.assistant.call_timing_middleware import CallTimingMiddleware
 from agent.assistant.failure_kind import FailureKind
 from agent.assistant.hook_error import HookError
 from agent.assistant.hook_model import HookModel
+from agent.assistant.model_call_log import ModelCallLog
+from agent.assistant.model_call_record import ModelCallRecord
 from agent.assistant.model_errors import (
     arguments_not_an_object,
     caused_by_request,
@@ -42,7 +45,7 @@ from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
 from agent.assistant.task_start import TaskStart
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
-from agent.models import create_model, effort_settings
+from agent.models import ReasoningEffort, create_model, effort_settings
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +88,12 @@ class TaskAgent:
     them it keeps its own. `tools` may hold only TASK_TOOLS, as AGT-04 allows no more, and a spec
     can use only these.
 
+    With `calls`, every model call of a run, its hooks' too, is kept in model_calls (#69) under
+    the task of the run, without its body and outside any conversation. It is measured next to
+    the model, before the failure check, so a refusal keeps the tokens of its reply (#124 (c)).
+    Keeping it is only a record of usage: if it fails, the run's result stands and only the
+    error's type is logged, as its message can hold connection details.
+
     The answer is checked by code. A model whose LangChain profile has structured output answers
     in that form. Any other model gets an answer tool it may call, not one it must call: some
     providers refuse a forced tool together with a reasoning effort. Then exactly one call with
@@ -104,6 +113,7 @@ class TaskAgent:
         max_retries: int | None = None,
         budget: TaskBudget | None = None,
         setup_error: str | None = None,
+        calls: ModelCallLog | None = None,
     ) -> None:
         if other := sorted(tool.name for tool in tools if tool.name not in TASK_TOOLS):
             raise ValueError(f"A task cannot have the tools: {', '.join(other)}")
@@ -115,6 +125,7 @@ class TaskAgent:
         self._tools = {tool.name: tool for tool in tools}
         self._redactor = redactor.replacing_with(TASK_SERVER)
         self._budget = budget
+        self._calls = calls
         self._model: BaseChatModel | None = None
         # Why the model could not be created, given as the result of every run.
         self._setup_error: TaskResult | None = None
@@ -155,12 +166,14 @@ class TaskAgent:
         assert self._model is not None
         if missing := [name for name in spec.tools if name not in self._tools]:
             raise ValueError(f"The task agent has no tools: {', '.join(missing)}")
-        [message] = self._redactor.redact([HumanMessage(_data(input))])
+        [message] = self._redactor.redact([HumanMessage(task_input(input))])
         start = TaskStart(
             spec.task, f"task-{uuid4()}", self.spec, self._redactor.redact_value(input)
         )
         effort = effort_settings(self.spec, self._model, spec.task)
-        agent = self._agent(spec, effort)
+        # The level sent, as model_calls keeps it: none when the provider is sent no effort.
+        level = spec.task.effort if effort else None
+        agent = self._agent(spec, effort, level)
         context = TaskContext()
         # The latest state of the run, so a failed run still counts the tokens it used.
         seen: dict[str, Any] = {}
@@ -196,7 +209,7 @@ class TaskAgent:
         runner = TaskRunner(
             (*PRE_HOOKS.get(spec.task, ()), *budget),
             (*POST_HOOKS.get(spec.task, ()), *budget),
-            HookModel(self._model.bind(**effort), self._redactor),
+            HookModel(self._model.bind(**effort), self._redactor, task=spec.task, effort=level),
         )
         task = CURRENT_TASK.set(context)
         try:
@@ -219,11 +232,43 @@ class TaskAgent:
             )
         finally:
             CURRENT_TASK.reset(task)
+            self._keep(context)
         if done is None:
             return TaskResult(TaskResultKind.STOPPED, detail=end.stop_reason)
         return outcome[-1]
 
-    def _agent(self, spec: TaskSpec, effort: dict[str, Any]) -> Any:
+    def _keep(self, context: TaskContext) -> None:
+        """Keep the run's model calls in model_calls, if there is a log, without failing the run.
+
+        Usage is only a record. Keeping it fails, for example, on a negative token count from the
+        provider, a database error or a month without a partition. Only the error's type is
+        logged, as its message can hold connection details.
+        """
+        if self._calls is None or not context.model_calls:
+            return
+        provider, _, model = (self.spec or "").partition(":")
+        for call in context.model_calls:
+            try:
+                self._calls.add(
+                    ModelCallRecord(
+                        call.at,
+                        call.task,
+                        provider,
+                        model,
+                        call.input_tokens,
+                        call.output_tokens,
+                        call.duration_ms,
+                        call.outcome,
+                        call.effort,
+                    )
+                )
+            except Exception as error:  # noqa: BLE001 - a usage record must not fail the run.
+                logger.warning(
+                    "Could not keep a model call of a task in model_calls (%s)",
+                    type(error).__name__,
+                )
+
+    def _agent(self, spec: TaskSpec, effort: dict[str, Any], level: ReasoningEffort | None) -> Any:
         assert self._model is not None
         tools = [self._tools[name] for name in spec.tools]
         instructions = spec.instructions
@@ -245,6 +290,8 @@ class TaskAgent:
                 ToolResultMiddleware(),
                 ReasoningEffortMiddleware(effort),
                 ModelFailureMiddleware(),
+                # Next to the model, so a refusal is measured with its tokens (#124 (c)).
+                CallTimingMiddleware(level, task=spec.task),
                 AnswerCheckMiddleware(names, answer_tool),
             ],
             response_format=response_format,
@@ -309,6 +356,10 @@ def _setup(detail: str) -> TaskResult:
     return TaskResult(TaskResultKind.ERROR, detail=detail, cause=TaskErrorCause.SETUP)
 
 
-def _data(text: str) -> str:
-    # Escaped, so the input cannot close the tag and pose as instructions (SEC-06).
+def task_input(text: str) -> str:
+    """The input of a run as the model is sent it: escaped in an <input> tag, as data.
+
+    Escaped, so the input cannot close the tag and pose as instructions (SEC-06). A task whose
+    owner fingerprints what the model is shown, as classification does, uses it too (#124).
+    """
     return f"<input>\n{escape(text, quote=False)}\n</input>"

@@ -25,7 +25,8 @@ class AdvisoryUpdater:
         """Bring the given ecosystems up to date. Raises AdvisoryError if any of them fails.
 
         Download everything the first time and only the changes after that. When too many records
-        have changed at once, download everything again (VUL-01).
+        have changed at once, or the data was kept in an earlier format (as before records had
+        their publication date), download everything again (VUL-01).
 
         `ecosystems` are releases as packages name them, such as Debian:12. Releases of one
         ecosystem share one download. One that fails leaves its earlier data, and the others are
@@ -45,7 +46,7 @@ class AdvisoryUpdater:
 
     async def _update(self, ecosystem: str, releases: list[str]) -> None:
         started = datetime.now(UTC)
-        updated = [self.store.updated_at(release) for release in releases]
+        updated = [self.store.changes_since(release) for release in releases]
         if None not in updated:
             since = min(date for date in updated if date is not None) - CLOCK_MARGIN
             changed = await self.client.changed_ids(ecosystem, since)

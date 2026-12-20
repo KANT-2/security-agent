@@ -96,6 +96,7 @@ def test_each_answer_lists_its_vulnerabilities_and_servers():
         ],
         "No further check needed (1), the findings stay in the report and the alerts:": [
             "- CVE-2026-2: web1 (Debian:12 nginx 1.22.1-9)",
+            "An administrator can change these answers, or have them asked again.",
         ],
     }
 
@@ -120,7 +121,10 @@ def test_no_further_check_unclassified_and_needs_person_are_listed_apart():
         ),
     ]
     assert list(found.values())[2:] == [
-        ["- CVE-2026-2: web1 (Debian:12 nginx 1.22.1-9)"],
+        [
+            "- CVE-2026-2: web1 (Debian:12 nginx 1.22.1-9)",
+            "An administrator can change these answers, or have them asked again.",
+        ],
         ["- CVE-2026-3, refusal, 1 failure in a row: db1 (Debian:12 zlib 1.2.13)"],
         ["- CVE-2026-4, invalid reply, 3 failures in a row: web1 (Debian:12 curl 7.88.1)"],
     ]
@@ -270,7 +274,7 @@ def test_markdown_and_html_in_the_data_stay_as_they_are():
     message = classification_message(
         classified(event, classified=(answered(odd, Triage.NO_FURTHER_CHECK),))
     )
-    assert message.split("\n")[-1] == (
+    assert message.split("\n")[-2] == (
         "- GHSA-<b>1</b>: web1 (npm [docs](https://e.example) **1.0**)"
     )
 
@@ -341,4 +345,42 @@ def test_the_message_says_who_decided():
     assert found["Matching is enough (2):"] == [
         "- MAL-2026-1, malicious package, answered by code: web1 (npm evil 1.0.0)",
         "- CVE-2026-3 (decided by ops.lead): db1 (Debian:12 zlib 1.2.13)",
+    ]
+
+
+def test_no_further_check_says_an_administrator_can_change_it():
+    """12/18 decision 13: the group ends with a line that an administrator can change these
+    answers, now that the administrators' API can (2026-12-20). No route is named (proposal)."""
+    message = classification_message(
+        classified(classified=(answered(NEWER, Triage.NO_FURTHER_CHECK),))
+    )
+    title = "No further check needed (1), the findings stay in the report and the alerts:"
+    assert (
+        groups(message)[title][-1]
+        == "An administrator can change these answers, or have them asked again."
+    )
+    other = classification_message(classified(classified=(answered(NEW, Triage.CHECK_NEEDED),)))
+    assert "An administrator can change these answers, or have them asked again." not in other, (
+        "only under that answer"
+    )
+
+
+def test_an_answer_on_data_that_changed_since_says_so():
+    """classification-admin-api.md: the data the administrator decided on has changed, so they
+    may want it asked again. It is not asked again by itself (#65)."""
+    decisions = (
+        ClassificationDecision(NEWER.id, Triage.CHECK_NEEDED, 1, "admin", COLLECTED, "a" * 64),
+        ClassificationDecision(FAILED.id, Triage.CHECK_NEEDED, 1, "admin", COLLECTED),
+    )
+    message = classification_message(
+        ClassifiedEvent(
+            EVENT, (), (), ClassificationRoundResult(), decisions, data_changed=(NEWER.id,)
+        )
+    )
+    assert groups(message)["Check needed (2):"] == [
+        (
+            "- CVE-2026-2 (decided by admin), the vulnerability data changed since:"
+            " web1 (Debian:12 nginx 1.22.1-9)"
+        ),
+        "- CVE-2026-3 (decided by admin): db1 (Debian:12 zlib 1.2.13)",
     ]

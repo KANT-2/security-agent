@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
+from unittest.mock import create_autospec
 
 from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
@@ -17,12 +18,16 @@ from agent.assistant import (
     ClassificationStore,
     ClassifiedEvent,
     Classifier,
+    Redactor,
     RoundStop,
+    TaskAgent,
     Triage,
     classification_message,
 )
+from agent.assistant.task_agent import ANSWER_TOOL
 from agent.results import Finding, FixStatus, ServerReport
 from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage
+from agent.servers import ServerStore
 from agent.users import UserStore
 
 NEW = Advisory("CVE-2026-1", "Debian:12", "openssl", summary="Heap overflow in the TLS parser")
@@ -48,7 +53,7 @@ class History(AttemptHistory):
 
 def answer(triage="check_needed"):
     args = {"triage": triage, "reason": "Depends on a module"}
-    return AIMessage("", tool_calls=[tool_call(name="ClassificationAnswer", args=args, id="1")])
+    return AIMessage("", tool_calls=[tool_call(name=ANSWER_TOOL, args=args, id="1")])
 
 
 def answered(advisory, triage=Triage.CHECK_NEEDED):
@@ -58,7 +63,10 @@ def answered(advisory, triage=Triage.CHECK_NEEDED):
 
 
 def classify(spec, history, event, **limits):
-    classifier = Classifier(ClassificationRound(spec, history, **limits))
+    servers = create_autospec(ServerStore, instance=True)
+    servers.all.return_value = []
+    asking = TaskAgent(spec, [], Redactor(servers))
+    classifier = Classifier(ClassificationRound(asking, history, **limits))
     return asyncio.run(classifier.classify(event))
 
 
@@ -125,7 +133,7 @@ def test_nothing_about_the_servers_reaches_the_model(add_model, tmp_path):
 def test_only_the_answer_tool_is_offered(add_model):
     """AGT-05: an instruction in a summary can only pick one of the three answers."""
     classify(add_model("a", answer(), answer()), History(), event(NEW, NEWER))
-    assert add_model.tools == [[ClassificationAnswer], [ClassificationAnswer]]
+    assert add_model.tools == [[ANSWER_TOOL], [ANSWER_TOOL]]
 
 
 def test_each_vulnerability_is_asked_and_answered(add_model):
@@ -264,12 +272,13 @@ def test_an_empty_event_asks_nothing(add_model):
 def test_an_answer_is_kept_in_the_database_and_not_asked_again(add_model, database, empty_database):
     """#65: across runs the history in the database decides what is asked."""
     store = ClassificationStore(database)
+    admin = UserStore(database).create_admin("admin")
     spec = add_model("a", answer(), answer("no_further_check"))
     first = classify(spec, store, event(NEW))
     second = classify(spec, store, event(NEW))
     assert len(add_model.sent) == 1
     assert second.earlier == first.result.classified
-    store.ask_again(NEW.id)
+    store.ask_again(NEW.id, admin.id)
     third = classify(spec, store, event(NEW))
     assert len(add_model.sent) == 2
     assert third.answered(Triage.NO_FURTHER_CHECK) == ("CVE-2026-1",)
@@ -388,8 +397,8 @@ class Decided(History):
         return self.decisions.get(advisory_id)
 
 
-def decided(advisory, triage=Triage.CHECK_NEEDED):
-    return ClassificationDecision(advisory.id, triage, 1, "admin", DECIDED_AT)
+def decided(advisory, triage=Triage.CHECK_NEEDED, data_fingerprint=None):
+    return ClassificationDecision(advisory.id, triage, 1, "admin", DECIDED_AT, data_fingerprint)
 
 
 def test_an_administrators_answer_is_not_asked(add_model):
@@ -527,3 +536,18 @@ def test_the_administrators_note_does_not_go_to_check_writing(add_model, databas
             assert written not in shown
     with database.transaction() as connection:
         assert connection.execute("SELECT note FROM classification_decisions").fetchone() == (note,)
+
+
+def test_an_administrators_answer_on_changed_data_is_marked(add_model):
+    """classification-admin-api.md: the result message tells when the data the answer was set
+    on has changed, without asking again (2026-12-20)."""
+    kept = ClassificationRequest.about(NEW).data_fingerprint
+    changed = Advisory(NEW.id, NEW.ecosystem, NEW.package, summary="Heap overflow, now in QUIC")
+    history = Decided(decisions=[decided(NEW, data_fingerprint=kept), decided(NEWER)])
+    same = classify(add_model("a"), history, event(NEW, NEWER))
+    assert same.data_changed == ()
+    later = classify(add_model("b"), history, event(changed, NEWER))
+    assert later.data_changed == ("CVE-2026-1",), "none is kept for the other: not marked"
+    assert later.answered(Triage.CHECK_NEEDED) == ("CVE-2026-1", "CVE-2026-2")
+    assert add_model.sent == []
+    assert "CVE-2026-1 (bash" not in classification_message(later)

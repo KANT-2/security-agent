@@ -1,4 +1,6 @@
 import asyncio
+import sqlite3
+from datetime import UTC, datetime
 
 import pytest
 
@@ -110,3 +112,36 @@ def test_failing_ecosystem_does_not_stop_the_others(debian, tmp_path):
         asyncio.run(update.update(["Debian:12", "Alpine:v3.20"]))
     assert update.store.count("Alpine:v3.20") == 1
     assert update.store.updated_at("Debian:12") is None
+
+
+def test_the_publication_date_is_kept_and_read_back(osv, tmp_path):
+    osv.add(
+        "Debian",
+        osv.record("DSA-1", "Debian:12", "openssh", "1:2", published="2026-12-01T09:30:00Z"),
+    )
+    osv.add("Debian", osv.record("DSA-2", "Debian:12", "openssh", "1:3"))
+    update = updater(osv, tmp_path)
+    asyncio.run(update.update(["Debian:12"]))
+    found = {a.id: a.published for a in update.store.find("Debian:12", "openssh")}
+    assert found == {"DSA-1": datetime(2026, 12, 1, 9, 30, tzinfo=UTC), "DSA-2": None}
+
+
+def test_data_kept_before_publication_dates_is_downloaded_in_full_once(debian, tmp_path):
+    """Changes alone would leave the records that did not change without their date (AGT-05)."""
+    path = tmp_path / "advisories.db"
+    update = updater(debian, tmp_path)
+    asyncio.run(update.update(["Debian:12"]))
+    # As a store made before the format column was added: its releases have no format.
+    with sqlite3.connect(path) as connection:
+        connection.execute("ALTER TABLE releases DROP COLUMN format")
+    debian.requests.clear()
+    older = updater(debian, tmp_path)
+    assert older.store.updated_at("Debian:12") is not None, "the matcher still sees the data"
+    assert older.store.changes_since("Debian:12") is None
+    asyncio.run(older.update(["Debian:12"]))
+    assert "/Debian/all.zip" in debian.paths()
+    debian.requests.clear()
+    change(debian)
+    asyncio.run(older.update(["Debian:12"]))
+    assert "/Debian/all.zip" not in debian.paths(), "after that, changes are enough"
+    assert older.store.changes_since("Debian:12") is not None

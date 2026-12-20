@@ -12,9 +12,7 @@ _WHY = {
     AdvisoryEventKind.SERVER_CHANGED: "a server was registered or collected again",
 }
 
-# Each answer's title, and what follows its count. The #67 design also tells, for "no further
-# check needed", that the answer can be changed. That waits until an administrator has a way to
-# change it: the store can keep it (#65), but no screen or API calls it yet (#29; proposal).
+# Each answer's title, and what follows its count.
 _ANSWERS = (
     (Triage.CHECK_NEEDED, "Check needed", ""),
     (Triage.MATCHING_IS_ENOUGH, "Matching is enough", ""),
@@ -28,6 +26,13 @@ _ANSWERS = (
 # MAL- records: code answers them, never a model (12/16 decision on #49).
 _CODE = "malicious package, answered by code"
 
+# Under "no further check needed": an administrator can change an answer (12/18 decision 13),
+# now that the administrators' API can (2026-12-20). No route or screen is named (proposal).
+_CHANGEABLE = "An administrator can change these answers, or have them asked again."
+
+# After an administrator's answer whose record changed since it was set (2026-12-20).
+_DATA_CHANGED = "the vulnerability data changed since"
+
 _FAILURES = {
     AttemptKind.INVALID: "invalid reply",
     AttemptKind.REFUSAL: "refusal",
@@ -39,6 +44,7 @@ _LEFT = {
     ),
     RoundStop.ERRORS_IN_A_ROW: "the model failed several times in a row",
     RoundStop.LIMIT: "the round asked as many as one round may",
+    RoundStop.STOPPED: "a hook stopped the model call, such as a token limit",
 }
 
 
@@ -58,7 +64,8 @@ def classification_message(classified: ClassifiedEvent) -> str:
     (SEC-06), and Markdown or HTML in them is not escaped. Characters that do not print in them,
     such as line breaks, control characters, bidi overrides and zero-width spaces, become
     spaces, so each vulnerability stays on one line and reads as it is stored. A group with
-    nothing in it is left out. Where the message goes is not decided (WEB-02).
+    nothing in it is left out. It goes to the main conversation of every user who receives
+    results (WEB-02).
     """
     event = classified.event
     count = len({storable_text(a.id) for a in (*event.new, *event.kev, *event.malicious)})
@@ -66,16 +73,21 @@ def classification_message(classified: ClassifiedEvent) -> str:
     groups = [f"Classification after {why}: {_count(count, 'vulnerability', 'vulnerabilities')}."]
     by_code = {storable_text(advisory_id) for advisory_id in classified.by_code}
     by_admin = {storable_text(decision.advisory_id): decision for decision in classified.decided}
+    changed = {storable_text(advisory_id) for advisory_id in classified.data_changed}
     for triage, title, after in _ANSWERS:
         items = []
         for advisory_id in classified.answered(triage):
             cleaned = storable_text(advisory_id)
             decision = by_admin.get(cleaned)
             if decision is not None and decision.triage is triage:
-                items.append(_item(event, advisory_id, by=decision.actor))
+                note = _DATA_CHANGED if cleaned in changed else ""
+                items.append(_item(event, advisory_id, note, by=decision.actor))
             else:
                 items.append(_item(event, advisory_id, _CODE if cleaned in by_code else ""))
-        groups.append(_group(f"{title} ({len(items)}){after}:", items))
+        group = _group(f"{title} ({len(items)}){after}:", items)
+        if triage is Triage.NO_FURTHER_CHECK and group:
+            group += f"\n{_CHANGEABLE}"
+        groups.append(group)
     result = classified.result
     groups.append(
         _group(

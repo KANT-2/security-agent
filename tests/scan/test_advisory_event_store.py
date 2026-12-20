@@ -259,3 +259,34 @@ def test_a_recorded_event_is_what_the_record_gives_back(events):
     package = AffectedPackage(KEV.id, "db1", "Debian:12", "bash", "5.2", None, COLLECTED)
     added = events.add(AdvisoryEvent(KIND, kev=(KEV,), affected=(package,)), NOW)
     assert added == RecordedAdvisoryEvent(added.id, NOW, KIND, kev=(KEV.id,), affected=(package,))
+
+
+def test_the_latest_event_with_a_vulnerability_is_found(events, tmp_path):
+    """For the administrators' answers: only a vulnerability an event recorded can be decided
+    (classification-admin-api.md)."""
+    first = events.add(scanned(tmp_path), NOW - timedelta(days=2))
+    later = events.add(scanned(tmp_path), NOW - timedelta(days=1))
+    events.add(AdvisoryEvent(KIND), NOW)
+    assert events.latest_with(NEW.id) == later != first
+    assert events.latest_with(OLD.id) is None, "found but not in the event"
+    assert events.latest_with("GHSA-none") is None
+
+
+def test_a_recorded_event_tells_a_vulnerabilitys_list_and_places(events, tmp_path):
+    kept = events.add(scanned(tmp_path))
+    assert [kept.category(i) for i in (NEW.id, KEV.id, MAL.id, OLD.id)] == [
+        "new",
+        "kev",
+        "malicious",
+        None,
+    ]
+    assert [p.server for p in kept.affected_by(NEW.id)] == ["db1", "web1"]
+    assert kept.affected_by(OLD.id) == ()
+
+
+def test_an_id_with_nul_finds_its_event(events):
+    odd = Advisory("GHSA-\x00x", "PyPI", "pkg")
+    package = AffectedPackage(odd.id, "web1", "PyPI", "pkg", "1.0")
+    kept = events.add(AdvisoryEvent(KIND, (odd,), affected=(package,)))
+    assert events.latest_with("GHSA-\x00x") == kept
+    assert events.latest_with("GHSA-\ufffdx") == kept

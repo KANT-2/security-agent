@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 from agent.advisories.affected_range import AffectedRange
 
@@ -10,7 +11,9 @@ class Advisory:
     `ecosystem` is the OSV ecosystem as the record names it, such as Ubuntu:Pro:22.04:LTS.
     `versions` lists affected versions only for packages whose ranges cannot be compared, as those
     of git commits. `aliases` holds the record's aliases and the upstream ids it covers, such as
-    CVE ids.
+    CVE ids. `published` is when OSV says the record was published, in UTC, or None if it does
+    not say: a vulnerability is new if it was published after the date the administrator set
+    (AGT-05, 2026-12-20).
     """
 
     id: str
@@ -22,3 +25,4 @@ class Advisory:
     summary: str = ""
     malicious: bool = False
     withdrawn: bool = False
+    published: datetime | None = None

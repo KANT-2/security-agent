@@ -14,7 +14,14 @@ from langsmith.utils import LangSmithError
 
 from agent.models import PROVIDERS
 from agent.notify import CHANNELS
-from agent.settings import database_url, production
+from agent.settings import (
+    classify_limit,
+    database_url,
+    new_since,
+    production,
+    task_model,
+    task_timeout,
+)
 from agent.storage import Database, DatabaseError
 
 
@@ -39,6 +46,29 @@ def main() -> int:
         print(f"  {error}")
     else:
         print("  sign-in required" if signing_in else "  development mode: nobody signs in")
+
+    print("Automatic tasks")
+    try:
+        model, timeout = task_model(), task_timeout()
+    except ValueError as error:
+        print(f"  {error}")
+    else:
+        print(
+            f"  model: {model}"
+            if model
+            else "  VULN_AGENT_TASK_MODEL is not set: no model is asked"
+        )
+        print(f"  timeout: {timeout:g} seconds" if timeout else "  timeout: the provider's own")
+
+    print("Classifying new vulnerabilities")
+    for read in (new_since, classify_limit):
+        try:
+            value = read()
+        except ValueError as error:
+            print(f"  {error}")
+        else:
+            name = "new if published after" if read is new_since else "asked in one run"
+            print(f"  {name}: {value}")
 
     print("Database")
     for name in ("DATABASE_URL", "DATABASE_OWNER_URL"):

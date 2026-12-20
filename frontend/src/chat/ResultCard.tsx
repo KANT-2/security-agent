@@ -1,4 +1,4 @@
-import { BellRing } from 'lucide-react'
+import { BellRing, ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PostedResult } from '../api/client'
 import { AssistantText } from './AssistantText'
@@ -11,13 +11,15 @@ interface Props {
 }
 
 /**
- * What a scheduled scan posted in the main conversation (WEB-02). The verdicts are drawn from
- * what code made; the model's summary is shown apart, as text without HTML (AGT-03, SEC-06).
- * Server, package and check names are given as text, never as markup.
+ * What a scheduled job posted in the main conversation (WEB-02): a scheduled scan, or the
+ * classification of new vulnerabilities. The verdicts are drawn from what code made; the
+ * model's summary is shown apart, as text without HTML (AGT-03, SEC-06). Server, package and
+ * check names are given as text, never as markup.
  */
 export function ResultCard({ result, postedAt }: Props) {
   const { t, i18n } = useTranslation()
   const time = postedAt ? formatTime(postedAt, i18n.language) : null
+  if (result.classification) return <ClassificationCard text={result.classification} time={time} />
   const failed = !!result.failure
   return (
     <article className="ask result-card" aria-label={t('result.label')}>
@@ -58,5 +60,30 @@ function Summary({ result }: { result: PostedResult }) {
       </div>
       <p className="result-summary-note">{t('result.summaryNote')}</p>
     </section>
+  )
+}
+
+/**
+ * What `vuln-agent classify` posted (AGT-05). Code wrote all of it, but the IDs and package
+ * names come from outside, so it is shown exactly as it is: no Markdown, no HTML (SEC-06).
+ */
+function ClassificationCard({ text, time }: { text: string; time: string | null }) {
+  const { t } = useTranslation()
+  return (
+    <article className="ask result-card" aria-label={t('result.classificationLabel')}>
+      <header className="ask-head">
+        <span className="ask-icon" aria-hidden="true">
+          <ListChecks size={18} />
+        </span>
+        <div className="ask-title">
+          <h3>{t('result.classificationTitle')}</h3>
+          {time && <p>{t('result.posted', { time })}</p>}
+        </div>
+      </header>
+      <div className="result-body">
+        <p className="result-made-by">{t('result.classificationByCode')}</p>
+        <pre className="result-classification">{text}</pre>
+      </div>
+    </article>
   )
 }

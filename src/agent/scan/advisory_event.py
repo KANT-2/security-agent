@@ -65,8 +65,9 @@ class AdvisoryEvent:
         range is not a finding (12/16). Each record is read from `store`, the data the reports
         were matched against. One the store no longer has, such as a record withdrawn since, is
         left out. Of the rest only new ones and those in KEV are kept, as `is_new` and `in_kev`
-        tell, MAL- records too; older ones are covered by check shapes instead (#99). How a
-        record is new and where KEV comes from are not decided yet (#49), so the caller tells.
+        tell, MAL- records too; older ones are covered by check shapes instead (#99). The caller
+        tells how: `vuln-agent classify` takes a record published after VULN_AGENT_NEW_SINCE as
+        new, and one whose ID or alias is in CISA's KEV list as in KEV (2026-12-20).
 
         Every finding of a kept record goes into `affected`, under whichever package it was
         found. They are grouped by vulnerability in the order of `new`, `kev` and `malicious`,
@@ -77,21 +78,16 @@ class AdvisoryEvent:
             ((finding, report) for report in reports for finding in report.findings),
             key=lambda pair: (*_order(pair[0]), pair[1].server),
         )
-        packages: dict[tuple[str, str], list[Advisory]] = {}
-        records: dict[str, Advisory] = {}
         where: dict[str, list[AffectedPackage]] = {}
         for finding, report in found:
             where.setdefault(finding.advisory_id, []).append(_affected(finding, report))
-            if finding.advisory_id in records:
-                continue
-            # Each package is read once. The record of an ID is the one of its first finding
-            # that the store still has, so it does not depend on the order of the reports.
-            key = (finding.ecosystem, finding.package)
-            if key not in packages:
-                packages[key] = _advisories(store, finding)
-            record = next((a for a in packages[key] if a.id == finding.advisory_id), None)
+        # Each package is read once, however many vulnerabilities it has.
+        packages: dict[tuple[str, str], list[Advisory]] = {}
+        records: dict[str, Advisory] = {}
+        for advisory_id, places in where.items():
+            record = pick_record(store, advisory_id, places, packages)
             if record is not None:
-                records[finding.advisory_id] = record
+                records[advisory_id] = record
 
         malicious, new, kev = [], [], []
         for advisory in sorted(records.values(), key=lambda record: record.id):
@@ -111,6 +107,38 @@ class AdvisoryEvent:
         )
         names = sorted({package.server for package in affected})
         return cls(kind, tuple(new), tuple(kev), tuple(malicious), tuple(names), affected)
+
+
+def pick_record(
+    store: AdvisoryStore,
+    advisory_id: str,
+    places: Iterable[AffectedPackage],
+    packages: dict[tuple[str, str], list[Advisory]] | None = None,
+) -> Advisory | None:
+    """The record an event takes for a vulnerability found at `places`, or None if none is kept.
+
+    The places are looked at by ecosystem, package, location and server, and the record is the
+    first one `store` keeps for its package under the package's normalized name, as
+    AdvisoryMatcher reads them. So it does not depend on the order of the reports (AGT-03), and
+    the event, the administrators' list and their decisions take the same record, which gives
+    the same question (classification-admin-api.md, proposal). `packages` keeps what was read,
+    by ecosystem and package as the places name them.
+    """
+    read = {} if packages is None else packages
+    # As the event record keeps IDs, so one read back from it finds its record too.
+    wanted = storable_text(advisory_id)
+    for place in sorted(places, key=_place_order):
+        key = (place.ecosystem, place.package)
+        if key not in read:
+            read[key] = _advisories(store, place.ecosystem, place.package)
+        record = next((a for a in read[key] if storable_text(a.id) == wanted), None)
+        if record is not None:
+            return record
+    return None
+
+
+def _place_order(place: AffectedPackage) -> tuple[str, str, str, str]:
+    return (place.ecosystem, place.package, place.location or "", place.server)
 
 
 def _order(finding: Finding) -> tuple[str, str, str, str]:
@@ -142,10 +170,10 @@ def _package_order(package: AffectedPackage) -> tuple[str, ...]:
     )
 
 
-def _advisories(store: AdvisoryStore, finding: Finding) -> list[Advisory]:
-    """The stored records of a finding's package, as AdvisoryMatcher reads them."""
+def _advisories(store: AdvisoryStore, ecosystem: str, package: str) -> list[Advisory]:
+    """The stored records of a package, as AdvisoryMatcher reads them."""
     try:
-        ecosystem = get_ecosystem(finding.ecosystem)
+        known = get_ecosystem(ecosystem)
     except ValueError:
         return []
-    return store.find(finding.ecosystem, ecosystem.normalize(finding.package))
+    return store.find(ecosystem, known.normalize(package))

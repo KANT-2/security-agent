@@ -391,6 +391,116 @@ def test_a_scheduled_scan_posts_its_results_in_the_main_conversation(
         assert hidden not in sent
 
 
+KEV_CATALOG = {"vulnerabilities": [{"cveID": "CVE-2021-44228"}]}
+
+
+@pytest.fixture
+def kev(monkeypatch):
+    """CISA's KEV list, served here: never downloaded from the internet in a test."""
+    from agent import application
+    from agent.advisories import KevClient
+
+    answer = httpx.MockTransport(lambda request: httpx.Response(200, json=KEV_CATALOG))
+    monkeypatch.setattr(application, "KevClient", lambda: KevClient(answer))
+
+
+def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
+    app, run, lab, osv, monkeypatch, add_model, capsys, kev
+):
+    """AGT-05 steps 1-3 and 6 (#67): the new vulnerability is asked once, and the message code
+    wrote goes to every user who receives results (WEB-02), not one model run each."""
+    call = {"name": ANSWER_TOOL, "args": {"triage": "check_needed"}, "id": "1"}
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", AIMessage("", tool_calls=[call])))
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
+    admin = app.users.create_admin("admin").id
+    others = []
+    for login in ("kim", "lee"):
+        user = app.users.sign_up(login)
+        app.users.approve(user.id, admin)
+        others.append(user.id)
+    _vulnerable_openssh(app, lab, osv)
+    published = "2026-12-10T00:00:00Z"
+    osv.add(
+        "Debian",
+        osv.record(
+            "DEBIAN-CVE-2024-6387", "Debian:12", "openssh", "1:9.2p1-2+deb12u3", published=published
+        ),
+    )
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scan", "web1") == 0
+    capsys.readouterr()
+    assert run("classify") == 0
+    out = capsys.readouterr().out
+    assert "Check needed (1):" in out
+    assert "DEBIAN-CVE-2024-6387: web1 (Debian:12 openssh 1:9.2p1-2+deb12u2)" in out
+    assert "The result was posted in the main conversations of 3 users." in out
+    assert len(add_model.sent) == 1, "one model run for every recipient"
+    results = []
+    for user in (admin, *others):
+        [posted] = app.main_conversations.results(app.main_conversations.of(user))
+        results.append(PostedResult.from_json(posted.content))
+        assert posted.provider is None, "no model wrote the message"
+    assert len(set(results)) == 1
+    assert "Check needed (1):" in results[0].classification
+    sent = str([m.content for m in add_model.sent[0]])
+    assert "DEBIAN-CVE-2024-6387" in sent
+    for hidden in ("web1", "127.0.0.1", "1:9.2p1-2+deb12u2"):
+        assert hidden not in sent
+    with app.database.transaction() as connection:
+        rows = connection.execute("SELECT task, outcome FROM model_calls").fetchall()
+        events = connection.execute("SELECT count(*) FROM advisory_events").fetchone()
+    assert rows == [("classify", "answer")], "the task agent keeps its call (#124 (c))"
+    assert events == (1,)
+
+
+def test_classify_needs_the_date_after_which_vulnerabilities_are_new(app, run, capsys, kev):
+    app.scanner.reevaluate = AsyncMock()
+    assert run("classify") == 1
+    assert "Set VULN_AGENT_NEW_SINCE" in capsys.readouterr().err
+    app.scanner.reevaluate.assert_not_awaited()
+
+
+def test_classify_refuses_a_date_it_cannot_read(app, run, monkeypatch, capsys, kev):
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "December")
+    assert run("classify") == 1
+    assert "VULN_AGENT_NEW_SINCE must be a date" in capsys.readouterr().err
+
+
+def test_classify_without_the_task_model_asks_nothing_and_says_so(
+    app, run, monkeypatch, capsys, kev
+):
+    """MDL-04: no other model is used. Code still answers, and the result still goes out."""
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
+    app.users.create_admin("admin")
+    assert run("classify") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("VULN_AGENT_TASK_MODEL is not set, so no vulnerability is asked")
+    assert "Classification after the vulnerability data was updated: 0 vulnerabilities." in out
+
+
+def test_classify_tells_the_channels_and_the_limit(app, run, monkeypatch, capsys, kev):
+    from agent.assistant import classification_job
+
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
+    monkeypatch.setenv("VULN_AGENT_CLASSIFY_LIMIT", "5")
+    sender = AsyncMock(return_value=[Delivery("email")])
+    monkeypatch.setattr(classification_job, "send_all", sender)
+    made = []
+    original = app.classification_job
+    monkeypatch.setattr(
+        app, "classification_job", lambda limit: made.append(limit) or original(limit)
+    )
+    assert run("classify", "--notify", "email") == 0
+    assert made == [5]
+    [(channels, notification), _] = sender.await_args
+    assert channels == ["email"]
+    assert notification.title == "New vulnerabilities classified"
+    assert capsys.readouterr().out.endswith("The result was sent to email.\n")
+    with pytest.raises(SystemExit):
+        run("classify", "--notify", "fax")
+
+
 def _closed_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

@@ -3,12 +3,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Self
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.utils.function_calling import convert_to_openai_tool
-
 from agent.advisories import Advisory
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_instructions import CLASSIFICATION_INSTRUCTIONS
+from agent.assistant.task_agent import task_input
 from agent.storage import storable_text
 
 
@@ -16,10 +14,13 @@ from agent.storage import storable_text
 class ClassificationRequest:
     """What to ask the model about one vulnerability.
 
-    The messages hold the classification instructions and the vulnerability data only, never
-    anything about the servers (#64, SEC-04). `fingerprint` is the SHA-256 of everything the
-    model is shown, the messages and the ClassificationAnswer tool (#65). A new fingerprint
-    means the question changed, so it is asked again.
+    `data` is the vulnerability data the task agent is given as the input, never anything about
+    the servers (#64, SEC-04). `fingerprint` is the SHA-256 of what the classification task shows
+    the model: its instructions, the data as the task agent wraps it, and the schema of
+    ClassificationAnswer (12/18 decision on #124). What the task agent adds for every task or
+    for one model, such as TASK_ROLE or the answer tool, is left out, so neither another task nor
+    another model asks again. A new fingerprint means the question changed, so it is asked
+    again.
 
     A round asks lower groups first, such as new vulnerabilities before those that are only in
     KEV (12/16, #49). The group is not shown to the model, so it is not in the fingerprint.
@@ -27,19 +28,28 @@ class ClassificationRequest:
 
     advisory_id: str
     fingerprint: str
-    messages: tuple[BaseMessage, ...]
+    data: str
     group: int = 0
+
+    @property
+    def data_fingerprint(self) -> str:
+        """The SHA-256 of the vulnerability data alone, without the instructions or the answer.
+
+        It tells whether a record changed since an administrator set its answer: fixing the
+        instructions or the answer's shape changes the fingerprint, but not this (proposal).
+        """
+        return sha256(self.data.encode()).hexdigest()
 
     @classmethod
     def about(cls, advisory: Advisory, group: int = 0) -> Self:
         """The question about a published record: its id, aliases, ecosystem, package and summary.
 
-        The record goes in the user message as one JSON value, so the model reads it as data
-        (SEC-06). Its references, affected ranges and versions are not sent: the answer is about
-        the kind of vulnerability, and matching is code's. So a change to them alone does not
-        ask it again. Aliases are sorted, as their order in OSV means nothing. The ecosystem is
-        given without its release (Debian, not Debian:12), so a record asks the same question
-        whichever releases the servers run.
+        The record is one JSON value, which the task agent sends as data (SEC-06). Its
+        references, affected ranges and versions are not sent: the answer is about the kind of
+        vulnerability, and matching is code's. So a change to them alone does not ask it again.
+        Aliases are sorted, as their order in OSV means nothing. The ecosystem is given without
+        its release (Debian, not Debian:12), so a record asks the same question whichever
+        releases the servers run.
 
         Each NUL and lone surrogate in the record becomes U+FFFD, in the id too, as the history
         keeps it. OSV JSON can hold them: a lone surrogate cannot be sent, and NUL in the id
@@ -59,12 +69,10 @@ class ClassificationRequest:
         shown = json.dumps(
             {
                 "instructions": CLASSIFICATION_INSTRUCTIONS,
-                "data": data,
-                # The tool as the providers are sent it: its name, description and parameters.
-                "answer": convert_to_openai_tool(ClassificationAnswer),
+                "input": task_input(data),
+                "answer": ClassificationAnswer.model_json_schema(),
             },
             ensure_ascii=False,
             sort_keys=True,
         )
-        messages = (SystemMessage(CLASSIFICATION_INSTRUCTIONS), HumanMessage(data))
-        return cls(advisory_id, sha256(shown.encode()).hexdigest(), messages, group)
+        return cls(advisory_id, sha256(shown.encode()).hexdigest(), data, group)

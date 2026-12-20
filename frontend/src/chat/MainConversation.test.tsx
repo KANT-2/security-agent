@@ -203,6 +203,24 @@ it('says why a result has no summary', async () => {
   expect(screen.queryByRole('region', { name: '모델 요약' })).not.toBeInTheDocument()
 })
 
+it('shows the classification of new vulnerabilities as text, exactly as code wrote it', async () => {
+  // AGT-05: no Markdown or HTML, as the IDs and package names come from outside (SEC-06).
+  const text = 'Check needed (1):\n- GHSA-<b>1</b>: web1 (npm **evil** 1.0)\n<img src="https://example.com/x.png">'
+  const classified = {
+    ...FOUND,
+    result_id: 9,
+    result: { reports: [], failure: '', summary: '', note: '', classification: text },
+  }
+  serve(MAIN, () => [classified])
+  window.history.pushState(null, '', '#/c/main1')
+  show()
+  const card = await screen.findByRole('article', { name: '새 취약점 분류 결과' })
+  expect(within(card).getByRole('heading', { name: '새 취약점 분류' })).toBeInTheDocument()
+  expect(card.querySelector('pre')?.textContent).toBe(text)
+  expect(card.querySelector('img, b, strong')).toBeNull()
+  expect(within(card).queryByText(/모델 요약/)).not.toBeInTheDocument()
+})
+
 it('has no main conversation until there is a user for the page', async () => {
   const fetch = serve(null, () => [])
   show()

@@ -17,8 +17,9 @@ class ClassifiedEvent:
     (12/16 decision on #49). `earlier` are answers kept from earlier rounds for the same question,
     so they were not asked again (AGT-05). `result` is this round: the new answers, failures and
     what was left for the next round (#66). `decided` are the answers administrators set for new
-    and KEV records, so those were not asked (#65). The findings and alerts of version matching
-    do not depend on any of it (AGT-04).
+    and KEV records, so those were not asked (#65). `data_changed` are the advisory IDs of those
+    whose vulnerability data has changed since the administrator set the answer (2026-12-20).
+    The findings and alerts of version matching do not depend on any of it (AGT-04).
     """
 
     event: AdvisoryEvent
@@ -26,6 +27,7 @@ class ClassifiedEvent:
     earlier: tuple[ClassificationAttempt, ...] = ()
     result: ClassificationRoundResult = field(default_factory=ClassificationRoundResult)
     decided: tuple[ClassificationDecision, ...] = ()
+    data_changed: tuple[str, ...] = ()
 
     def answered(self, triage: Triage) -> tuple[str, ...]:
         """The advisory IDs with this answer: from code, an administrator, an earlier round or

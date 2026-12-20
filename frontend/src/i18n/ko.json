@@ -378,7 +378,10 @@
     "noFix": "아직 고친 판 없음",
     "summary": "모델 요약",
     "summaryNote": "모델이 쓴 요약입니다. AI는 실수할 수 있으니 판정은 위의 목록을 보세요.",
-    "noSummary": "모델 요약 없음: {{note}}"
+    "noSummary": "모델 요약 없음: {{note}}",
+    "classificationLabel": "새 취약점 분류 결과",
+    "classificationTitle": "새 취약점 분류",
+    "classificationByCode": "아래 글은 코드가 썼습니다. 분류의 답은 모델이 골랐을 수 있지만, 모델이 쓴 글은 없습니다."
   },
   "verdicts": {
     "label": "점검 결과",

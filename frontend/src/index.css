@@ -2123,6 +2123,15 @@ textarea {
   font-size: var(--step--1);
 }
 
+/* What classifying new vulnerabilities did: code's text, kept exactly as it is (SEC-06). */
+.result-classification {
+  margin: 0.4rem 0 0;
+  font-family: var(--mono);
+  font-size: var(--step--1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .result-server {
   margin-top: 0.6rem;
 }
