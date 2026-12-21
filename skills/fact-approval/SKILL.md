@@ -26,8 +26,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 1. Run `vuln-agent fact list`. Under `Proposed` are the facts that wait, with what is read and why.
    The agent wrote the reason, so judge by what is read, not by the reason alone.
 2. To accept one, run `vuln-agent fact accept NAME`. For a setting of sshd, run
-   `vuln-agent fact accept NAME --root` instead: sshd tells its settings to root only, and without
-   `--root` the fact is never read.
+   `vuln-agent fact accept NAME --root` instead: sshd tells its settings to root only, so without
+   `--root` the command refuses.
 3. To turn it down, run `vuln-agent fact reject NAME`.
 
 - Read it carefully first. There is no command to change or remove a fact once accepted, and its

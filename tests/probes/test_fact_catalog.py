@@ -169,7 +169,7 @@ def test_attributes_and_service_states_are_kept_in_their_shapes(catalog):
         FactSpec("ssh.version", "tcp", "22", FactType.VERSION, "version"),
         FactSpec("web.status", "http", "https:443/health?full=1", FactType.NUMBER, "status"),
         FactSpec("web.hsts", "http", "https:443/", FactType.BOOLEAN, "Strict-Transport-Security"),
-        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.NUMBER, "maxauthtries"),
+        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.NUMBER, "maxauthtries", root=True),
     ]
     for spec in specs:
         catalog.add(spec)
@@ -191,6 +191,20 @@ def test_root_is_given_only_on_acceptance(catalog):
     catalog.propose(PORT)
     catalog.accept("sshd.port", root=True)
     assert catalog.get("sshd.port").root is True
+
+
+def test_what_only_root_can_read_is_accepted_with_root_only(catalog):
+    """SRV-05: without root it would never be read, and an accepted entry cannot be changed."""
+    setting = FactSpec("sshd.log_level", "sshd", "", FactType.TEXT, "loglevel", reason="r")
+    with pytest.raises(FactError, match="'sshd.log_level' can be read only as root"):
+        catalog.add(setting)
+    catalog.propose(setting)
+    with pytest.raises(FactError, match="without --root it would never be read"):
+        catalog.accept("sshd.log_level")
+    # It still waits, to be accepted as it should be.
+    assert catalog.proposals() == [setting]
+    catalog.accept("sshd.log_level", root=True)
+    assert catalog.get("sshd.log_level").root is True
 
 
 def test_rejected_name_is_never_used_again(catalog):
@@ -266,9 +280,10 @@ def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postg
     monkeypatch.setattr(module.op, "execute", statements.append)
     module.upgrade()
     catalog = FactCatalog(database)
-    catalog.add(
-        FactSpec("sshd.max_auth_tries", "sshd", "", FactType.TEXT, "maxauthtries", reason="r")
+    mine = FactSpec(
+        "sshd.max_auth_tries", "sshd", "", FactType.TEXT, "maxauthtries", reason="r", root=True
     )
+    catalog.add(mine)
     with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
         for statement in statements * 2:
             owner.execute(statement)
@@ -277,11 +292,12 @@ def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postg
     for entry in entries:
         _validate(entry)
     by_name = {entry.name: entry for entry in entries}
-    assert by_name["sshd.max_auth_tries"].type is FactType.TEXT
+    assert by_name["sshd.max_auth_tries"] == mine
     assert {name for name, entry in by_name.items() if entry.root} == {
         "sshd.permit_root_login",
         "sshd.password_authentication",
         "sshd.permit_empty_passwords",
+        "sshd.max_auth_tries",
         "sshd.x11_forwarding",
     }
     assert {entry.probe for entry in entries} == {"file", "tcp", "service", "sshd"}
@@ -310,7 +326,7 @@ def test_the_facts_for_known_vulnerabilities_are_accepted_as_chosen(
     monkeypatch.setattr(module.op, "execute", statements.append)
     module.upgrade()
     catalog = FactCatalog(database)
-    mine = FactSpec("sshd.ciphers", "sshd", "", FactType.TEXT, "ciphers", reason="r")
+    mine = FactSpec("sshd.ciphers", "sshd", "", FactType.TEXT, "ciphers", reason="r", root=True)
     catalog.add(mine)
     with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
         for statement in statements * 2:
@@ -320,7 +336,7 @@ def test_the_facts_for_known_vulnerabilities_are_accepted_as_chosen(
         _validate(entry)
     assert {name: (entry.probe, entry.root) for name, entry in entries.items()} == {
         "sshd.login_grace_time": ("sshd", True),
-        "sshd.ciphers": ("sshd", False),
+        "sshd.ciphers": ("sshd", True),
         "sshd.macs": ("sshd", True),
         "usr.bin.pkexec.exists": ("file", False),
         "usr.bin.pkexec.mode": ("file", False),

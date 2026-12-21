@@ -38,6 +38,7 @@ class SshdProbe(Probe):
 
     name = "sshd"
     label = "sshd setting"
+    root_only = True
 
     async def read(self, target: Target, spec: FactSpec) -> Value:
         """Read the setting `spec.key`, as sshd -T names it: permitrootlogin, maxauthtries.

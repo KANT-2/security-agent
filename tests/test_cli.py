@@ -1142,6 +1142,15 @@ def test_facts_are_listed_with_everything_the_administrator_decides_on(
     facts.accept.assert_called_once_with("app.password", root=True)
 
 
+def test_a_setting_of_sshd_is_not_accepted_without_root(app, run, capsys):
+    """SRV-05: it would never be read, and an accepted fact cannot be changed."""
+    app.facts.propose(FactSpec("sshd.log_level", "sshd", "", FactType.TEXT, "loglevel", reason="r"))
+    assert run("fact", "accept", "sshd.log_level") == 1
+    assert "without --root it would never be read" in capsys.readouterr().err
+    assert run("fact", "accept", "sshd.log_level", "--root") == 0
+    assert app.facts.get("sshd.log_level").root
+
+
 def test_sudo_rules_name_the_catalogs_files_and_connect_nowhere(app, run, monkeypatch, capsys):
     """SRV-05: printed for the administrator to put on the server; nothing is installed."""
     facts = create_autospec(FactCatalog, instance=True)

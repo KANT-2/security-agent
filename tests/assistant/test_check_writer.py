@@ -274,7 +274,7 @@ def test_one_that_lacks_a_fact_waits_until_it_is_accepted(desk):
     waiting = desk.write([CUPS], *written("CVE-2026-1"))
     assert desk.add_model.sent == [] and waiting.earlier == (attempt,)
 
-    desk.facts.accept("sshd.allow_tcp_forwarding")
+    desk.facts.accept("sshd.allow_tcp_forwarding", root=True)
     assert outcomes(desk.write([CUPS], *written("CVE-2026-1"))) == [
         (CUPS.id, CheckWritingOutcome.WRITTEN)
     ]
