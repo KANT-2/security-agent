@@ -1121,9 +1121,13 @@ export interface components {
         /**
          * FixStatus
          * @description Whether the distribution or ecosystem offers a fixed version (VUL-02).
+         *
+         *     Findings from NVD (#108) have two of their own. UPSTREAM: NVD gives the first version fixed
+         *     upstream, which the repository the package came from may not have yet. NO_RANGE: NVD gives
+         *     no version range, so every version is taken as affected and there is no known fix.
          * @enum {string}
          */
-        FixStatus: "available" | "ubuntu pro only" | "none";
+        FixStatus: "available" | "ubuntu pro only" | "none" | "fixed upstream" | "no version range";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1428,6 +1432,10 @@ export interface components {
          *
          *     `not_covered` lists software that was found but that nothing here can check (CHK-07). It is
          *     told apart from `unknowns`, and does not change the status.
+         *
+         *     `nvd_checked` names the packages matched against NVD, as name and version (#108). NVD has no
+         *     product data for many CVEs, and those cannot be found: the report says so once. It does not
+         *     change the status either.
          */
         ServerReport: {
             /** Server */
@@ -1454,6 +1462,11 @@ export interface components {
              * @default []
              */
             not_covered: components["schemas"]["Unknown"][];
+            /**
+             * Nvd Checked
+             * @default []
+             */
+            nvd_checked: string[];
         };
         /**
          * ServerSummary

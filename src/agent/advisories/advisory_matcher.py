@@ -1,19 +1,24 @@
 from collections import defaultdict
+from dataclasses import replace
 from functools import cmp_to_key
 
 from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.affected_range import AffectedRange
+from agent.advisories.nvd_matcher import NvdMatcher
 from agent.ecosystems import Ecosystem, get_ecosystem
-from agent.packages import Inventory, Package
+from agent.packages import Inventory, OutsidePackage, Package
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
 
 
 class AdvisoryMatcher:
     """Decides which installed packages are affected. Same input, same result (AGT-03)."""
 
-    def __init__(self, store: AdvisoryStore) -> None:
+    def __init__(self, store: AdvisoryStore, nvd: NvdMatcher | None = None) -> None:
+        """`nvd` matches the packages of other repositories that OSV does not cover (#108).
+        Without it they all stay not covered."""
         self.store = store
+        self.nvd = nvd
 
     def match(self, server: str, inventory: Inventory) -> ServerReport:
         """Match an inventory against the stored advisories.
@@ -21,7 +26,8 @@ class AdvisoryMatcher:
         Compare versions with the package's own Ecosystem (VUL-02, VUL-04). Keep the inventory's
         unknowns, and add one for each package whose ecosystem has no data or whose version cannot
         be compared (CHK-04). Packages of an ecosystem without data share one unknown. Software
-        the inventory marks as not covered is reported apart (CHK-07).
+        the inventory marks as not covered is reported apart (CHK-07), except the packages of
+        other repositories that are matched against NVD (#108).
         """
         findings: list[Finding] = []
         uncovered = UnknownReason.NOT_COVERED
@@ -52,11 +58,19 @@ class AdvisoryMatcher:
             Unknown(f"{name} packages", UnknownReason.NO_ADVISORY_DATA, detail)
             for name, detail in sorted(missing.items())
         ]
+        checked: tuple[OutsidePackage, ...] = ()
+        if self.nvd is not None and inventory.outside:
+            nvd = self.nvd.match(server, inventory.outside)
+            findings += nvd.findings
+            unknowns += nvd.unknowns
+            checked = nvd.checked
+            not_covered = _without(not_covered, checked)
         return ServerReport(
             server,
             tuple(findings),
             unknowns=tuple(unknowns),
             not_covered=tuple(sorted(not_covered, key=lambda item: item.subject)),
+            nvd_checked=tuple(f"{package.name} {package.version}" for package in checked),
         )
 
     def _absent(self, name: str) -> str:
@@ -70,6 +84,26 @@ class AdvisoryMatcher:
         if self.store.count(name) == 0:
             return "OSV has no data for it"
         return ""
+
+
+def _without(not_covered: list[Unknown], checked: tuple[OutsidePackage, ...]) -> list[Unknown]:
+    """The not covered entries without the packages matched against NVD.
+
+    The collectors list such packages by name, one entry for each origin. An entry whose names
+    were all matched goes.
+    """
+    matched: dict[str, set[str]] = defaultdict(set)
+    for package in checked:
+        matched[f"packages from {package.origin}"].add(package.name)
+    kept = []
+    for item in not_covered:
+        if item.subject not in matched:
+            kept.append(item)
+            continue
+        names = [name for name in item.detail.split(", ") if name not in matched[item.subject]]
+        if names:
+            kept.append(replace(item, detail=", ".join(names)))
+    return kept
 
 
 def _findings(

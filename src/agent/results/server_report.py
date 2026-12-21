@@ -13,6 +13,10 @@ class ServerReport:
 
     `not_covered` lists software that was found but that nothing here can check (CHK-07). It is
     told apart from `unknowns`, and does not change the status.
+
+    `nvd_checked` names the packages matched against NVD, as name and version (#108). NVD has no
+    product data for many CVEs, and those cannot be found: the report says so once. It does not
+    change the status either.
     """
 
     server: str
@@ -21,6 +25,7 @@ class ServerReport:
     unknowns: tuple[Unknown, ...] = ()
     collected_at: datetime | None = None
     not_covered: tuple[Unknown, ...] = ()
+    nvd_checked: tuple[str, ...] = ()
 
     @property
     def status(self) -> Status:

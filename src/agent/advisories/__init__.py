@@ -16,13 +16,19 @@ from agent.advisories.kev_store import KevStore
 from agent.advisories.nvd_client import NvdClient
 from agent.advisories.nvd_configuration import NvdConfiguration
 from agent.advisories.nvd_cpe_match import NvdCpeMatch
+from agent.advisories.nvd_match import NvdMatch
+from agent.advisories.nvd_matcher import NVD, NvdMatcher
 from agent.advisories.nvd_node import NvdNode
+from agent.advisories.nvd_product import NvdProduct
+from agent.advisories.nvd_products import PRODUCTS, nvd_product
 from agent.advisories.nvd_record import NvdRecord
 from agent.advisories.nvd_store import NvdStore
 from agent.advisories.nvd_updater import NvdUpdater
 from agent.advisories.osv_client import OsvClient
 
 __all__ = [
+    "NVD",
+    "PRODUCTS",
     "Advisory",
     "AdvisoryError",
     "AdvisoryMatcher",
@@ -35,9 +41,13 @@ __all__ = [
     "NvdClient",
     "NvdConfiguration",
     "NvdCpeMatch",
+    "NvdMatch",
+    "NvdMatcher",
     "NvdNode",
+    "NvdProduct",
     "NvdRecord",
     "NvdStore",
     "NvdUpdater",
     "OsvClient",
+    "nvd_product",
 ]

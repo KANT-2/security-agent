@@ -254,9 +254,12 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "  npm lodash 4.17.20 in /srv/web/node_modules",
         "    fixed in 4.17.21: GHSA-35jh-r3h4-6jhm",
         "",
+        # Docker's docker-ce is matched against NVD instead (#108). Its feeds are empty here.
+        "Checked against NVD: docker-ce 5:24.0.7-1",
+        "  CVEs that NVD gives no product data for are not found.",
+        "",
         "Not checked:",
         "  containers and images: Docker",
-        "  packages from Docker: docker-ce",
         "  software outside package managers: /opt/app",
     ]
     # Only commands from the list ran on the server (SEC-01).
@@ -293,9 +296,10 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     }
     # The snapshot keeps what was not covered, so judging it again gives the same report.
     again = app.scanner.evaluator.evaluate(snapshot)
+    # It keeps the versions of other repositories' packages too, so NVD judges it alike (#108).
+    assert again.nvd_checked == ("docker-ce 5:24.0.7-1",)
     assert [item.subject for item in again.not_covered] == [
         "containers and images",
-        "packages from Docker",
         "software outside package managers",
     ]
 

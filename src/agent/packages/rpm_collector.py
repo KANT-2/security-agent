@@ -5,6 +5,7 @@ from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
 from agent.packages.listing_error import listing_error
+from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
 from agent.results import Unknown, UnknownReason
@@ -60,8 +61,9 @@ class RpmCollector(PackageCollector):
 
         Packages of other vendors than the distribution's are left out and reported as not
         covered, one entry for each vendor (CHK-07). That includes a running kernel of another
-        vendor. The releases of every installed kernel go in `kernels`, to tell whether a newer
-        one waits for a reboot.
+        vendor. They are kept with their own names and versions in `outside` too, to be matched
+        against NVD (#108). The releases of every installed kernel go in `kernels`, to tell
+        whether a newer one waits for a reboot.
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
@@ -78,16 +80,23 @@ class RpmCollector(PackageCollector):
             if rpm.vendor.startswith(vendors)
         }
         by_vendor: dict[str, set[str]] = defaultdict(set)
+        outside = set()
         for rpm in kept:
             if not rpm.vendor.startswith(vendors):
                 by_vendor[_label(rpm.vendor)].add(rpm.name)
+                outside.add(OutsidePackage(self.name, rpm.name, rpm.evr, _label(rpm.vendor)))
         unknowns += tuple(
             Unknown(f"packages from {vendor}", UnknownReason.NOT_COVERED, ", ".join(sorted(names)))
             for vendor, names in sorted(by_vendor.items())
         )
         suse = ecosystem.name in _SUSE
         kernels = tuple(sorted({k for rpm in installed if (k := _kernel_release(rpm, suse))}))
-        return Inventory(tuple(sorted(packages, key=_order)), unknowns, kernels)
+        return Inventory(
+            tuple(sorted(packages, key=_order)),
+            unknowns,
+            kernels,
+            tuple(sorted(outside, key=lambda p: (p.name, p.version))),
+        )
 
 
 def _parse(line: str) -> _Rpm | None:

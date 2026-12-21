@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)를 만들었고, 대조(2단계)는 아직이다 |
+| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었다. 새 취약점 분류(AGT-05)에 NVD 발견을 넣는 것은 아직이다 |
 | 관련 이슈 | #108, #13 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -105,7 +105,7 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 | 5 | `versionEndExcluding`을 수정본으로 볼지 | 본다. "업스트림에서 고친 버전"으로 표시하고, 작업 지시서에 "그 저장소에 아직 없을 수 있다"를 붙인다 |
 | 6 | CPE가 없는 CVE를 놓친다는 것을 알리는 방법 | NVD로 대조한 패키지가 있는 서버 보고서에 한 줄 안내. 서버 상태는 바꾸지 않는다 |
 | 7 | 저장 범위 | 응용 프로그램(`a:`) CPE가 있는 기록 전부. 1단계에서 크기를 재고(아래), 너무 크면 대응표의 제품만 저장하도록 바꾼다 |
-| 8 | 출처 표시 | README와 웹 화면의 정보 칸에 NVD 문구. 아래 "출처 표시"를 본다 |
+| 8 | 출처 표시 | README와 웹 화면에 NVD 문구. 아래 "출처 표시"를 본다 |
 
 ## 1단계: 받기와 저장
 
@@ -125,7 +125,7 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
   - 같은 CVE의 두 사본 중 NVD가 나중에 고친 것을 남긴다. 연도별 파일은 하루에 한 번, `modified`는 2시간마다 갱신되어 연도별 파일이 더 오래된 사본을 가질 수 있기 때문이다.
   - 철회된(`Rejected`) 기록과 응용 프로그램 CPE가 없는 기록은 내용 없이 수정 시각만 남긴다. 더 오래된 사본이 그 기록을 되살리지 못하게 하기 위해서다.
 - 파일은 수백 MB의 JSON이라 통째로 읽지 않고 `ijson`으로 기록 하나씩 읽는다. 의존성에 `ijson`을 더했다.
-- **언제 받나:** 아직 대조하지 않으므로 점검할 때 받지 않는다. `vuln-agent nvd update`로만 받는다. 2단계에서 대조를 붙일 때 OSV와 함께 점검할 때 받게 한다.
+- **언제 받나:** 점검할 때 OSV와 함께 받는다. 다만 대응표에 있는 패키지가 있는 서버를 점검할 때만 받는다(2단계). `vuln-agent nvd update`로 따로 받을 수도 있다.
 
 ### 크기 (2026-12-21)
 
@@ -149,8 +149,88 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 
 - NVD 이용 약관의 문구는 API를 쓰는 서비스에 대한 것이다: "This product uses the NVD API but is not endorsed or certified by the NVD." 파일을 받는 경우는 따로 적혀 있지 않다(2026-12-21 확인).
 - 그래서 API 대신 자료를 쓴다는 뜻으로 "This product uses data from the NVD but is not endorsed or certified by the NVD."를 README와 `vuln-agent nvd update`의 출력에 넣었다.
-- 웹 화면에는 아직 정보 칸이 없고 NVD 자료가 화면에 나오지도 않는다. 2단계에서 NVD로 찾은 발견이 화면에 나올 때 함께 넣는다.
+- 웹 화면에는 따로 정보 칸이 없다. 그래서 NVD로 대조한 패키지가 있는 서버의 결과에 이 문구를 함께 보인다(2단계).
 - NVD의 이름은 출처를 밝히는 데만 쓴다. 약관은 NVD의 이름으로 보증을 암시하지 말고, 내용을 바꿨다면 NVD를 출처로 적지 말라고 한다. 저장할 때 필드를 고르기만 하고 내용은 바꾸지 않는다.
+
+## 2단계: 대조
+
+### 수집
+
+- 수집기(dpkg, rpm)가 배포판 밖 저장소의 패키지를 이름, 버전, 출처와 함께 스냅숏에 남긴다(`Inventory.outside`, `snapshot_outside_packages` 표, 마이그레이션 0024). 출처는 deb는 저장소 Release 파일의 Origin, rpm은 Vendor다. "Not checked"를 만들 때 쓰던 것과 같다.
+- 이 표가 생기기 전의 스냅숏에는 버전이 없다. 그런 서버는 다시 수집할 때까지 지금처럼 "Not checked"로 보인다.
+
+### 대응표
+
+`advisories/nvd_products.py`에 둔다. 저장소와 패키지 이름이 둘 다 맞아야 대조한다. 같은 이름이라도 PPA처럼 수정을 옛 버전에 옮겨 담을 수 있는 저장소의 것은 오탐이 나므로 대조하지 않는다.
+
+| 제품 | deb (Origin) | rpm (Vendor) | NVD의 CPE |
+|---|---|---|---|
+| nginx | `nginx` (nginx) | `nginx` (NGINX Packaging &lt;nginx-packaging@f5.com&gt;) | `f5:nginx`, `f5:nginx_open_source`, `nginx:nginx` |
+| PostgreSQL | `postgresql-<판>` (apt.postgresql.org) | `postgresql<판>-server` (PostgreSQL Global Development Group) | `postgresql:postgresql` |
+| MariaDB | `mariadb-server` (MariaDB) | `MariaDB-server` (MariaDB Foundation) | `mariadb:mariadb` |
+| MySQL | `mysql-community-server` (MySQL) | `mysql-community-server` (Oracle and/or its affiliates) | `oracle:mysql`, `oracle:mysql_server`, `mysql:mysql` |
+| Redis | `redis-server` (packages.redis.io) | 없음 | `redis:redis`, `redislabs:redis` |
+| Docker Engine | `docker-ce` (Docker) | `docker-ce` (Docker) | `docker:docker`, `mobyproject:moby` |
+| containerd | `containerd.io` (Docker) | `containerd.io` (Vendor 없음) | `linuxfoundation:containerd` |
+
+- Origin과 Vendor는 2026-12-21에 각 저장소의 Release 파일과 패키지 목록(repodata)에서 읽었다.
+- 프로그램이 든 패키지만 넣었다. 라이브러리와 플러그인(`postgresql16-libs`, `nginx-module-njs`)은 넣지 않는다. 한 프로그램이 CVE마다 발견 하나를 내게 하기 위해서다.
+- Redis의 rpm 저장소는 확인하지 못해 넣지 않았다.
+- Docker의 `containerd.io` rpm에는 Vendor가 없다. 이름이 Docker 저장소에만 있는 것이라 Vendor 없음도 받는다.
+- 제품을 더하려면 이 표에 줄을 더하는 PR을 낸다. NVD 자료는 다시 받지 않아도 된다(정한 것 7).
+
+### 버전
+
+- 설치된 버전에서 epoch와 마지막 `-` 뒤의 리비전을 빼고, 앞의 숫자와 점만 쓴다. `1:11.4.3+maria~deb12` → `11.4.3`, `3:29.9.3-1.el9` → `29.9.3`.
+- 출시 전 판(`17~rc1`, `28.0.0~rc.1`, `17beta1`)은 비교하지 않고 확인 불가로 둔다. 17로 읽으면 17에서 고친 취약점이 없는 것처럼 보인다(CHK-04).
+- 비교는 점과 `-`로 나눠 숫자는 숫자로, 글자는 글자로 한다. 빠진 자리는 0이다(`16` = `16.0`). 숫자와 글자가 맞서면 비교할 수 없다.
+
+### 판정
+
+CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CPE는 AND, OR로 묶이고, 알 수 없는 값은 확인 불가로 남긴다(세 값 논리).
+
+- 패키지의 CPE가 취약(`vulnerable: true`)이고 범위가 버전을 덮으면 성립한다. 범위가 없으면 CPE의 버전 칸과 같아야 한다.
+- 버전 칸이 `*`이고 범위가 없으면 모든 버전이다. 취약, 수정본 없음으로 본다(정한 것 4a).
+- 버전 칸 뒤의 업데이트 칸에 `rc1`, `beta1` 등이 있으면 출시된 판의 기록이 아니므로 덮지 않는다. 예: `redis:redis:7.0:rc1`은 7.0.0의 기록이 아니다. `*`와 `-`는 출시된 판이다.
+- 대상 소프트웨어 칸이 Windows, macOS, iOS, Android면 덮지 않는다. 예: Windows용 Docker만 해당하는 `docker:docker`.
+- 다른 제품의 취약 CPE는 이 패키지와 상관이 없다. 같은 OR 노드에 있어도 이 패키지를 확인 불가로 만들지 않는다. AND로 묶여 함께 있어야 하면, 그 제품이 취약한 것이든 조건일 뿐이든 아래처럼 확인 불가다.
+- 운영체제 조건은 Linux 서버에서 성립한다고 본다. Windows, macOS, BSD, Solaris, AIX, HP-UX, Android, ChromeOS면 성립하지 않는다.
+- 운영체제가 아닌 다른 제품이 함께 있어야 하면 확인 불가다(정한 것 4b). 패키지의 CPE가 버전을 덮지 않거나 다른 설정이 이미 성립하면 확인 불가로 남기지 않는다.
+- 범위를 비교할 수 없거나 설치된 버전을 읽을 수 없으면 확인 불가다(CHK-04).
+- 서버 하나에서 50개까지만 대조하고, 넘으면 확인 불가를 남긴다 **(제안)**. 패키지 이름과 버전은 서버가 답한 것이라, 같은 프로그램을 수만 판 있다고 답하면 점검이 멈춘다(SEC-06). MySQL 하나를 대조하는 데 0.2초가 걸리고 기록이 1,700개쯤이다.
+- **(제안, 2026-12-21)** 다음 두 가지는 버전을 덮지 않는다고 본다. 둘 다 확인 불가로 두면 이 서버들이 늘 확인 불가가 된다.
+  - 버전 칸이 `-`(해당 없음)인 CPE. 대응표 제품의 기록 중 3건이었고, 모두 배포판 포장의 문제였다(Debian의 postgresql-common 스크립트, Debian redis의 Lua 등).
+  - 숫자로 시작하지 않는 버전이나 범위. 같은 CPE 아래 다른 이름 체계를 쓴 것이다. 예: `f5:nginx` 아래의 NGINX Plus `r22`~`r27`.
+
+### 결과
+
+- 발견의 생태계는 `NVD`, 번호는 CVE, 패키지와 버전은 서버의 이름과 설치된 버전이다.
+- 수정 상태가 둘 더 있다. `fixed upstream`은 NVD의 `versionEndExcluding` 중 가장 낮은 것이다(정한 것 5). `no version range`는 범위가 없는 기록이다(4a). 범위의 끝을 포함하거나(`versionEndIncluding`) 버전 하나만 적은 기록은 `none`이다.
+- 대조한 패키지는 "Not checked"에서 빠지고, 보고서에 "Checked against NVD"와 "CVEs that NVD gives no product data for are not found." 한 줄이 붙는다(정한 것 6). 서버 상태는 바꾸지 않는다.
+- 작업 지시서는 명령을 만들지 않는다. 그 저장소에 고친 버전이 올라왔는지 모르므로, 버전을 정해 설치하는 명령은 틀릴 수 있다. "그 저장소에 아직 없을 수 있다"와 대안을 적는다. 업그레이드 시험도 하지 않는다.
+- 알림, 정기 점검, 다시 판정은 OSV의 발견과 같다.
+
+### 받기와 실패
+
+- 대응표에 있는 패키지가 있는 서버를 점검할 때만 NVD를 받는다. 없으면 266MB를 받지 않는다.
+- 받기는 한 번에 하나씩 한다. 처음 받는 동안 시작한 점검은 기다렸다가, 새로 받지 않고 그 자료를 쓴다.
+- 받기가 실패하면 OSV처럼 보고서에 `확인 불가 (advisories outdated)`가 붙고, 이전 자료로 대조한다.
+- 받은 적이 없으면 대응표에 있는 패키지마다 `확인 불가 (no advisory data)`다.
+
+### 실제 자료로 본 결과 (2026-12-21)
+
+받은 자료로 몇 판을 대조해 봤다.
+
+- 최신 판(nginx 1.30.7, PostgreSQL 17.12, Docker 29.1.0)은 발견이 없었다.
+- 오래된 판은 업스트림의 수정 버전이 있는 발견이 대부분이었다. 예: nginx 1.24.0은 30건(`fixed upstream` 23건), PostgreSQL 16.0은 57건, MariaDB 10.6.0은 63건.
+- MySQL은 Oracle의 분기 패치 기록이 "이 판까지"(`versionEndIncluding`)로 적어 수정본 없음(`none`)이 많다. MySQL 8.4.7은 123건이었다.
+- "모든 버전"(4a)으로 걸린 것은 이 표본에서 0건이었다.
+
+### 남은 것
+
+- 새 취약점 분류(AGT-05)에 NVD 발견을 넣는 것. 지금은 분류가 OSV 레코드만 읽어, NVD 발견은 분류에서 빠진다(보고서와 알림에는 나온다). 분류가 NVD의 CVE 설명을 읽게 해야 한다.
+- 시험용 SSH 서버에 nginx.org 패키지를 두는 시험. 테스트는 인터넷 없이 돌아야 해서, 저장소 판정은 `apt-cache policy` 출력으로 시험했다.
+- `/opt`의 경로 이름에서 버전을 읽는 3단계.
 
 ## 참고
 

@@ -4,7 +4,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from agent.access import CommandResult, OperatingSystem, RootReader, SshSession, Target, commands
-from agent.packages import COLLECTORS, Package
+from agent.packages import COLLECTORS, OutsidePackage, Package
 from agent.results import Unknown, UnknownError, UnknownReason
 from agent.servers import Server
 
@@ -430,6 +430,13 @@ def test_debs_of_other_repositories_are_not_covered():
         Unknown("packages from Docker", UnknownReason.NOT_COVERED, "containerd.io, docker-ce"),
         Unknown("packages from no configured repository", UnknownReason.NOT_COVERED, "mytool"),
     )
+    # With their own names and versions, to be matched against NVD (#108).
+    assert inventory.outside == (
+        OutsidePackage("dpkg", "containerd.io", "1.6.26-1", "Docker"),
+        OutsidePackage("dpkg", "curl", "8.11.1-1~bpo12+1", "Debian Backports"),
+        OutsidePackage("dpkg", "docker-ce", "5:24.0.7-1~debian.12~bookworm", "Docker"),
+        OutsidePackage("dpkg", "mytool", "1.0-1", "no configured repository"),
+    )
 
 
 def test_unreadable_origins_are_unknown():
@@ -475,6 +482,15 @@ def test_rpms_of_other_vendors_are_not_covered():
             "kernel-ml",
         ),
         Unknown("packages from no vendor", UnknownReason.NOT_COVERED, "mytool"),
+    )
+    assert inventory.outside == (
+        OutsidePackage("rpm", "containerd.io", "1.6.26-3.1.el9", "Docker"),
+        OutsidePackage("rpm", "docker-ce", "3:24.0.7-1.el9", "Docker"),
+        OutsidePackage("rpm", "htop", "3.3.0-1.el9", "Fedora Project"),
+        OutsidePackage(
+            "rpm", "kernel-ml", "6.9.3-1.el9.elrepo", "The ELRepo Project (http://elrepo.org)"
+        ),
+        OutsidePackage("rpm", "mytool", "1.0-1", "no vendor"),
     )
 
 

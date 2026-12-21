@@ -18,12 +18,14 @@ from agent.remediation import (
 from agent.remediation.runbook_writer import (
     MALICIOUS_NOT_TESTED,
     NO_FIX,
+    NO_RANGE,
     PACKAGE_PLACEHOLDER,
     PRO_ONLY,
     RESPONSE,
     UNSAFE,
     UNSAFE_PREVIOUS,
     UNSAFE_REMOVE,
+    UPSTREAM,
     VERSION_PLACEHOLDER,
 )
 from agent.results import FixStatus
@@ -127,6 +129,22 @@ def test_fix_only_in_ubuntu_pro_says_so_without_commands():
     [step] = _runbook(found).steps
     assert step.upgrade == ()
     assert step.notes == (PRO_ONLY,)
+
+
+def test_fix_only_upstream_says_the_repository_may_not_have_it_yet():
+    """An NVD finding (#108): no command pins a version the repository may not have."""
+    found = _found("NVD", "nginx", "1.26.1-1~bookworm", "1.26.2", fix=FixStatus.UPSTREAM)
+    [step] = _runbook(found).steps
+    assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
+    assert step.notes == (UPSTREAM.format(version="1.26.2"),)
+    assert "may not have it yet" in step.notes[0]
+
+
+def test_record_without_a_version_range_says_every_version_is_taken_as_affected():
+    found = _found("NVD", "nginx", "1.26.1-1~bookworm", None, fix=FixStatus.NO_RANGE)
+    [step] = _runbook(found).steps
+    assert step.upgrade == ()
+    assert step.notes == (NO_RANGE,)
 
 
 @pytest.mark.parametrize(

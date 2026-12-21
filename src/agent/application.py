@@ -13,6 +13,7 @@ from agent.advisories import (
     KevClient,
     KevStore,
     NvdClient,
+    NvdMatcher,
     NvdStore,
     NvdUpdater,
     OsvClient,
@@ -123,17 +124,17 @@ class Application:
         )
         self.advisories = advisories = AdvisoryStore(data / "advisories.db")
         # NVD's records, for software OSV does not cover (#108), in a file of their own: writing
-        # them takes minutes, and scans write the OSV data meanwhile. Not yet matched: until it is,
-        # it is downloaded only when asked for (vuln-agent nvd update).
+        # them takes minutes, and scans write the OSV data meanwhile. A scan downloads them only
+        # when a server has a package the reviewed table maps.
         self.nvd = NvdStore(data / "nvd.db")
         self.nvd_updater = NvdUpdater(NvdClient(), self.nvd)
         self.scanner = Scanner(
             self.servers,
             Collector(self.facts, self.grants),
             self.snapshots,
-            AdvisoryUpdater(OsvClient(), advisories),
+            AdvisoryUpdater(OsvClient(), advisories, self.nvd_updater),
             Evaluator(
-                AdvisoryMatcher(advisories),
+                AdvisoryMatcher(advisories, NvdMatcher(self.nvd)),
                 self.checks,
                 language or InterpretedLanguage(Interpreter(), self.facts),
             ),

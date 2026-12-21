@@ -66,5 +66,5 @@ class Evaluator:
         try:
             distro_ecosystem(snapshot.system)
         except UnknownError as error:
-            return Inventory(inventory.packages, (*inventory.unknowns, error.unknown))
+            return replace(inventory, unknowns=(*inventory.unknowns, error.unknown))
         return inventory

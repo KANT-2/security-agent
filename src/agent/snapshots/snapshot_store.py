@@ -3,7 +3,7 @@ from datetime import date
 from psycopg.types.json import Jsonb
 
 from agent.access import OperatingSystem, ServerState
-from agent.packages import Inventory, Package
+from agent.packages import Inventory, OutsidePackage, Package
 from agent.probes import Value
 from agent.results import Unknown, UnknownReason
 from agent.snapshots.snapshot import Snapshot
@@ -56,6 +56,15 @@ class SnapshotStore:
                     [
                         (snapshot_id, at, seq, p.ecosystem, p.name, p.version, p.location)
                         for seq, p in enumerate(snapshot.inventory.packages)
+                    ],
+                )
+                cursor.executemany(
+                    "INSERT INTO snapshot_outside_packages"
+                    " (snapshot_id, collected_at, seq, manager, name, version, origin)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    [
+                        (snapshot_id, at, seq, p.manager, p.name, p.version, p.origin)
+                        for seq, p in enumerate(snapshot.inventory.outside)
                     ],
                 )
                 cursor.executemany(
@@ -118,6 +127,11 @@ class SnapshotStore:
                 " WHERE snapshot_id = %s AND collected_at = %s ORDER BY seq",
                 key,
             ).fetchall()
+            outside = connection.execute(
+                "SELECT manager, name, version, origin FROM snapshot_outside_packages"
+                " WHERE snapshot_id = %s AND collected_at = %s ORDER BY seq",
+                key,
+            ).fetchall()
             facts = connection.execute(
                 "SELECT fact, value FROM snapshot_facts"
                 " WHERE snapshot_id = %s AND collected_at = %s ORDER BY fact",
@@ -144,6 +158,7 @@ class SnapshotStore:
                 tuple(Package(*p) for p in packages),
                 tuple(inventory_unknowns),
                 tuple(kernels) if kernels is not None else None,
+                tuple(OutsidePackage(*p) for p in outside),
             ),
             {fact: _value(value) for fact, value in facts},
             missing,

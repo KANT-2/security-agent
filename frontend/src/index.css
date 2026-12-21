@@ -2180,6 +2180,13 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* What NVD's findings cannot cover, and its notice (#108). */
+.result-note {
+  margin: 0.25rem 0 0;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
 .result-collected {
   margin-left: auto;
   color: var(--ink-soft);

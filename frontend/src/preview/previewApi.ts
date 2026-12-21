@@ -229,6 +229,7 @@ function report(server: string, checks: [string, number, string, string?][], unk
     unknowns: unknowns.map(([subject, reason]) => ({ subject, reason, detail: '' })),
     collected_at: new Date(Date.now() - 2 * 60_000).toISOString(),
     not_covered: [],
+    nvd_checked: [],
   }
 }
 

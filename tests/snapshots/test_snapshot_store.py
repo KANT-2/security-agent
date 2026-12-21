@@ -11,7 +11,7 @@ import pytest
 from agent.access import OperatingSystem, ServerState
 from agent.advisories import AdvisoryMatcher, AdvisoryStore, AdvisoryUpdater, OsvClient
 from agent.checks import Author, Check, CheckStore
-from agent.packages import Inventory, Package
+from agent.packages import Inventory, OutsidePackage, Package
 from agent.results import Status, Unknown, UnknownReason
 from agent.scan import Evaluator
 from agent.servers import Server, ServerStore
@@ -19,6 +19,13 @@ from agent.snapshots import Snapshot, SnapshotStore
 from agent.storage import archive_partitions
 
 NOW = datetime.now(UTC).replace(microsecond=0)
+SNAPSHOT_TABLES = (
+    "snapshots",
+    "snapshot_packages",
+    "snapshot_facts",
+    "snapshot_unknowns",
+    "snapshot_outside_packages",
+)
 
 
 def _snapshot(at: datetime, server: str = "web1") -> Snapshot:
@@ -32,8 +39,13 @@ def _snapshot(at: datetime, server: str = "web1") -> Snapshot:
                 Package("PyPI", "django", "4.2.1", "/srv/app/.venv"),
                 Package("Debian:12", "bash", "5.2.15-2+b2"),
             ),
-            (Unknown("/home", UnknownReason.PERMISSION_DENIED, "2 folders"),),
+            (
+                Unknown("/home", UnknownReason.PERMISSION_DENIED, "2 folders"),
+                Unknown("packages from nginx", UnknownReason.NOT_COVERED, "nginx"),
+            ),
             ("6.1.0-18-amd64", "6.1.0-21-amd64"),
+            # A package of another repository keeps its version, to be matched against NVD (#108).
+            (OutsidePackage("dpkg", "nginx", "1.26.2-1~bookworm", "nginx"),),
         ),
         {
             "sshd.password_authentication": False,
@@ -162,7 +174,7 @@ def test_snapshots_go_to_the_partition_of_their_month(database, store):
     for at in (last_month, this_month):
         store.save(_snapshot(at))
     with database.transaction() as connection:
-        for table in ("snapshots", "snapshot_packages", "snapshot_facts", "snapshot_unknowns"):
+        for table in SNAPSHOT_TABLES:
             months = connection.execute(
                 f"SELECT DISTINCT tableoid::regclass::text FROM {table}"
             ).fetchall()
@@ -178,9 +190,6 @@ def test_snapshots_cannot_be_changed_by_the_agent(database, store, statement):
     store.save(_snapshot(NOW))
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as connection:
         connection.execute(statement)
-
-
-SNAPSHOT_TABLES = ("snapshots", "snapshot_packages", "snapshot_facts", "snapshot_unknowns")
 
 
 def test_latest_months_are_those_of_registered_servers_latest_snapshots(store, old_partitions):

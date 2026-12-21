@@ -13,7 +13,7 @@ from agent.access import (
     RootRequest,
     commands,
 )
-from agent.packages import COLLECTORS, Inventory, Package, PackageCollector
+from agent.packages import COLLECTORS, Inventory, OutsidePackage, Package, PackageCollector
 from agent.probes import FactCatalog, FactSpec, FactType, Probe
 from agent.probes import registry as probe_registry
 from agent.results import Unknown, UnknownError, UnknownReason
@@ -265,6 +265,20 @@ def test_a_server_with_too_many_packages_is_incomplete(
     probe.read.return_value = False
     snapshot = asyncio.run(collector.collect(servers.get("web1")))
     assert snapshot.inventory.packages == packages[:2]
+    assert [u.detail for u in snapshot.inventory.unknowns] == [
+        "the server has more than 2 packages"
+    ]
+
+
+def test_packages_of_other_repositories_count_against_a_limit_too(
+    collector, servers, system, collect, probe, monkeypatch
+):
+    monkeypatch.setattr("agent.snapshots.collector.MOST_PACKAGES", 2)
+    outside = tuple(OutsidePackage("dpkg", f"p{n}", "1.0", "Docker") for n in range(3))
+    collect.return_value = Inventory(outside=outside)
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.inventory.outside == outside[:2]
     assert [u.detail for u in snapshot.inventory.unknowns] == [
         "the server has more than 2 packages"
     ]

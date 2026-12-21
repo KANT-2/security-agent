@@ -101,6 +101,10 @@ def _finding(finding: Finding) -> str:
         fix = f"fixed in {finding.fixed_version}"
     elif finding.fix is FixStatus.UBUNTU_PRO_ONLY:
         fix = "fixed in Ubuntu Pro only"
+    elif finding.fix is FixStatus.UPSTREAM and finding.fixed_version:
+        fix = f"fixed upstream in {finding.fixed_version}, maybe not in the repository yet"
+    elif finding.fix is FixStatus.NO_RANGE:
+        fix = "no fix known: NVD gives no version range"
     else:
         fix = "no fix yet"
     return f"{finding.advisory_id} {finding.ecosystem}/{finding.package}: {fix}"

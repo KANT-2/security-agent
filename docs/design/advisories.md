@@ -88,7 +88,7 @@ OSV가 쓰는 이름을 따른다.
 
 ### NVD (#108)
 
-OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴더의 `nvd.db`에 받아 둔다. 처음 저장하는 데 몇 분이 걸리고 그동안 파일이 잠기므로, 점검이 쓰는 `advisories.db`와 나눴다. 받기와 저장은 [NVD로 대조하기](nvd-matching.md#자료-받기와-저장)에 있다. 아직 대조하지 않으므로 점검이 받지 않고, `vuln-agent nvd update`로만 받는다.
+OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴더의 `nvd.db`에 받아 둔다. 처음 저장하는 데 몇 분이 걸리고 그동안 파일이 잠기므로, 점검이 쓰는 `advisories.db`와 나눴다. 배포판 밖 저장소의 deb와 rpm 중 검토한 대응표에 있는 것을 NVD로 대조한다. 받기, 저장, 대조는 [NVD로 대조하기](nvd-matching.md)에 있다. 대응표에 있는 패키지가 있는 서버를 점검할 때만 받는다.
 
 ## 대조
 
@@ -226,7 +226,7 @@ Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.
 |---|---|---|
 | Java 앱 | jar, war 안의 라이브러리(fat jar의 `BOOT-INF/lib`)는 압축 안에 있다. 서버에서 java를 실행할 수 없다 | [Java, Go, Rust](#java-go-rust-제안)에 제안했다. 압축 안을 읽어도 되는지, `unzip`이 없는 서버의 보고 (VUL-03 미정 사항) |
 | 컨테이너 안 | 컨테이너 파일은 root만 읽는다 | root로 읽는 sudo 규칙(SRV-05)으로 overlay 안의 dpkg, rpm, apk 기록을 읽는 방법. 규칙이 없는 서버의 보고. [설계안](root-library-reads.md)은 컨테이너 목록만 root로 읽고 안은 점검하지 않기를 제안한다 **(제안)** |
-| 직접 설치한 프로그램의 버전 | OSV에는 nginx, Tomcat 같은 단독 프로그램 자료가 없다 | 버전을 알아낼 방법, 그리고 NVD/CPE 같은 다른 자료를 쓸지. 오탐이 늘 수 있다. [NVD 설계안](nvd-matching.md)은 배포판 밖 저장소의 deb, rpm부터 검토한 이름 대응표로 NVD와 대조하기를 제안한다 **(제안)** |
+| 직접 설치한 프로그램의 버전 | OSV에는 nginx, Tomcat 같은 단독 프로그램 자료가 없다 | 버전을 알아낼 방법, 그리고 NVD/CPE 같은 다른 자료를 쓸지. 오탐이 늘 수 있다. 배포판 밖 저장소의 deb, rpm은 검토한 이름 대응표로 NVD와 대조한다([NVD로 대조하기](nvd-matching.md), #108). `/opt`의 프로그램은 아직이다 |
 
 ## 정하지 않은 것
 

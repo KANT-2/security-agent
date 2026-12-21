@@ -6,6 +6,7 @@ from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
 from agent.packages.listing_error import listing_error
+from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
 from agent.results import Unknown, UnknownReason
@@ -35,8 +36,10 @@ class DpkgCollector(PackageCollector):
 
         Packages are named and versioned by their source package, as OSV lists them. Packages that
         came from another repository than the distribution's, or from no repository, are left out
-        and reported as not covered, one entry for each origin (CHK-07). The releases of every
-        installed kernel image go in `kernels`, to tell whether a newer one waits for a reboot.
+        and reported as not covered, one entry for each origin (CHK-07). They are kept with their
+        own names and versions in `outside` too, to be matched against NVD (#108). The releases of
+        every installed kernel image go in `kernels`, to tell whether a newer one waits for a
+        reboot.
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
@@ -44,11 +47,13 @@ class DpkgCollector(PackageCollector):
         if result.exit_code != 0:
             raise listing_error(self.label, "dpkg-query", result)
         installed = []
+        versions: dict[str, str] = {}
         for line in result.stdout.splitlines():
             fields = line.split("\t")
             if len(fields) != 5 or fields[0].split()[-1:] != ["installed"]:
                 continue
             _, binary, version, source, source_version = fields
+            versions[binary] = version
             name = ecosystem.normalize(source)
             # A signed kernel's source has versions of its own, such as 6.1.76+1. Its binary has
             # the version of the kernel it was built from, which OSV lists.
@@ -62,14 +67,21 @@ class DpkgCollector(PackageCollector):
             uncovered = {}
         packages = {Package(release, s, v) for b, s, v in kept if b not in uncovered}
         by_origin: dict[str, set[str]] = defaultdict(set)
+        outside = set()
         for binary, _, _ in kept:
             if binary in uncovered:
                 by_origin[uncovered[binary]].add(binary)
+                outside.add(OutsidePackage(self.name, binary, versions[binary], uncovered[binary]))
         unknowns += tuple(
             Unknown(f"packages from {origin}", UnknownReason.NOT_COVERED, ", ".join(sorted(names)))
             for origin, names in sorted(by_origin.items())
         )
-        return Inventory(tuple(sorted(packages, key=_order)), unknowns, _kernels(installed))
+        return Inventory(
+            tuple(sorted(packages, key=_order)),
+            unknowns,
+            _kernels(installed),
+            tuple(sorted(outside, key=lambda p: (p.name, p.version))),
+        )
 
 
 def _uncovered(policy: str, covered: frozenset[str]) -> dict[str, str] | None:

@@ -71,6 +71,21 @@ export function ReportView({ report }: { report: ServerReport }) {
           ))}
         </List>
       )}
+      {report.nvd_checked.length > 0 && (
+        <>
+          <List title={t('result.nvdChecked')}>
+            {report.nvd_checked.map((item) => (
+              <li key={item}>
+                <code>{item}</code>
+              </li>
+            ))}
+          </List>
+          <p className="result-note">{t('result.nvdNote')}</p>
+          <p className="result-note" lang="en">
+            {t('result.nvdNotice')}
+          </p>
+        </>
+      )}
       {report.not_covered.length > 0 && (
         <List title={t('result.notCovered')}>
           {report.not_covered.map((item) => (
@@ -97,5 +112,7 @@ function List({ title, children }: { title: string; children: ReactNode }) {
 function fix(finding: ServerReport['findings'][number], t: TFunction): string {
   if (finding.fix === 'available' && finding.fixed_version) return t('result.fixedIn', { version: finding.fixed_version })
   if (finding.fix === 'ubuntu pro only') return t('result.proOnly')
+  if (finding.fix === 'fixed upstream' && finding.fixed_version) return t('result.upstream', { version: finding.fixed_version })
+  if (finding.fix === 'no version range') return t('result.noRange')
   return t('result.noFix')
 }

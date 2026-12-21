@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ServerReport } from '../api/client'
 import { ChatApp } from './ChatApp'
 
 const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open', server: 'web1' }
@@ -379,6 +380,7 @@ const REPORT = {
   unknowns: [],
   collected_at: '2026-12-20T09:00:00Z',
   not_covered: [{ subject: '/opt/app/bin/app', reason: 'not covered', detail: 'installed outside a package manager' }],
+  nvd_checked: [],
 }
 
 it('shows the verdicts code made under the answer, whatever the model wrote (AGT-03)', async () => {
@@ -403,11 +405,33 @@ it('shows the verdicts code made under the answer, whatever the model wrote (AGT
   expect(card).toHaveTextContent('에 수집')
 })
 
+it('shows what NVD found, what it cannot find, and its notice (#108)', async () => {
+  const fromNvd: ServerReport = {
+    ...REPORT,
+    findings: [
+      { ...REPORT.findings[0], advisory_id: 'CVE-2026-2', ecosystem: 'NVD', package: 'nginx', version: '1.26.1-1~bookworm', fix: 'fixed upstream', fixed_version: '1.26.2' },
+      { ...REPORT.findings[0], advisory_id: 'CVE-2026-3', ecosystem: 'NVD', package: 'nginx', version: '1.26.1-1~bookworm', fix: 'no version range', fixed_version: null },
+    ],
+    not_covered: [],
+    nvd_checked: ['nginx 1.26.1-1~bookworm'],
+  }
+  serve((path) => (path.endsWith('/messages') ? sse(['end', { reports: [fromNvd], stop_reason: '' }]) : undefined))
+  await start('Is web1 safe?')
+
+  const card = await screen.findByRole('article', { name: '점검 결과' })
+  expect(card).toHaveTextContent('NVD/nginx 1.26.1-1~bookworm CVE-2026-2 · 업스트림에서 1.26.2에 고쳐짐. 그 저장소에는 아직 없을 수 있음')
+  expect(card).toHaveTextContent('CVE-2026-3 · NVD에 버전 범위가 없어 모든 버전을 취약으로 봄')
+  expect(card).toHaveTextContent('NVD로 대조한 패키지nginx 1.26.1-1~bookworm')
+  expect(card).toHaveTextContent('NVD에 제품 정보가 없는 CVE는 대조하지 못합니다.')
+  expect(card).toHaveTextContent('This product uses data from the NVD but is not endorsed or certified by the NVD.')
+})
+
 it('shows the verdicts of an earlier answer when the conversation is opened again', async () => {
   const checked = {
     ...REPORT,
     findings: [],
     not_covered: [],
+    nvd_checked: [],
     check_results: [
       { server: 'web1', check: 'tls', status: 'unknown', detail: '', unknown: { subject: 'tls', reason: 'timed out', detail: '' }, version: 3 },
     ],

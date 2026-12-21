@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from agent.access import RootRequest
-from agent.advisories import AdvisoryError, AdvisoryUpdater
+from agent.advisories import NVD, AdvisoryError, AdvisoryUpdater, nvd_product
 from agent.checks import Check, CheckLanguage
 from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
@@ -146,9 +146,7 @@ class Scanner:
     async def _evaluate(self, snapshots: list[Snapshot]) -> list[ServerReport]:
         outdated: tuple[Unknown, ...] = ()
         try:
-            await self.updater.update(
-                {p.ecosystem for s in snapshots for p in s.inventory.packages}
-            )
+            await self.updater.update(_ecosystems(snapshots))
         except AdvisoryError as error:
             outdated = (Unknown("advisories", UnknownReason.ADVISORIES_OUTDATED, str(error)),)
         # Every check runs a program (CHK-03). In a thread, the web page answers meanwhile.
@@ -174,3 +172,12 @@ def _failed(server: str, at: datetime, error: Exception) -> Snapshot:
     logger.warning("Could not take a snapshot of %s (%s)", server, type(error).__name__)
     unknown = Unknown("snapshot", UnknownReason.COLLECTION_FAILED, type(error).__name__)
     return Snapshot(server, at, inventory=Inventory(unknowns=(unknown,)))
+
+
+def _ecosystems(snapshots: list[Snapshot]) -> set[str]:
+    """The data the snapshots need: their packages' ecosystems, and NVD for a package of another
+    repository that the reviewed table maps (#108)."""
+    needed = {p.ecosystem for s in snapshots for p in s.inventory.packages}
+    if any(nvd_product(p) for s in snapshots for p in s.inventory.outside):
+        needed.add(NVD)
+    return needed
