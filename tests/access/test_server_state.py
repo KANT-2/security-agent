@@ -48,3 +48,14 @@ def test_the_script_and_the_parser_agree():
     result = subprocess.run(list(command.arguments), capture_output=True, text=True, check=True)
     state = ServerState.parse(result.stdout)
     assert abs((state.read_at - datetime.now(UTC)).total_seconds()) < 60
+
+
+@pytest.mark.parametrize("seconds", ["9" * 12, "9" * 20, "²²²", "-1", "1 2"])
+def test_a_time_no_clock_tells_is_unknown(seconds):
+    """SEC-06: a server chooses the number, and one too large ended the scan of every server."""
+    for output in (
+        f"now\t{seconds}\nboot\t{BOOT}\n",
+        f"now\t1797656323\nboot\t{BOOT}\npackages\t{seconds}\n",
+    ):
+        with pytest.raises(UnknownError):
+            ServerState.parse(output)

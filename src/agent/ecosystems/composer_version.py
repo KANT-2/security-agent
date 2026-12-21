@@ -46,7 +46,11 @@ def _normalize(version: str) -> str:
     text = version.strip()
     if text.lower().startswith("dev-") or text in ("master", "trunk", "default"):
         raise ValueError(f"A branch, not a release: {version!r}")
-    text = re.sub(r"\+\S+$", "", text, flags=re.ASCII)
+    # The build metadata after a plus, which says nothing about the order. Not a search for its end:
+    # with many pluses that takes time quadratic in the length (SEC-06).
+    release, _, build = text.partition("+")
+    if build and not re.search(r"\s", build, re.ASCII):
+        text = release
     if text.lower().endswith("dev"):
         raise ValueError(f"A dev version, not a release: {version!r}")
     if found := _CLASSICAL.fullmatch(text):

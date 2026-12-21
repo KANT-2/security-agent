@@ -58,3 +58,13 @@ def test_anything_but_a_time_and_a_key_is_refused(line):
     with pytest.raises(UnknownError) as raised:
         SshdLogins.parse(["since\t1797600000", line])
     assert "alice" not in str(raised.value) and "203.0.113.7" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [["since\t" + "9" * 20], ["since\t²²²"], ["since\t1797600000", f"{'9' * 20}\t{OWN}"]],
+)
+def test_a_time_no_clock_tells_is_unknown(lines):
+    """SEC-06: a server chooses the number, and one too large ended the scan of every server."""
+    with pytest.raises(UnknownError):
+        SshdLogins.parse(lines)

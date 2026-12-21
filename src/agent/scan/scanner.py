@@ -2,14 +2,23 @@ import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from agent.access import RootRequest
 from agent.advisories import AdvisoryError, AdvisoryUpdater
 from agent.checks import Check, CheckLanguage
+from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan.evaluator import Evaluator
 from agent.servers import Server, ServerStore
-from agent.snapshots import Collector, Snapshot, SnapshotStore
+from agent.snapshots import (
+    Collector,
+    ServerChange,
+    ServerChangeKind,
+    Snapshot,
+    SnapshotStore,
+)
+from agent.storage import DatabaseError
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +27,10 @@ class Scanner:
     """Takes snapshots of registered servers and reaches verdicts from them.
 
     Every name is looked up before any connection, so an unknown one is rejected first (SEC-02).
+
+    Each server stands alone: whatever its data does to the code that reads, keeps or judges it, the
+    others still get their reports, and it is unknown with the type of the error (SEC-06, OPS-01).
+    Only a database that cannot be reached ends the scan, as then nothing can be kept.
     """
 
     def __init__(
@@ -42,11 +55,9 @@ class Scanner:
         """Collect a new snapshot of each server, keep it, and report on it."""
         servers = [self.servers.get(name) for name in dict.fromkeys(names)]
         collected = await asyncio.gather(
-            *(self.collector.collect(server, scheduled=scheduled) for server in servers)
+            *(self._collected(server, scheduled=scheduled) for server in servers)
         )
-        for snapshot in collected:
-            self.snapshots.save(snapshot)
-        return await self._evaluate(collected)
+        return await self._evaluate([self._kept(snapshot) for snapshot in collected])
 
     async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on each server, collecting again only where the snapshot is no longer trusted.
@@ -98,13 +109,38 @@ class Scanner:
     async def _trusted_or_new(self, server: Server) -> Snapshot:
         latest = self.snapshots.latest(server.name)
         if latest is not None:
-            change = await self.collector.changed_since(server, latest)
+            change = await self._change(server, latest)
             if change is None:
                 return latest
             # The name and the sign only: never an address or a line of the server's logs.
             logger.info("Collecting %s again: %s", server.name, change)
-        snapshot = await self.collector.collect(server, scheduled=True)
-        self.snapshots.save(snapshot)
+        return self._kept(await self._collected(server, scheduled=True))
+
+    async def _change(self, server: Server, latest: Snapshot) -> ServerChange | None:
+        try:
+            return await self.collector.changed_since(server, latest)
+        except DatabaseError:
+            raise
+        except Exception as error:  # noqa: BLE001 - one server must not end the scan of the others.
+            return ServerChange(ServerChangeKind.NOT_CONFIRMED, type(error).__name__)
+
+    async def _collected(self, server: Server, *, scheduled: bool) -> Snapshot:
+        try:
+            return await self.collector.collect(server, scheduled=scheduled)
+        except DatabaseError:
+            raise
+        except Exception as error:  # noqa: BLE001 - one server must not end the scan of the others.
+            return _failed(server.name, datetime.now(UTC), error)
+
+    def _kept(self, snapshot: Snapshot) -> Snapshot:
+        """Save a snapshot. One the database refuses is replaced by one that says so."""
+        try:
+            self.snapshots.save(snapshot)
+        except DatabaseError:
+            raise
+        except Exception as error:  # noqa: BLE001 - one server must not end the scan of the others.
+            snapshot = _failed(snapshot.server, snapshot.collected_at, error)
+            self.snapshots.save(snapshot)
         return snapshot
 
     async def _evaluate(self, snapshots: list[Snapshot]) -> list[ServerReport]:
@@ -116,5 +152,25 @@ class Scanner:
         except AdvisoryError as error:
             outdated = (Unknown("advisories", UnknownReason.ADVISORIES_OUTDATED, str(error)),)
         # Every check runs a program (CHK-03). In a thread, the web page answers meanwhile.
-        reports = [await asyncio.to_thread(self.evaluator.evaluate, each) for each in snapshots]
+        reports = [await asyncio.to_thread(self._report, each) for each in snapshots]
         return [replace(report, unknowns=report.unknowns + outdated) for report in reports]
+
+    def _report(self, snapshot: Snapshot) -> ServerReport:
+        try:
+            return self.evaluator.evaluate(snapshot)
+        except DatabaseError:
+            raise
+        except Exception as error:  # noqa: BLE001 - one server must not end the scan of the others.
+            logger.warning("Could not judge %s (%s)", snapshot.server, type(error).__name__)
+            unknown = Unknown("verdicts", UnknownReason.CHECK_FAILED, type(error).__name__)
+            return ServerReport(
+                snapshot.server, unknowns=(unknown,), collected_at=snapshot.collected_at
+            )
+
+
+def _failed(server: str, at: datetime, error: Exception) -> Snapshot:
+    """A snapshot that says it could not be taken. Only the type of the error is kept: its message
+    may hold text from the server or a secret."""
+    logger.warning("Could not take a snapshot of %s (%s)", server, type(error).__name__)
+    unknown = Unknown("snapshot", UnknownReason.COLLECTION_FAILED, type(error).__name__)
+    return Snapshot(server, at, inventory=Inventory(unknowns=(unknown,)))

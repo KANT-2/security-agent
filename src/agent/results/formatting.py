@@ -4,6 +4,7 @@ from datetime import UTC
 from agent.results.check_result import CheckResult
 from agent.results.finding import Finding
 from agent.results.fix_status import FixStatus
+from agent.results.plain_text import one_line
 from agent.results.server_report import ServerReport
 from agent.results.status import Status
 from agent.results.unknown import Unknown
@@ -14,7 +15,7 @@ def format_report(report: ServerReport) -> str:
 
     Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04), and
     then the software nothing here can check (CHK-07). Show when the snapshot was collected, and
-    the version of each check.
+    the version of each check. Each line stays one line, whatever a server named its files (SEC-06).
     """
     if report.collected_at is None:
         taken = "no snapshot"
@@ -47,7 +48,7 @@ def format_report(report: ServerReport) -> str:
     if report.not_covered:
         lines += ["", "Not checked:"]
         lines += [f"  {_not_covered(item)}" for item in report.not_covered]
-    return "\n".join(lines)
+    return "\n".join(one_line(line) for line in lines)
 
 
 def _by_package(findings: list[Finding]) -> list[list[Finding]]:

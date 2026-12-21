@@ -48,3 +48,24 @@ def test_unidentified_system_is_unknown(exit_code, stdout):
     with pytest.raises(UnknownError) as raised:
         _detect(exit_code, stdout)
     assert raised.value.unknown.reason is UnknownReason.COLLECTION_FAILED
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        "ID=debian\nVERSION_ID=" + "1" * 5000,
+        'ID="de bian"\nVERSION_ID=12',
+        "ID=debian\nVERSION_ID=1\x002",
+    ],
+)
+def test_a_malformed_id_is_no_distribution(release):
+    """SEC-06: os-release(5) allows few characters, and the version is read as a number."""
+    with pytest.raises(UnknownError) as raised:
+        _detect(0, f"6.1.0\n{release}\n")
+    assert raised.value.unknown.detail == "os-release holds a malformed ID"
+
+
+def test_the_name_and_kernel_shown_are_one_line():
+    system = _detect(0, 'x\x1b[2J\nID=debian\nVERSION_ID=12\nPRETTY_NAME="' + "D\x07" * 500 + '"\n')
+    assert system.running_kernel == "x\ufffd[2J"
+    assert system.label.isprintable() and len(system.label) == 200

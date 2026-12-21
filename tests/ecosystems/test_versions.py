@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from agent.ecosystems import get_ecosystem
 from agent.ecosystems.apk_version import compare_apk
 from agent.ecosystems.composer_version import compare_composer
 from agent.ecosystems.dpkg_version import compare_dpkg
@@ -262,3 +263,67 @@ def test_composer_refuses_a_version_built_to_backtrack_at_once():
     with pytest.raises(ValueError):
         compare_composer("1.0.0-beta" + "1" * 24 + "x", "1.0.0")
     assert time.monotonic() - started < 1
+
+
+UNITS = (
+    "+",
+    "+a",
+    "1",
+    "0",
+    ".0",
+    "0.",
+    "-1",
+    "a",
+    "~",
+    "^",
+    ".",
+    "-",
+    "_",
+    ".a1",
+    "_p",
+    "-r1",
+    ":1",
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Debian:12", "Red Hat:enterprise_linux:9", "Alpine:v3.20"]
+    + ["PyPI", "npm", "RubyGems", "Packagist", "NuGet"],
+)
+def test_the_longest_version_a_snapshot_keeps_is_compared_at_once(name):
+    """SEC-06: a server chooses its versions, and a slow comparison stops the whole agent.
+
+    A snapshot keeps versions of 256 bytes at most (Package.plain).
+    """
+    compare = get_ecosystem(name).compare
+    started = time.monotonic()
+    for unit in UNITS:
+        for start in ("", "1.0"):
+            for end in ("", " ", "!"):
+                version = (start + unit * 256)[: 256 - len(end)] + end
+                try:
+                    compare(version, "1.0")
+                    compare(version, version)
+                except ValueError:
+                    pass  # Not a version, which is told as one that cannot be compared.
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("compare", "version"),
+    [(compare_composer, "1.0" + "+" * 200_000 + " "), (compare_rubygems, "1" + ".0" * 100_000)],
+)
+def test_time_grows_no_faster_than_the_length(compare, version):
+    """Vulnerability data has versions too, and nothing limits their length."""
+    started = time.monotonic()
+    try:
+        compare(version, "1.0")
+    except ValueError:
+        pass
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("version", ["1.0+build", "1.0+a+b", "v1.0+20130313144700"])
+def test_composers_build_metadata_does_not_count(version):
+    assert order(compare_composer, version, "1.0") == 0

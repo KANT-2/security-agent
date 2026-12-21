@@ -35,6 +35,7 @@ def collect(monkeypatch):
     """The only package collector. Set `return_value` or `side_effect`."""
     collector = create_autospec(PackageCollector, instance=True)
     collector.supports.return_value = True
+    collector.label = "fake packages"
     collector.collect.return_value = Inventory()
     monkeypatch.setattr("agent.packages.registry.COLLECTORS", {"fake": collector})
     return collector.collect
@@ -232,3 +233,52 @@ def test_every_distribution_collector_has_an_ecosystem():
 
 def _raise(error):
     raise error
+
+
+def test_packages_that_cannot_be_kept_are_counted(collector, servers, system, collect, probe):
+    """SEC-06, CHK-04: a server chooses these texts. One bad package costs no other package."""
+    good = Package("npm", "lodash", "4.17.20", "/srv/내 앱/node_modules")
+    bad = [
+        Package("npm", "x", "1.0\nweb1: ok", "/srv"),
+        Package("npm", "x\x00", "1.0", "/srv"),
+        Package("npm", "x" * 257, "1.0", "/srv"),
+        Package("npm", "x", "1" * 257, "/srv"),
+        Package("npm", "x", "1.0", "/srv" * 400),
+        Package("npm", "x", "1.0", "/srv/\u202e"),
+    ]
+    collect.return_value = Inventory((*bad, good), kernels=("6.1.0-21-amd64", "6\n1"))
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.inventory.packages == (good,)
+    assert snapshot.inventory.kernels == ("6.1.0-21-amd64",)
+    [unknown] = snapshot.inventory.unknowns
+    assert (unknown.subject, unknown.reason) == ("fake packages", UnknownReason.INCOMPLETE)
+    assert unknown.detail == "7 packages have a name, version or place that cannot be used"
+
+
+def test_a_server_with_too_many_packages_is_incomplete(
+    collector, servers, system, collect, probe, monkeypatch
+):
+    monkeypatch.setattr("agent.snapshots.collector.MOST_PACKAGES", 2)
+    packages = tuple(Package("npm", f"p{n}", "1.0", "/srv") for n in range(3))
+    collect.return_value = Inventory(packages)
+    probe.read.return_value = False
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.inventory.packages == packages[:2]
+    assert [u.detail for u in snapshot.inventory.unknowns] == [
+        "the server has more than 2 packages"
+    ]
+
+
+@pytest.mark.parametrize("value", ["no\x00", "a\nb", "a" * 4097, ("ok", "a\u2028b")])
+def test_text_that_is_not_one_line_is_not_kept_as_a_fact(
+    collector, servers, system, collect, probe, value
+):
+    """SEC-06: the database cannot save some of it, and all of it could pose as other lines."""
+    many = isinstance(value, tuple)
+    banner = FactSpec("ssh.banner", "file", "/etc/issue", FactType.TEXT, many=many, reason="test")
+    collector.catalog.all.return_value = [banner]
+    probe.read.return_value = value
+    snapshot = asyncio.run(collector.collect(servers.get("web1")))
+    assert snapshot.facts == {}
+    assert snapshot.missing[banner.name].reason is UnknownReason.COLLECTION_FAILED

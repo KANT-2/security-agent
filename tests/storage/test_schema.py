@@ -22,3 +22,27 @@ def test_every_migration_is_reached_from_the_first():
 def test_identifiers_in_grants_must_be_plain(name):
     with pytest.raises(ValueError, match="Not a plain identifier"):
         grant_log(name, "app")
+
+
+def test_functions_with_the_owners_rights_look_temporary_tables_up_last(postgres):
+    """SEC-06: Postgres looks there first unless told, so the caller's table would stand in."""
+    with psycopg.connect(postgres.owner_url) as owner:
+        functions = owner.execute(
+            "SELECT p.proname, p.proconfig FROM pg_proc p"
+            " JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE p.prosecdef AND n.nspname = 'public'"
+        ).fetchall()
+    assert "agent_ensure_partitions" in [name for name, _ in functions]
+    for name, settings in functions:
+        [path] = [s for s in settings or [] if s.startswith("search_path=")]
+        assert path.endswith(", pg_temp"), name
+
+
+def test_the_app_role_cannot_have_partitions_made_for_a_table_of_its_own(postgres):
+    """The function reads the real list of tables, whatever the session made."""
+    with psycopg.connect(postgres.app_url) as app:
+        app.execute("CREATE TEMPORARY TABLE partitioned_tables (name text)")
+        app.execute("INSERT INTO partitioned_tables VALUES ('no_such_table')")
+        app.execute("GRANT SELECT ON partitioned_tables TO PUBLIC")
+        assert app.execute("SELECT agent_ensure_partitions(0)").fetchone() == (0,)
+        app.rollback()

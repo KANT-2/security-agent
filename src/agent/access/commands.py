@@ -24,6 +24,10 @@ UNMANAGED_TIMEOUT_SECONDS = 30.0
 # How long each library search may take (VUL-03). Places it has not reached by then are reported.
 LIBRARY_SEARCH_SECONDS = 300
 
+# The most a library search may print, in bytes (SEC-06). The searches that read files print up to
+# 1 MiB of each, and a server with many projects has tens of thousands of small ones.
+LIBRARY_SEARCH_OUTPUT = 64 * 1024 * 1024
+
 # The time limit of reading what tells whether a snapshot can still be trusted: the server's clock,
 # its boot and its package database (CHK-06, SEC-03).
 SERVER_STATE_TIMEOUT_SECONDS = 10.0
@@ -140,8 +144,10 @@ def list_unmanaged_software() -> ReadCommand:
     - containers: a container runtime's directory or socket that exists.
     - snap, flatpak: the file name of an installed snap, the name of an installed flatpak.
     Names come only from these fixed places, and the script is fixed: no value is put into it.
+    Control characters are taken out of the names, so a name cannot pose as another line (SEC-06).
     """
     script = r"""
+show() { printf '%s\t%s\n' "$1" "$(printf '%s' "$2" | tr -d '\000-\037\177')"; }
 owned() {
   if command -v dpkg-query >/dev/null 2>&1; then dpkg-query --search "$1" >/dev/null 2>&1
   elif command -v rpm >/dev/null 2>&1; then rpm --query --file "$1" >/dev/null 2>&1
@@ -150,16 +156,16 @@ owned() {
 }
 for path in /opt/* /usr/local/bin/* /usr/local/sbin/*; do
   { [ -e "$path" ] || [ -L "$path" ]; } || continue
-  owned "$path" || printf 'unmanaged\t%s\n' "$path"
+  owned "$path" || show unmanaged "$path"
 done
 for path in /var/lib/docker /var/lib/containers /run/containerd/containerd.sock; do
-  if [ -e "$path" ]; then printf 'containers\t%s\n' "$path"; fi
+  if [ -e "$path" ]; then show containers "$path"; fi
 done
 for path in /var/lib/snapd/snaps/*.snap; do
-  if [ -e "$path" ]; then printf 'snap\t%s\n' "${path##*/}"; fi
+  if [ -e "$path" ]; then show snap "${path##*/}"; fi
 done
 for path in /var/lib/flatpak/app/*; do
-  if [ -e "$path" ]; then printf 'flatpak\t%s\n' "${path##*/}"; fi
+  if [ -e "$path" ]; then show flatpak "${path##*/}"; fi
 done
 true
 """
@@ -229,6 +235,11 @@ def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     root, #searched<tab><root> is printed, so roots the time limit cut off can be told. Errors of
     find, such as directories it may not read, are printed as find prints them. The roots come from
     the server registration and reach the script as arguments, never as code (CHK-06).
+
+    Anyone with an account on the server can name files, and a line break or a record separator in a
+    name would pose as other lines of the output. So a directory with a control character in its
+    name is not entered, nor a file named so read or listed: #skipped is printed for each, without
+    the name (SEC-06). Mount points with such names, which /proc/mounts escapes, are skipped too.
     """
     roots = tuple(roots)
     if not all(root.startswith("/") for root in roots):
@@ -236,7 +247,11 @@ def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
         raise ValueError("Library roots must be absolute paths")
     script = _SEARCH.replace("NETWORK_FILESYSTEMS", _NETWORK_FILESYSTEMS).replace("PLACE", place)
     arguments = ("nice", "-n", "19", "timeout", str(LIBRARY_SEARCH_SECONDS), "sh", "-c", script)
-    return ReadCommand((*arguments, "sh", *roots), LIBRARY_SEARCH_SECONDS + 10)
+    return ReadCommand(
+        (*arguments, "sh", *roots),
+        LIBRARY_SEARCH_SECONDS + 10,
+        most_output=LIBRARY_SEARCH_OUTPUT,
+    )
 
 
 # File systems of network drives, which library searches leave out (VUL-03).
@@ -251,13 +266,15 @@ for root in "$@"; do
       function under(path, dir) { return dir == "/" || path == dir || index(path, dir "/") == 1 }
       { mount = $2; gsub(/\\040/, " ", mount) }
       under(root, mount) && length(mount) >= length(best) { best = mount; fs = $3 }
-      mount != root && under(mount, root) { print ($3 ~ netfs ? "#network\t" : "") mount }
+      mount != root && under(mount, root) {
+        print (index(mount, "\\") ? "#skipped" : ($3 ~ netfs ? "#network\t" : "") mount)
+      }
       END { print (fs ~ netfs ? "#network\t" : "") root }
     ' /proc/mounts 2>/dev/null) || places=$root
     [ -n "$places" ] || places=$root
     printf '%s\n' "$places" | while IFS= read -r place; do
       case "$place" in
-        '#network'*) printf '%s\n' "$place" ;;
+        '#'*) printf '%s\n' "$place" ;;
         *) PLACE ;;
       esac
     done
@@ -266,23 +283,37 @@ for root in "$@"; do
 done
 """
 
-_PYTHON_PLACE = r"""LC_ALL=C find "$place" -xdev \
+
+def _skipping(*names: str) -> str:
+    """The start of each find expression, which leaves out names with a control character.
+
+    It prints #skipped for what could hide a library: a directory, or a file with a name the search
+    looks for. Other files with such names hide nothing.
+    """
+    hiding = " -o ".join(("-type d", *(f"-name '{name}'" for name in names)))
+    return rf"-name '*[[:cntrl:]]*' \( {hiding} \) -prune -exec echo '#skipped' \; -o"
+
+
+_PYTHON_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP \
             \( -name '*.dist-info' -o -name '*.egg-info' \) -print -prune 2>&1 |
           while IFS= read -r line; do
             case "$line" in
               /usr/lib/python3*/*|/usr/lib64/python3*/*)
-                printf '%s\t%s\n' "$line" "$(head -n 1 "$line/INSTALLER" 2>/dev/null)" ;;
+                printf '%s\t%s\n' "$line" \
+                  "$(head -c 64 "$line/INSTALLER" 2>/dev/null | tr -cd 'A-Za-z0-9\n' | head -n 1)" ;;
               *) printf '%s\n' "$line" ;;
             esac
-          done"""
+          done""".replace("SKIP", _skipping("*.dist-info", "*.egg-info"))
 
 # Prints the file $file between two record separators: its path, then at most 1 MiB of it, with no
-# record separator in it.
+# record separator in it. Reading a named pipe would wait for a writer until the time limit, so of
+# anything but a file, or a link to one, only the path is printed.
 _PRINT_FILE = r"""printf '\036%s\n' "$file"
-            head -c 1048576 "$file" 2>/dev/null | tr -d '\036'
+            if [ -f "$file" ]; then head -c 1048576 "$file" 2>/dev/null | tr -d '\036'; fi
             printf '\n\036\n'"""
 
-_NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_modules/*' -print 2>&1 |
+_NPM_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP \
+            -name package.json -path '*/node_modules/*' -print 2>&1 |
           while IFS= read -r file; do
             case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
             dir=${file%/package.json}; parent=${dir%/*}
@@ -292,9 +323,10 @@ _NPM_PLACE = r"""LC_ALL=C find "$place" -xdev -name package.json -path '*/node_m
               *) continue ;;
             esac
             PRINT_FILE
-          done""".replace("PRINT_FILE", _PRINT_FILE)
+          done""".replace("SKIP", _skipping()).replace("PRINT_FILE", _PRINT_FILE)
 
-_RUBY_PLACE = r"""LC_ALL=C find "$place" -xdev -name '*.gemspec' -path '*/specifications/*' -print 2>&1 |
+_RUBY_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP \
+            -name '*.gemspec' -path '*/specifications/*' -print 2>&1 |
           while IFS= read -r line; do
             case "$line" in
               /usr/lib/ruby/*/specifications/*)
@@ -306,20 +338,20 @@ _RUBY_PLACE = r"""LC_ALL=C find "$place" -xdev -name '*.gemspec' -path '*/specif
                 fi ;;
               *) printf '%s\n' "$line" ;;
             esac
-          done"""
+          done""".replace("SKIP", _skipping("*.gemspec"))
 
-_PHP_PLACE = r"""LC_ALL=C find "$place" -xdev -name installed.json \
-            -path '*/vendor/composer/installed.json' -print 2>&1 |
+_PHP_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP \
+            -name installed.json -path '*/vendor/composer/installed.json' -print 2>&1 |
           while IFS= read -r file; do
             case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
             PRINT_FILE
-          done""".replace("PRINT_FILE", _PRINT_FILE)
+          done""".replace("SKIP", _skipping()).replace("PRINT_FILE", _PRINT_FILE)
 
-_DOTNET_PLACE = r"""LC_ALL=C find "$place" -xdev -name '*.deps.json' -print 2>&1 |
+_DOTNET_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP -name '*.deps.json' -print 2>&1 |
           while IFS= read -r file; do
             case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
             PRINT_FILE
-          done""".replace("PRINT_FILE", _PRINT_FILE)
+          done""".replace("SKIP", _skipping("*.deps.json")).replace("PRINT_FILE", _PRINT_FILE)
 
 
 def server_state() -> ReadCommand:
