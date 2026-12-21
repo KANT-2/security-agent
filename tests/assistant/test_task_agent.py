@@ -269,6 +269,16 @@ def test_each_run_is_logged_with_its_task_outcome_and_tokens(agent, add_model, c
     assert "10.0.0.1" not in caplog.text
 
 
+def test_the_run_log_lists_the_calls_asked_for_even_when_not_run(agent, add_model, caplog):
+    """The run ended before the tool ran (#142 review), and the log still names what was asked."""
+    caplog.set_level(logging.INFO, logger="agent.runs")
+    reply = AIMessage("", tool_calls=[{"name": "rm_rf", "args": {}, "id": "1"}])
+    assert run(agent(add_model("a", reply))).kind is TaskResultKind.INVALID
+    [line] = [json.loads(r.getMessage()) for r in caplog.records if r.name == "agent.runs"]
+    assert line["tools"] == ["rm_rf"]
+    assert line["outcome"] == "invalid"
+
+
 def test_neither_the_address_nor_the_name_of_a_server_is_sent(agent, add_model):
     """AGT-05: the model gets vulnerability data and facts only, no server name or address."""
     run(agent(add_model("a", answer())), input="Found on 10.0.0.1")
