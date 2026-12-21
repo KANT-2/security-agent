@@ -86,6 +86,10 @@ OSV가 쓰는 이름을 따른다.
 - CISA KEV 목록(CVE 번호만)은 분류 명령이 받아 데이터 폴더의 `kev.json`에 받은 시각과 함께 둔다. 요청에는 아무 정보도 들어가지 않는다. 정기 점검은 받지 않는다.
 - 2026-12-16 기준 압축본은 Debian 92MB, Ubuntu 956MB, Red Hat 31MB, SUSE 53MB, Alpine 10MB다. Debian 12, Debian 9, Alpine 3.20을 받은 DB는 22MB였다.
 
+### NVD (#108)
+
+OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴더의 `nvd.db`에 받아 둔다. 처음 저장하는 데 몇 분이 걸리고 그동안 파일이 잠기므로, 점검이 쓰는 `advisories.db`와 나눴다. 받기와 저장은 [NVD로 대조하기](nvd-matching.md#자료-받기와-저장)에 있다. 아직 대조하지 않으므로 점검이 받지 않고, `vuln-agent nvd update`로만 받는다.
+
 ## 대조
 
 - 레코드마다, 같은 판의 OSV 생태계(저장소, 모듈, Ubuntu Pro)마다 나온 항목이 모두 설치된 버전을 포함할 때만 취약하다.

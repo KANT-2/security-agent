@@ -16,7 +16,7 @@ from langgraph.checkpoint.base import empty_checkpoint
 
 from agent import cli
 from agent.access import HostKey, OperatingSystem, commands, render_sudo_rules
-from agent.advisories import OsvClient
+from agent.advisories import AdvisoryError, OsvClient
 from agent.application import Application
 from agent.assistant import PostedResult
 from agent.assistant.task_agent import ANSWER_TOOL
@@ -1041,3 +1041,19 @@ def test_a_bug_in_a_lookup_is_not_shown_as_a_refusal(app, run, remediation, monk
     monkeypatch.setattr(app.remediation, "impact", Mock(side_effect=KeyError("x")))
     with pytest.raises(KeyError):
         run("impact", "CVE-2024-6387")
+
+
+def test_nvd_update_tells_what_it_kept_and_the_source(app, run, capsys, monkeypatch):
+    monkeypatch.setattr(app.nvd_updater, "update", AsyncMock(return_value=["2026", "modified"]))
+    monkeypatch.setattr(app.nvd, "count", lambda: 3)
+    assert run("nvd", "update") == 0
+    out = capsys.readouterr().out
+    assert "downloaded 2 files, and 3 CVEs with an application CPE are kept" in out
+    assert "not endorsed or certified by the NVD" in out
+
+
+def test_nvd_update_failure_is_printed_without_a_traceback(app, run, capsys, monkeypatch):
+    failure = AdvisoryError("Could not download the NVD modified data: HTTP 503")
+    monkeypatch.setattr(app.nvd_updater, "update", AsyncMock(side_effect=failure))
+    assert run("nvd", "update") == 1
+    assert capsys.readouterr().err == f"vuln-agent: {failure}\n"
