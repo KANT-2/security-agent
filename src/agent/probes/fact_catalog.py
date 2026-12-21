@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import psycopg
 
 from agent.access import KERNEL_SETTING, SERVICE_NAME, commands
@@ -49,17 +51,18 @@ class FactCatalog:
 
         Invalid means: an unknown probe, TEXT without a reason, CHOICE without choices, a parser or
         a key other than an attribute on a secret file (`FactSpec.secret`), a name that was ever
-        used, or an attribute of a file or a state of a service of another shape than the probe
-        reads.
+        used, an attribute of a file or a state of a service of another shape than the probe
+        reads, or an entry not read as root that only root can read.
         """
         _validate(spec)
+        _validate_root(spec)
         self._insert(spec, "accepted", actor)
 
     def propose(self, spec: FactSpec) -> None:
         """Keep a fact proposed by the model until an administrator decides on it.
 
         It is not collected before it is accepted. Raises FactError on the same grounds as `add`,
-        or if it asks for root: only `accept` grants that.
+        but for root: a proposal that asks for it is refused, as only `accept` grants that.
         """
         _validate(spec)
         if spec.root:
@@ -73,8 +76,12 @@ class FactCatalog:
     def accept(self, name: str, *, root: bool = False, actor: int | None = None) -> None:
         """Move a proposal into the catalog, reading it as root if `root` (SRV-05).
 
-        Raises FactError if there is no such proposal.
+        Raises FactError if there is no such proposal, or if only root can read it and `root` is
+        not set: it would never be read, and an accepted entry cannot be changed.
         """
+        for spec in self.proposals():
+            if spec.name == name:
+                _validate_root(replace(spec, root=root))
         self._decide(name, "accepted", root, actor)
 
     def reject(self, name: str, *, actor: int | None = None) -> None:
@@ -171,6 +178,14 @@ def _validate(spec: FactSpec) -> None:
         _validate_sshd(spec)
     if spec.probe == "kernel":
         _validate_kernel(spec)
+
+
+def _validate_root(spec: FactSpec) -> None:
+    """An entry in the catalog that only root can read is marked root (SRV-05)."""
+    if get_probe(spec.probe).root_only and not spec.root:
+        raise FactError(
+            f"{spec.name!r} can be read only as root: without --root it would never be read"
+        )
 
 
 def _validate_http(spec: FactSpec) -> None:

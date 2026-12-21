@@ -7,6 +7,8 @@ from agent.probes.fact_spec import FactSpec, Value
 class Probe(ABC):
     name: str
     label: str
+    # Whether it reads only as root: an entry not marked root would never be read (SRV-05).
+    root_only: bool = False
 
     @abstractmethod
     async def read(self, target: Target, spec: FactSpec) -> Value:

@@ -163,7 +163,7 @@ vuln-agent check dismiss ports 2
 # LLM이 제안한 수집 항목을 받아들이거나 거절합니다.
 vuln-agent fact list
 vuln-agent fact accept rsync.running
-# sshd 설정은 root로만 읽으므로 --root를 붙입니다. 빼면 읽지 못하고, 받아들인 항목은 바꾸거나 지울 수 없습니다.
+# sshd 설정은 root로만 읽으므로 --root를 붙입니다. 빼면 거부합니다. 받아들인 항목은 바꾸거나 지울 수 없습니다.
 vuln-agent fact accept sshd.log_level --root
 vuln-agent fact reject NAME
 
