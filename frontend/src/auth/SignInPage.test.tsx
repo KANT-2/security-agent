@@ -76,9 +76,9 @@ it('asks to sign in first, then opens the chat with signing out (WEB-01)', async
 })
 
 it.each([
-  ['000000', '로그인 이름, 비밀번호 또는 코드가 맞지 않습니다.'],
+  ['000000', '로그인 이름, 비밀번호 또는 코드가 맞지 않습니다. 다시 확인해 주세요.'],
   ['111111', '관리자가 아직 가입을 승인하지 않았습니다.'],
-  ['222222', '실패가 많아 잠시 막았습니다. 15분 뒤에 다시 하세요.'],
+  ['222222', '여러 번 틀려서 잠시 막았습니다. 15분 뒤에 다시 시도해 주세요.'],
 ])('says why signing in was refused in its own words (%s)', async (code, said) => {
   serve()
   render(<App />)
@@ -192,6 +192,54 @@ it('sets a new password and app with a setup code from #/set-up', async () => {
   expect(sent(fetch, '/api/auth/set-up')).toEqual([
     { login: 'kim', password: 'staple of another horse', token: 'sealed', code: '654321', setup_code: 'qx7m-2kpd-w9rt-hc4n' },
   ])
+})
+
+/** Signing up or setting up, to the point where the app's first code is sent and refused. */
+async function sendFirstCode(refused: () => Response | Promise<Response>, screen_: 'sign-up' | 'set-up' = 'sign-up') {
+  const fetch = serve()
+  const usual = fetch.getMockImplementation()
+  fetch.mockImplementation(async (path, init) => (path === `/api/auth/${screen_}` ? refused() : usual!(path, init)))
+  window.history.replaceState(null, '', `/#/${screen_}`)
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('로그인 이름'), 'kim')
+  if (screen_ === 'set-up') await userEvent.type(screen.getByLabelText('설정 코드'), 'QX7M-2KPD-W9RT-HC4N')
+  await userEvent.type(screen.getByLabelText(screen_ === 'set-up' ? '새 비밀번호' : '비밀번호'), 'correct horse battery')
+  await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'correct horse battery')
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  await userEvent.type(await screen.findByLabelText('앱에 나온 코드'), '654321')
+  await userEvent.click(screen.getByRole('button', { name: '확인' }))
+  return screen.findByRole('alert')
+}
+
+it('says in its own words that the code of the authenticator app is wrong, and what to do', async () => {
+  const alert = await sendFirstCode(() =>
+    json({ detail: "The code does not match the authenticator app: check the app's time", code: 'code_mismatch' }, 400),
+  )
+  expect(alert).toHaveTextContent(/^인증 코드가 맞지 않습니다\. .*6자리 코드를 다시 넣어 주세요\..*날짜와 시간/)
+  expect(alert).not.toHaveTextContent(/[Tt]he code/)
+  // The app stays on the page, to try the next code.
+  expect(screen.getByLabelText('앱에 나온 코드')).toHaveValue('')
+})
+
+it('goes back to the login name when it is taken, with what was typed still there', async () => {
+  const alert = await sendFirstCode(() => json({ detail: "The login 'kim' is taken", code: 'login_taken' }, 400))
+  expect(alert).toHaveTextContent('이미 쓰고 있는 로그인 이름입니다. 다른 이름을 넣어 주세요.')
+  expect(screen.getByLabelText('로그인 이름')).toHaveValue('kim')
+  expect(screen.getByLabelText('비밀번호')).toHaveValue('correct horse battery')
+})
+
+it('goes back to the setup code when it is wrong', async () => {
+  const alert = await sendFirstCode(
+    () => json({ detail: 'The login, password or code is wrong', outcome: 'wrong' }, 401),
+    'set-up',
+  )
+  expect(alert).toHaveTextContent('로그인 이름이나 설정 코드가 맞지 않습니다.')
+  expect(screen.getByLabelText('설정 코드')).toHaveValue('QX7M-2KPD-W9RT-HC4N')
+})
+
+it('says the reason of the server when the page has no words for it', async () => {
+  const alert = await sendFirstCode(() => json({ detail: 'Something new' }, 400))
+  expect(alert).toHaveTextContent('처리하지 못했습니다. Something new')
 })
 
 it('goes back to signing in when a session ends', async () => {

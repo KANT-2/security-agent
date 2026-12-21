@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from agent.application import Application
 from agent.users import SETUP_CODE_LIFETIME, User
 from agent.web.page_access import PageAccess
+from agent.web.page_error import PageError
 from agent.web.role_choice import RoleChoice
 from agent.web.setup_code_info import SetupCodeInfo
 from agent.web.user_summary import UserSummary
@@ -24,7 +25,7 @@ def user_router(application: Application, access: PageAccess) -> APIRouter:
     def actor(user: Annotated[User | None, Depends(access.admin)]) -> int:
         # In development without an administrator nobody can stand for one.
         if user is None:
-            raise HTTPException(403, NO_ADMIN)
+            raise PageError(403, NO_ADMIN, code="no_admin")
         return user.id
 
     Actor = Annotated[int, Depends(actor)]

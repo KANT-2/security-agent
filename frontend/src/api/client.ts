@@ -1,3 +1,5 @@
+import i18n from '../i18n/i18n'
+import { explain } from './explain'
 import type { components } from './schema'
 
 export type ModelSummary = components['schemas']['ModelSummary']
@@ -30,20 +32,45 @@ export type SetupCodeInfo = components['schemas']['SetupCodeInfo']
 // The server refuses changes without this header, which other sites cannot send (CSRF).
 const GUARD = { 'X-Vuln-Agent': '1' }
 
+/**
+ * A request that failed. The message is the page's own sentence for it, or the server's words when
+ * the page has none.
+ */
 export class ApiError extends Error {
+  /** 0 when no answer came. */
   readonly status: number
+  /** The message is a whole sentence of the page: it needs nothing said before it. */
+  readonly explained: boolean
+  /** What happened, as the server names it. */
+  readonly code: string | null
   /** Why signing in was refused (wrong, locked, pending, disabled), for the page to say in its words. */
   readonly outcome: string | null
 
-  constructor(status: number, message: string, outcome: string | null = null) {
+  constructor(
+    status: number,
+    message: string,
+    { explained = false, code = null, outcome = null }: { explained?: boolean; code?: string | null; outcome?: string | null } = {},
+  ) {
     super(message)
     this.status = status
+    this.explained = explained
+    this.code = code
     this.outcome = outcome
   }
 }
 
+/** Wait for the network. When it fails, the browser's own words are in English: say it here. */
+export async function reached<T>(waiting: Promise<T>): Promise<T> {
+  try {
+    return await waiting
+  } catch (e) {
+    if (e instanceof TypeError) throw new ApiError(0, i18n.t('errors.network'), { explained: true })
+    throw e
+  }
+}
+
 export async function getJson<T>(path: string): Promise<T> {
-  return parse<T>(await fetch(path))
+  return parse<T>(await reached(fetch(path)))
 }
 
 export async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
@@ -51,7 +78,7 @@ export async function postJson<T>(path: string, body: unknown = {}): Promise<T> 
 }
 
 export async function deleteJson(path: string): Promise<void> {
-  const response = await fetch(path, { method: 'DELETE', headers: GUARD })
+  const response = await reached(fetch(path, { method: 'DELETE', headers: GUARD }))
   if (!response.ok) throw await apiError(response)
 }
 
@@ -69,12 +96,14 @@ export async function postStream(path: string, body: unknown, signal?: AbortSign
 }
 
 function post(path: string, body: unknown, signal?: AbortSignal) {
-  return fetch(path, {
-    method: 'POST',
-    headers: { ...GUARD, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  })
+  return reached(
+    fetch(path, {
+      method: 'POST',
+      headers: { ...GUARD, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  )
 }
 
 async function parse<T>(response: Response): Promise<T> {
@@ -88,10 +117,13 @@ async function apiError(response: Response): Promise<ApiError> {
     const parsed: unknown = JSON.parse(text)
     if (parsed && typeof parsed === 'object' && 'detail' in parsed) {
       const outcome = 'outcome' in parsed && typeof parsed.outcome === 'string' ? parsed.outcome : null
-      return new ApiError(response.status, String(parsed.detail), outcome)
+      const code = 'code' in parsed && typeof parsed.code === 'string' ? parsed.code : null
+      const words = explain(parsed)
+      return new ApiError(response.status, words ?? String(parsed.detail), { explained: words !== null, code, outcome })
     }
   } catch {
-    // Not JSON: show the text as it is.
+    // Not JSON, so not the agent's answer: a proxy in front of it, whose page says nothing useful.
   }
-  return new ApiError(response.status, text || response.statusText)
+  const { status } = response
+  return new ApiError(status, i18n.t(status >= 500 ? 'errors.down' : 'errors.refused', { status }), { explained: true })
 }

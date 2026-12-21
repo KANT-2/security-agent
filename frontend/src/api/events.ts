@@ -1,4 +1,4 @@
-import type { ServerReport } from './client'
+import { reached, type ServerReport } from './client'
 
 /** A check the model wrote and wants applied. The administrator decides through the check API. */
 export interface ActivationRequest {
@@ -63,7 +63,7 @@ export type ChatEvent =
   | { event: 'activation_request'; data: { requests: PendingRequest[] } }
   | { event: 'model_failure'; data: { kind: string; reason: string } }
   | { event: 'end'; data: { reports: ServerReport[]; stop_reason: string } }
-  | { event: 'error'; data: { detail: string } }
+  | { event: 'error'; data: { detail: string; code?: string } }
 
 /** Read server-sent events from a response as they arrive. */
 export async function* readEvents(response: Response): AsyncGenerator<ChatEvent> {
@@ -71,7 +71,7 @@ export async function* readEvents(response: Response): AsyncGenerator<ChatEvent>
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   for (;;) {
-    const { value, done } = await reader.read()
+    const { value, done } = await reached(reader.read())
     if (done) break
     buffer = (buffer + value).replace(/\r\n?/g, '\n')
     let end = buffer.indexOf('\n\n')

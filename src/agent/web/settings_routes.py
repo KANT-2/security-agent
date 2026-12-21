@@ -1,12 +1,13 @@
 from collections.abc import Sequence
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from agent.application import Application
 from agent.users import User
 from agent.web.chat_routes import NO_USER
 from agent.web.page_access import PageAccess
+from agent.web.page_error import PageError
 from agent.web.result_choice import ResultChoice
 from agent.web.user_settings import UserSettings
 
@@ -29,7 +30,7 @@ def settings_router(
 
     def page_user(user: Annotated[User | None, Depends(page.user)]) -> int:
         if user is None:
-            raise HTTPException(404, NO_USER)
+            raise PageError(404, NO_USER, code="no_admin")
         return user.id
 
     UserId = Annotated[int, Depends(page_user)]

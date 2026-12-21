@@ -1,12 +1,14 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type EnrollmentInfo, postJson, type RecoveryCodes } from '../api/client'
+import { ApiError, type EnrollmentInfo, postJson, type RecoveryCodes } from '../api/client'
 import { AppEnrollment } from './AppEnrollment'
 import { RecoveryCodesView } from './RecoveryCodesView'
 import { refusal } from './refusal'
 
 const SHORTEST = 12
 const LONGEST = 128
+// Refusals of what the first step asked, told only once the app's code is sent.
+const ABOUT_ACCOUNT = new Set(['login_taken', 'login_invalid', 'password_length', 'password_blank'])
 
 type Step =
   | { step: 'account' }
@@ -70,7 +72,14 @@ export function NewCredentials({ mode, onSignIn }: Props) {
       setAgain('')
       setStep({ step: 'codes', codes })
     } catch (e) {
-      throw new Error(refusal(e, t))
+      // Setting up says "wrong" only of the login or the setup code: the app's code has its own words.
+      const wrongSetupCode = mode === 'set-up' && e instanceof ApiError && e.outcome === 'wrong'
+      const message = wrongSetupCode ? t('auth.refused.wrongSetupCode') : refusal(e, t)
+      const aboutAccount = e instanceof ApiError && e.code !== null && ABOUT_ACCOUNT.has(e.code)
+      if (!wrongSetupCode && !aboutAccount) throw new Error(message)
+      // Back to where it can be corrected, with what was typed still there.
+      setStep({ step: 'account' })
+      setError(message)
     }
   }
 

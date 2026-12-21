@@ -34,7 +34,7 @@ class SessionStore:
                 f"SELECT {COLUMNS} FROM users WHERE id = %s FOR SHARE", (user_id,)
             ).fetchone()
             if row is None or user_from_row(row).status is not UserStatus.APPROVED:
-                raise UserError("Only approved users can sign in")
+                raise UserError("Only approved users can sign in", code="not_signed_in")
             connection.execute(
                 "INSERT INTO user_sessions (user_id, token_hash, expires_at)"
                 " VALUES (%s, %s, now() + %s)",
@@ -57,7 +57,7 @@ class SessionStore:
                 (_hash(token),),
             ).fetchone()
         if row is None:
-            raise UserError("Not signed in")
+            raise UserError("Not signed in", code="not_signed_in")
         return user_from_row(row)
 
     def end(self, token: str) -> None:

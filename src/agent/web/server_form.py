@@ -27,12 +27,18 @@ class ServerForm(BaseModel):
         if not NAME.fullmatch(self.name):
             raise ServerError(
                 "A server name is up to 63 letters, digits, dots, dashes and underscores,"
-                " starting with a letter or a digit"
+                " starting with a letter or a digit",
+                code="server_name_invalid",
             )
         # An IPv6 address has two colons or more: one colon is a port after a name.
         if not ADDRESS.fullmatch(self.address) or self.address.count(":") == 1:
-            raise ServerError("Give a host name or an IP address, without brackets or a port")
+            raise ServerError(
+                "Give a host name or an IP address, without brackets or a port",
+                code="server_address_invalid",
+            )
         if not 1 <= self.port <= 65535:
-            raise ServerError("A port is 1 to 65535")
+            raise ServerError("A port is 1 to 65535", code="server_port_invalid")
         if not ACCOUNT.fullmatch(self.user):
-            raise ServerError("Give the name of the scan account on the server")
+            raise ServerError(
+                "Give the name of the scan account on the server", code="server_account_invalid"
+            )

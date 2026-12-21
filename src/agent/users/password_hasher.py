@@ -39,6 +39,6 @@ class PasswordHasher:
 
 def check_password(password: str) -> None:
     if not SHORTEST <= len(password) <= LONGEST:
-        raise UserError(f"A password is {SHORTEST} to {LONGEST} characters")
+        raise UserError(f"A password is {SHORTEST} to {LONGEST} characters", code="password_length")
     if not password.strip():
-        raise UserError("A password cannot be only spaces")
+        raise UserError("A password cannot be only spaces", code="password_blank")

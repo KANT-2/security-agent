@@ -225,6 +225,17 @@ it('puts the message back when the conversation cannot be made', async () => {
   expect(screen.getByLabelText('메시지')).toHaveValue('Is web1 safe?')
 })
 
+it('says in its own words why a turn could not start', async () => {
+  serve((path) => {
+    if (path.endsWith('/messages')) {
+      return sse(['error', { detail: 'This conversation is still answering. Wait for it to finish.', code: 'conversation_busy' }])
+    }
+  })
+  await start()
+  expect(await screen.findByText(/아직 답하고 있습니다\. 답이 끝난 뒤에 다시 시도해 주세요\./)).toBeInTheDocument()
+  expect(screen.queryByText(/still answering/)).toBeNull()
+})
+
 it('shows why a hook stopped the turn', async () => {
   serve((path) => {
     if (path.endsWith('/messages')) return sse(['end', { reports: [], stop_reason: 'Stopped as a duplicate' }])

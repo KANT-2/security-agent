@@ -38,7 +38,8 @@ class ServerStore:
                 # Neither is echoed: either may be an address (SEC-04).
                 raise ServerError(
                     "A server name cannot be the address of a registered server, nor an address"
-                    " the name of one"
+                    " the name of one",
+                    code="server_name_is_address",
                 )
             try:
                 connection.execute(
@@ -56,11 +57,14 @@ class ServerStore:
                     ),
                 )
             except psycopg.errors.UniqueViolation:
-                raise ServerError(f"The name {server.name!r} is already registered") from None
+                raise ServerError(
+                    f"The name {server.name!r} is already registered", code="server_name_taken"
+                ) from None
             except psycopg.errors.CheckViolation:
                 raise ServerError(
                     "A server name is letters, digits, dots, dashes and underscores, and a port"
-                    " is 1 to 65535"
+                    " is 1 to 65535",
+                    code="server_invalid",
                 ) from None
             _record(connection, server.name, "register", actor)
 
@@ -72,7 +76,7 @@ class ServerStore:
             ).fetchone()
         if row is None:
             # The text is not echoed: it may be an address the user typed (SEC-04).
-            raise ServerError("No server is registered under that name")
+            raise ServerError("No server is registered under that name", code="server_missing")
         return _server(row)
 
     def all(self) -> list[Server]:
@@ -88,7 +92,7 @@ class ServerStore:
                 "DELETE FROM servers WHERE name = %s RETURNING name", (name,)
             ).fetchone()
             if row is None:
-                raise ServerError("No server is registered under that name")
+                raise ServerError("No server is registered under that name", code="server_missing")
             _record(connection, name, "remove", actor)
 
 

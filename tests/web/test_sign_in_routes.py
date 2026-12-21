@@ -172,8 +172,13 @@ def test_sign_up_and_set_up_say_what_to_fix(application):
     response = client.post("/api/auth/sign-up", json=short)
     assert response.status_code == 400
     assert "12" in response.json()["detail"]
+    assert response.json()["code"] == "password_length"
+    mistyped = {"login": "kim", "password": PASSWORD, "token": app.token, "code": "12345"}
+    response = client.post("/api/auth/sign-up", json=mistyped)
+    assert (response.status_code, response.json()["code"]) == (400, "code_mismatch")
     other = {"login": "kim", "password": PASSWORD, "token": "not a token", "code": app.now()}
-    assert client.post("/api/auth/sign-up", json=other).status_code == 400
+    response = client.post("/api/auth/sign-up", json=other)
+    assert (response.status_code, response.json()["code"]) == (400, "enrollment_expired")
     # Changes need the page's header, signing in too.
     bare = TestClient(client.app, base_url="https://testserver")
     assert bare.post("/api/auth/enroll", json={"login": "kim"}).status_code == 403
