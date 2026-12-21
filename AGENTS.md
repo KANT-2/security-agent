@@ -7,6 +7,7 @@
 - 모듈 구성과 채우는 순서: [README.md](README.md)
 - 무엇을 왜 만드는지: [docs/requirements/README.md](docs/requirements/README.md)
 - 구조와 그 이유: [docs/design/snapshot.md](docs/design/snapshot.md)
+- 점검의 문법과 뜻: [docs/design/check-language.md](docs/design/check-language.md)
 - 웹 화면의 기술 스택과 구조: [docs/design/web.md](docs/design/web.md)
 
 ## 명령
@@ -63,7 +64,7 @@ ruff check . && ruff format .
 
 추측해서 만들지 말고 사용자에게 묻는다.
 
-- 점검 언어의 문법과 표현 범위 (CHK-03)
+- 점검 언어의 상한 값과 격리, 초안을 돌리는 때([점검 언어 설계](docs/design/check-language.md)의 `정하지 않은 것`)
 - 점검 자동 작성의 주기와 비용 상한 (AGT-05)
 - 그 밖에 요구사항 문서의 `미정 사항`에 있는 것
 

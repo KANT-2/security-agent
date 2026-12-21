@@ -270,12 +270,13 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 2. `ecosystems`, `packages`, `advisories`, `results`, `probes/fact_catalog.py`, `snapshots/snapshot_store.py`: `vuln-agent scan`
 3. `scan`, `checks/check_store.py`: `vuln-agent scheduled-scan`
 4. `assistant`, `remediation`, `web`: 에이전트, 조치 영향 분석, 웹 화면(`vuln-agent web`). 대화, 모델 선택, 점검 활성화와 root 요청, 서버 등록은 웹 화면에서 동작합니다.
-5. `probes`, `CheckLanguage`: 점검 언어를 설계한 뒤에 채웁니다.
+5. `probes`, `CheckLanguage`: [점검 언어 설계](docs/design/check-language.md)대로 채웁니다.
 
 ### 문서
 
 - [요구사항](docs/requirements/README.md): 무엇을 왜 만드는지, 정해진 것과 정해지지 않은 것
 - [스냅숏 설계](docs/design/snapshot.md): 구조와 그 이유
+- [점검 언어 설계](docs/design/check-language.md): 점검의 문법과 뜻, 못 읽은 사실, 취약점과 잇기, Lean 해석기
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
 - [로그인 설계](docs/design/login.md): 비밀번호와 OTP, 복구 코드와 설정 코드, 잠금
 - [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
