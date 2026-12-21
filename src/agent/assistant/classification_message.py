@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from agent.assistant.attempt_kind import AttemptKind
 from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.round_stop import RoundStop
@@ -41,7 +43,8 @@ _FAILURES = {
     AttemptKind.REFUSAL: "refusal",
 }
 
-_LEFT = {
+# Why a round left vulnerabilities for the next one.
+WHY_LEFT = {
     RoundStop.NO_MODEL: (
         "no model is set for classification, or it cannot be created, such as without its key"
     ),
@@ -51,8 +54,11 @@ _LEFT = {
 }
 
 
-def classification_message(classified: ClassifiedEvent) -> str:
+def classification_message(classified: ClassifiedEvent, *, only_new: bool = False) -> str:
     """The result of classifying one event, for the administrator (#67, AGT-05).
+
+    With `only_new` it lists only what this round asked, as a run that repeats every day would
+    otherwise tell every earlier answer again (2026-12-21).
 
     Everything in it comes from code: the kind of the event, the advisory IDs of each answer
     with the registered names of the servers they were found on, the packages and installed
@@ -72,8 +78,17 @@ def classification_message(classified: ClassifiedEvent) -> str:
     """
     event = classified.event
     count = len({storable_text(a.id) for a in (*event.new, *event.kev, *event.malicious)})
-    why = _WHY.get(event.kind, _line(str(event.kind)))
-    groups = [f"Classification after {why}: {_count(count, 'vulnerability', 'vulnerabilities')}."]
+    why = _WHY.get(event.kind, on_one_line(str(event.kind)))
+    found = count_of(count, "vulnerability", "vulnerabilities")
+    groups = [f"Classification after {why}: {found}."]
+    if only_new:
+        groups = [f"Classification after {why}: asked about {classified.result.asked} of {found}."]
+        if unasked := len(classified.without_model):
+            groups.append(
+                f"Not asked ({unasked}): {WHY_LEFT[RoundStop.NO_MODEL]}. Code answers"
+                ' "matching is enough" for them until then.'
+            )
+        classified = classified.of_this_round()
     by_code = {storable_text(advisory_id) for advisory_id in classified.by_code}
     for_now = {storable_text(advisory_id) for advisory_id in classified.without_model}
     by_admin = {storable_text(decision.advisory_id): decision for decision in classified.decided}
@@ -92,28 +107,28 @@ def classification_message(classified: ClassifiedEvent) -> str:
                 items.append(
                     _item(event, advisory_id, _WITHOUT_MODEL if cleaned in for_now else "")
                 )
-        group = _group(f"{title} ({len(items)}){after}:", items)
+        group = group_of(f"{title} ({len(items)}){after}:", items)
         if triage is Triage.NO_FURTHER_CHECK and group:
             group += f"\n{_CHANGEABLE}"
         groups.append(group)
     result = classified.result
     groups.append(
-        _group(
+        group_of(
             f"Unclassified ({len(result.unclassified)}), asked again in the next round:",
             [_failed(event, failed) for failed in result.unclassified],
         )
     )
     groups.append(
-        _group(
+        group_of(
             f"Needs a person ({len(result.needs_person)}), not asked again until the question"
             " changes or an administrator asks again:",
             [_failed(event, failed) for failed in result.needs_person],
         )
     )
-    left = _LEFT.get(result.stopped)
+    left = WHY_LEFT.get(result.stopped)
     reason = f": {left}." if left else "."
     groups.append(
-        _group(
+        group_of(
             f"Not asked ({len(result.not_asked)}){reason} They wait for the next round.",
             [_item(event, advisory_id) for advisory_id in result.not_asked],
         )
@@ -121,21 +136,23 @@ def classification_message(classified: ClassifiedEvent) -> str:
     return "\n\n".join(group for group in groups if group)
 
 
-def _group(title: str, items: list[str]) -> str:
-    return "\n".join((title, *items)) if items else ""
+def group_of(title: str, items: Iterable[str]) -> str:
+    """The title and its lines, or "" if there are none."""
+    lines = list(items)
+    return "\n".join((title, *lines)) if lines else ""
 
 
 def _item(event: AdvisoryEvent, advisory_id: str, note: str = "", *, by: str = "") -> str:
     """One vulnerability on one line: its ID, who decided it, a note, then where it was found."""
-    text = f"- {_line(advisory_id)}"
+    text = f"- {on_one_line(advisory_id)}"
     if by:
-        text += f" (decided by {_line(by)})"
+        text += f" (decided by {on_one_line(by)})"
     if note:
         text += f", {note}"
     # The location is left out: a path can hold an address (SEC-04).
     places = dict.fromkeys(
-        f"{_line(package.server)} ({_line(package.ecosystem)} {_line(package.package)}"
-        f" {_line(package.version)})"
+        f"{on_one_line(package.server)} ({on_one_line(package.ecosystem)} {on_one_line(package.package)}"
+        f" {on_one_line(package.version)})"
         for package in event.affected_by(advisory_id)
     )
     return f"{text}: {', '.join(places)}" if places else text
@@ -145,21 +162,21 @@ def _failed(event: AdvisoryEvent, failed: Unclassified) -> str:
     """The kind of the last failure and how many in a row. An error is named by its type only."""
     attempt = failed.attempt
     if attempt.kind == AttemptKind.ERROR:
-        kind = f"error ({_line(attempt.error_type or 'unknown')})"
+        kind = f"error ({on_one_line(attempt.error_type or 'unknown')})"
     else:
-        kind = _FAILURES.get(attempt.kind, _line(str(attempt.kind)))
-    in_a_row = _count(failed.failures_in_a_row, "failure", "failures") + " in a row"
+        kind = _FAILURES.get(attempt.kind, on_one_line(str(attempt.kind)))
+    in_a_row = count_of(failed.failures_in_a_row, "failure", "failures") + " in a row"
     if not attempt.is_failure:
         # Such as a timeout: not the vulnerability's fault, so the count is the one before it.
         in_a_row = f"not counted, {in_a_row} before it"
     return _item(event, attempt.advisory_id, f"{kind}, {in_a_row}")
 
 
-def _count(number: int, one: str, many: str) -> str:
+def count_of(number: int, one: str, many: str) -> str:
     return f"{number} {one if number == 1 else many}"
 
 
-def _line(text: str) -> str:
+def on_one_line(text: str) -> str:
     """Outside text on one line, with what could not be sent or saved replaced (#65).
 
     Every character that does not print becomes a space, as the collectors clean what a server

@@ -13,6 +13,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ValidationError
 
 from agent.assistant.answer_check_middleware import AnswerCheckMiddleware
+from agent.assistant.call_limit_middleware import CallLimitMiddleware
 from agent.assistant.call_timing_middleware import CallTimingMiddleware
 from agent.assistant.failure_kind import FailureKind
 from agent.assistant.hook_error import HookError
@@ -101,7 +102,8 @@ class TaskAgent:
     valid arguments is the answer, and anything else is INVALID. The model is not asked again
     after a reply that cannot lead to an answer: a broken tool call, a tool the run was not
     given, or the answer together with another call (#124 G6). Arguments that are JSON but not
-    an object are INVALID too (G2). An ERROR says whether the request itself was refused (G1).
+    an object are INVALID too (G2). So is a run that used up the calls of its task without an
+    answer (AGT-05). An ERROR says whether the request itself was refused (G1).
     """
 
     def __init__(
@@ -294,6 +296,7 @@ class TaskAgent:
                 # Next to the model, so a refusal is measured with its tokens (#124 (c)).
                 CallTimingMiddleware(level, task=spec.task),
                 AnswerCheckMiddleware(names, answer_tool),
+                CallLimitMiddleware(spec.most_calls),
             ],
             response_format=response_format,
             context_schema=TaskContext,

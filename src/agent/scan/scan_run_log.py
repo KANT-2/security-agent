@@ -5,11 +5,14 @@ from agent.storage import Database
 
 
 class ScanRunLog:
-    """When each scheduled scan began and how it ended (OPS-01).
+    """When each run of a job began and how it ended: the scheduled scan (OPS-01), or the
+    classification of new vulnerabilities (AGT-05), each in a table of its own.
 
     Rows are only added, split by month: an end is a row of its own. Times are the database's,
     so every web process reads the same clock.
     """
+
+    table = "scheduled_scan_runs"
 
     def __init__(self, database: Database) -> None:
         self.database = database
@@ -28,8 +31,7 @@ class ScanRunLog:
         """How long ago the latest scan began, or None if none ever did."""
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT clock_timestamp() - max(at) FROM scheduled_scan_runs"
-                " WHERE event = 'started'"
+                f"SELECT clock_timestamp() - max(at) FROM {self.table} WHERE event = 'started'"
             ).fetchone()
         return row[0] if row else None
 
@@ -37,12 +39,12 @@ class ScanRunLog:
         """The latest scan, ended or still running, or None if none ever began."""
         with self.database.transaction() as connection:
             started = connection.execute(
-                "SELECT max(at) FROM scheduled_scan_runs WHERE event = 'started'"
+                f"SELECT max(at) FROM {self.table} WHERE event = 'started'"
             ).fetchone()[0]
             if started is None:
                 return None
             ended = connection.execute(
-                "SELECT at, event, detail FROM scheduled_scan_runs"
+                f"SELECT at, event, detail FROM {self.table}"
                 " WHERE event <> 'started' AND at >= %s ORDER BY at, id LIMIT 1",
                 (started,),
             ).fetchone()
@@ -54,5 +56,5 @@ class ScanRunLog:
     def _add(self, event: str, detail: str = "") -> None:
         with self.database.transaction() as connection:
             connection.execute(
-                "INSERT INTO scheduled_scan_runs (event, detail) VALUES (%s, %s)", (event, detail)
+                f"INSERT INTO {self.table} (event, detail) VALUES (%s, %s)", (event, detail)
             )

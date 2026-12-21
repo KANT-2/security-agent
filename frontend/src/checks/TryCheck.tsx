@@ -14,7 +14,7 @@ interface Props {
   /** The server chosen, to try the check on or apply it to; empty before one is. */
   server: string
   onChoose: (server: string) => void
-  /** What administrators saw so far, the latest on each server. */
+  /** The verdicts so far, the latest on each server: what administrators ran, or code (AGT-05). */
   seen: CheckTrials
 }
 
@@ -97,6 +97,7 @@ function Trial({ trial }: { trial: CheckTrial }) {
       {trial.collected_at && (
         <span className="try-check-time"> {t('result.collected', { time: formatTime(trial.collected_at, i18n.language) })}</span>
       )}
+      {trial.by_code && <p className="try-check-note">{t('activation.try.byCode')}</p>}
       {!trial.applies && <p className="try-check-note">{t('activation.try.elsewhere')}</p>}
       {!trial.tried_at && <p className="try-check-note">{t('activation.try.notRun')}</p>}
     </li>

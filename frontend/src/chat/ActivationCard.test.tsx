@@ -18,16 +18,18 @@ interface World {
   servers?: string[]
   /** What administrators saw so far. None yet if empty. */
   trials?: object[]
+  /** Whether one of an administrator's is still needed. By default, when there is none at all. */
+  needed?: boolean
   /** What a run on a server answers. One with a `tried_at` is kept. */
   run?: object
 }
 
 /** A fake server: a check, the servers, and what administrators saw of the check. */
-function answer(detail: Response, { servers = ['web1'], trials = [SEEN], run }: World = {}) {
+function answer(detail: Response, { servers = ['web1'], trials = [SEEN], needed, run }: World = {}) {
   const kept = [...trials]
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/servers') return new Response(JSON.stringify(servers.map((name) => ({ name }))))
-    if (path.endsWith('/trials')) return new Response(JSON.stringify({ needed: kept.length === 0, trials: kept }))
+    if (path.endsWith('/trials')) return new Response(JSON.stringify({ needed: needed ?? kept.length === 0, trials: kept }))
     if (path.endsWith('/try') && init?.method === 'POST') {
       if ((run as { tried_at?: string }).tried_at) kept.push(run!)
       return new Response(JSON.stringify(run))
@@ -152,7 +154,7 @@ it('cannot be applied until its verdict on a server is seen (SRV-04)', async () 
   const run = { ...SEEN, result: { ...SEEN.result, server: 'db1', status: 'vulnerable' } }
   const { fetch, onDecide } = show({}, { servers: ['db1', 'web1'], trials: [], run })
   const user = userEvent.setup()
-  expect(await screen.findByText('하나 이상의 서버에서 판정을 본 뒤에 적용할 수 있습니다.')).toBeInTheDocument()
+  expect(await screen.findByText('하나 이상의 서버에서 직접 돌려 본 뒤에 적용할 수 있습니다.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeDisabled()
   // Nothing is chosen for the administrator, who picks the server.
   expect(screen.queryByRole('button', { name: /^(db1|web1)에 적용$/ })).toBeNull()
@@ -163,12 +165,20 @@ it('cannot be applied until its verdict on a server is seen (SRV-04)', async () 
   const seen = (await screen.findByText('취약')).closest('li')!
   expect(seen).toHaveTextContent(/^db1 취약 12\. 21\. .*에 수집$/)
   expect(JSON.parse(fetch.mock.calls.find(([path]) => path === '/api/checks/telnet/4/try')![1]!.body as string)).toEqual({ server: 'db1' })
-  expect(screen.queryByText(/판정을 본 뒤에 적용할 수 있습니다/)).toBeNull()
+  expect(screen.queryByText(/직접 돌려 본 뒤에 적용할 수 있습니다/)).toBeNull()
 
   // Seen on one, it may be applied to another.
   await user.selectOptions(screen.getByLabelText('서버'), 'web1')
   await user.click(screen.getByRole('button', { name: 'web1에 적용' }))
   expect(onDecide).toHaveBeenCalledWith({ kind: 'server', server: 'web1' })
+})
+
+it('shows what code ran, which does not open the activation (AGT-05)', async () => {
+  show({}, { trials: [{ ...SEEN, by_code: true }], needed: true })
+  const seen = (await screen.findByText('양호')).closest('li')!
+  expect(seen).toHaveTextContent('점검을 자동으로 쓸 때 한 번 돌려 본 판정입니다.')
+  expect(screen.getByText(/직접 돌려 본 뒤에 적용할 수 있습니다/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeDisabled()
 })
 
 it('says when a run judged nothing, or the check would not run on the server', async () => {

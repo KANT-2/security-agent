@@ -110,8 +110,11 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 | `VULN_AGENT_SCAN_HOURS` | 정기 점검 사이의 시간. 비우면 3시간입니다. |
 | `VULN_AGENT_SUMMARY_TOKENS` | 기본 대화에 올리는 정기 점검 결과의 모델 요약이 쓸 수 있는 토큰. 넘을 것 같으면 요약 없이 올립니다. 비우면 20,000입니다. |
 | `VULN_AGENT_TASK_TIMEOUT` | 작업의 모델 호출 한 번을 기다릴 초. 비우면 제공자 기본값을 쓰며, 그 기본값은 최대 10분입니다. 제공자의 재시도는 그대로입니다. |
-| `VULN_AGENT_NEW_SINCE` | `vuln-agent classify`가 새 취약점으로 보는 기준일(`YYYY-MM-DD`). 이 날 뒤에 공개된 취약점과 CISA KEV 목록에 든 취약점을 모델에 묻습니다. 비우면 명령이 돌지 않습니다. |
-| `VULN_AGENT_CLASSIFY_LIMIT` | `vuln-agent classify` 한 번에 모델에 묻는 취약점 수. 비우면 20입니다. 나머지는 다음 실행에 묻습니다. |
+| `VULN_AGENT_NEW_SINCE` | 새 취약점으로 보는 기준일(`YYYY-MM-DD`). 이 날 뒤에 공개된 취약점과 CISA KEV 목록에 든 취약점을 분류하고, 필요하면 점검을 초안으로 씁니다. 이 값과 `VULN_AGENT_TASK_MODEL`을 모두 정하면 웹 서버가 저절로 돌립니다. 비우면 `vuln-agent classify`도 돌지 않습니다. |
+| `VULN_AGENT_CLASSIFY_LIMIT` | 한 번에 분류하는 취약점 수. 비우면 20입니다. 나머지는 다음 실행에 묻습니다. |
+| `VULN_AGENT_CLASSIFY_HOURS` | 저절로 도는 분류와 점검 작성 사이의 시간. 비우면 24시간입니다. |
+| `VULN_AGENT_CHECK_LIMIT` | 한 번에 쓰는 점검 수. 비우면 5입니다. 나머지는 다음 실행에 씁니다. |
+| `VULN_AGENT_CLASSIFY_TOKENS` | 한 번의 분류와 점검 작성이 쓸 수 있는 토큰. 넘으면 하던 것만 마치고 나머지는 다음 실행으로 넘깁니다. 비우면 300,000입니다. |
 | `SMTP_*` | 이메일 알림. 암호화된 연결만 지원합니다. |
 | `SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL` | Slack과 웹훅 알림 |
 | `LANGSMITH_*` | 실행 기록. 기본으로 꺼져 있고, 켜도 입력과 출력은 가립니다. |
@@ -173,7 +176,8 @@ vuln-agent scheduled-scan --notify email --advisories-only
 # OSV에 없는 소프트웨어를 대조할 NVD 자료를 받습니다. 점검도 필요할 때 받습니다 (#108).
 vuln-agent nvd update
 
-# 새 취약점마다 점검을 더 써야 하는지 VULN_AGENT_TASK_MODEL에 묻습니다(AGT-05).
+# 새 취약점마다 점검을 더 써야 하는지 VULN_AGENT_TASK_MODEL에 묻고, 필요한 점검을 초안으로 씁니다
+# (AGT-05). 웹 서버가 하루에 한 번 저절로 돌리며, 기다리지 않고 바로 돌릴 때 씁니다.
 # 취약점 자료와 CISA KEV 목록을 받고, 저장된 스냅숏을 접속 없이 다시 판정한 뒤,
 # VULN_AGENT_NEW_SINCE 뒤에 공개된 것과 KEV에 든 것만 묻습니다.
 # 결과는 결과를 받는 사용자 모두의 기본 대화에 올리고 명령의 출력에도 찍습니다.
@@ -183,6 +187,8 @@ vuln-agent classify --notify email
 ```
 
 분류의 결과 메시지는 코드가 씁니다. 모델은 묻는 취약점마다 한 번 부르고, 결과를 받는 사람이 몇 명이든 같은 메시지를 올립니다. 모델이 없으면 묻지 않고 그렇다고 알리며, 서버에서 찾은 취약점은 코드가 "대조로 충분"으로 분류합니다. 모델을 설정하면 그 취약점들을 모델에 다시 묻습니다. 관리자는 웹 화면의 **분류**에서 분류 상태와 모델에 물은 시도를 보고 답을 정하거나 다시 묻게 합니다(API는 `/api/classifications`). 정기 점검은 분류를 하지 않으므로 모델 없이 끝까지 돕니다.
+
+자동으로 쓴 점검은 `auto-CVE-2026-1`처럼 취약점 번호로 된 이름의 초안입니다. 관리자가 서버에서 한 번 돌려 보고 활성화하기 전에는 판정에 쓰이지 않습니다. `vuln-agent check list`로 보거나, 대화에서 활성화를 요청하게 합니다. 수집하지 않는 사실이 필요한 점검은 쓰지 않고 수집 항목을 제안하며, `vuln-agent fact accept NAME`으로 받아들이면 다음 실행에서 씁니다.
 
 정기 점검은 수집한 뒤 서버가 바뀌었을 수 있을 때만 다시 수집합니다. 셸 접속(로그인 기록과 sshd 인증 기록), 패키지 데이터베이스 변경, 재부팅이 그 표시입니다. 사실 목록에 새 항목이 생긴 뒤 첫 정기 점검에서도 한 번 다시 수집합니다. sshd 인증 기록은 sudo 규칙으로 journal에서 root로 읽으므로, 규칙이나 journal이 없거나 **계속** 허락하지 않은 서버는 정기 점검마다 다시 수집합니다. 확인하지 못한 것은 바뀌지 않은 것으로 보지 않습니다.
 

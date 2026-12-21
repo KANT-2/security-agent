@@ -4,7 +4,10 @@ from datetime import date
 import pytest
 
 from agent.settings import (
+    check_limit,
+    classify_hours,
     classify_limit,
+    classify_tokens,
     data_dir,
     database_app_role,
     database_owner_url,
@@ -127,3 +130,27 @@ def test_the_classification_limit_must_be_a_positive_whole_number(monkeypatch, v
     monkeypatch.setenv("VULN_AGENT_CLASSIFY_LIMIT", value)
     with pytest.raises(ValueError, match="VULN_AGENT_CLASSIFY_LIMIT"):
         classify_limit()
+
+
+def test_automatic_writing_has_the_limits_decided_unless_set(monkeypatch):
+    """AGT-05, 2026-12-21: once a day, five checks and 300,000 tokens a run."""
+    assert (classify_hours(), check_limit(), classify_tokens()) == (24.0, 5, 300_000)
+    monkeypatch.setenv("VULN_AGENT_CLASSIFY_HOURS", "12")
+    monkeypatch.setenv("VULN_AGENT_CHECK_LIMIT", "2")
+    monkeypatch.setenv("VULN_AGENT_CLASSIFY_TOKENS", "50000")
+    assert (classify_hours(), check_limit(), classify_tokens()) == (12.0, 2, 50_000)
+
+
+@pytest.mark.parametrize(
+    ("name", "read"),
+    [
+        ("VULN_AGENT_CLASSIFY_HOURS", classify_hours),
+        ("VULN_AGENT_CHECK_LIMIT", check_limit),
+        ("VULN_AGENT_CLASSIFY_TOKENS", classify_tokens),
+    ],
+)
+@pytest.mark.parametrize("value", ["0", "-1", "many", "nan", "inf"])
+def test_a_limit_of_automatic_writing_that_is_none_is_refused(monkeypatch, name, read, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=name):
+        read()

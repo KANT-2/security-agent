@@ -1,4 +1,4 @@
-"""#67: `vuln-agent classify` classifies the new vulnerabilities and tells the result (AGT-05)."""
+"""#67, #52: new vulnerabilities are classified, checks written, and the result told (AGT-05)."""
 
 import asyncio
 from datetime import UTC, date, datetime
@@ -12,6 +12,10 @@ from langchain_core.messages.tool import tool_call
 from agent.advisories import Advisory, AdvisoryStore, KevClient, KevStore
 from agent.assistant import (
     AttemptHistory,
+    CheckWriter,
+    CheckWritingAttempt,
+    CheckWritingOutcome,
+    CheckWritingResult,
     ClassificationJob,
     ClassificationRound,
     ClassificationStore,
@@ -150,8 +154,8 @@ def job(parts, spec, recipients=(1,), history=None, **limits):
     return ClassificationJob(classifier=classifier, recipients=lambda: list(recipients), **parts)
 
 
-def run(made, channels=()):
-    return asyncio.run(made.run(SINCE, channels))
+def run(made, channels=(), **how):
+    return asyncio.run(made.run(SINCE, channels, **how))
 
 
 def test_new_ones_are_published_after_the_date_and_kev_is_by_id_or_alias(parts, add_model):
@@ -286,3 +290,110 @@ def test_the_answers_are_kept_and_not_asked_again(parts, add_model, database, em
     assert len(add_model.sent) == 2
     assert {a.advisory_id for a in second.classified.earlier} == {"CVE-2026-1", "DSA-5000-1"}
     assert [e.new for e in parts["events"].recent()] == [("CVE-2026-1",)] * 2
+
+
+@pytest.fixture
+def writer(parts):
+    """Writes a check for the first vulnerability, and none for the second."""
+    writer = create_autospec(CheckWriter, instance=True)
+    writer.write.return_value = CheckWritingResult(
+        (
+            CheckWritingAttempt(
+                "CVE-2026-1", "0" * 64, CheckWritingOutcome.WRITTEN, ("auto-CVE-2026-1", 1)
+            ),
+            CheckWritingAttempt("DSA-5000-1", "0" * 64, CheckWritingOutcome.CANNOT_TELL),
+        )
+    )
+    parts["writer"] = writer
+    return writer
+
+
+def test_checks_are_written_for_those_that_need_one_and_tried_where_they_were_found(
+    parts, add_model, writer
+):
+    """AGT-05 steps 4 and 5. Neither a verdict nor that there is one goes into the message."""
+    done = run(job(parts, add_model("a", answer(), answer())))
+    writer.write.assert_awaited_once_with((NEW, KEV))
+    writer.try_out.assert_awaited_once()
+    name, version, servers = writer.try_out.await_args.args
+    assert (name, version, sorted(servers)) == ("auto-CVE-2026-1", 1, ["db1", "web1"])
+    assert "Checks written (1), as drafts:\n- auto-CVE-2026-1 version 1, for CVE-2026-1" in (
+        done.message
+    )
+    assert "vulnerable" not in done.message
+    parts["mains"].post.assert_called_once_with(1, PostedResult(classification=done.message))
+
+
+def test_writing_that_fails_is_told_and_the_classification_still_goes_out(
+    parts, add_model, writer, monkeypatch
+):
+    """AGT-05: administrators know that it failed. By its type: a message may hold a secret."""
+    writer.write.side_effect = OSError("10.0.0.1: hunter2")
+    done = run(job(parts, add_model("a", answer(), answer("no_further_check"))))
+    assert "Check needed (1):" in done.message
+    assert done.message.endswith("\n\nWriting checks failed (OSError).")
+    assert (done.posted, done.writing) == (1, None)
+
+
+def test_a_draft_that_cannot_be_tried_is_still_told(parts, add_model, writer):
+    writer.try_out.side_effect = OSError("no interpreter")
+    done = run(job(parts, add_model("a", answer(), answer())))
+    assert "Checks written (1)" in done.message and done.posted == 1
+
+
+def test_a_daily_run_tells_only_what_it_asked(parts, add_model, writer):
+    """2026-12-21: or every earlier answer would be told again every day."""
+    history = History()
+    spec = add_model("a", answer(), answer("no_further_check"))
+    first = run(job(parts, spec, history=history, max_asked=1), only_new=True)
+    assert first.message.startswith(
+        "Classification after the vulnerability data was updated: asked about 1 of 3"
+        " vulnerabilities.\n\nCheck needed (1):\n- CVE-2026-1: "
+    )
+    assert "MAL-2026-1" not in first.message, "code's answer is the same every day"
+    second = run(job(parts, spec, history=history, max_asked=1), only_new=True)
+    assert "No further check needed (1)" in second.message
+    assert "- CVE-2026-1:" not in second.message.partition("Checks written")[0]
+
+
+def test_a_daily_run_with_nothing_to_ask_tells_nothing(parts, add_model, writer):
+    history = History()
+    spec = add_model("a", answer("no_further_check"), answer("no_further_check"))
+    run(job(parts, spec, history=history), only_new=True)
+    parts["mains"].post.reset_mock()
+    writer.write.return_value = CheckWritingResult()
+    done = run(job(parts, spec, history=history), ["email"], only_new=True)
+    parts["mains"].post.assert_not_called()
+    assert (done.posted, done.channels) == (0, ())
+    # The command still answers whoever ran it.
+    assert run(job(parts, spec, history=history)).posted == 1
+
+
+def test_a_daily_run_without_a_usable_model_says_so(parts, writer):
+    """AGT-05: such as when the model is set and its key is not."""
+    writer.write.return_value = CheckWritingResult()
+    done = run(job(parts, None), only_new=True)
+    assert "Not asked (2): no model is set for classification, or it cannot be created" in (
+        done.message
+    )
+    assert done.posted == 1
+
+
+def test_a_failed_daily_run_is_told_in_the_chat_and_to_the_channels(parts, monkeypatch):
+    sender = AsyncMock(return_value=[Delivery("email")])
+    monkeypatch.setattr(classification_job, "send_all", sender)
+    made = job(parts, None, recipients=(1, 2))
+    parts["mains"].post.side_effect = [None, OSError("down")]
+    asyncio.run(made.tell_failure("DatabaseError", ["email"]))
+    told = "Classifying new vulnerabilities failed (DatabaseError)."
+    assert parts["mains"].post.call_args_list[0].args == (1, PostedResult(classification=told))
+    sender.assert_awaited_once_with(
+        ["email"], Notification("Classifying new vulnerabilities failed", told)
+    )
+
+
+@pytest.mark.parametrize(
+    ("recipients", "channels", "can"), [((1,), [], True), ((), ["email"], True), ((), [], False)]
+)
+def test_whether_anyone_would_hear_of_it(parts, recipients, channels, can):
+    assert job(parts, None, recipients=recipients).can_tell(channels) is can

@@ -1,5 +1,5 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -143,6 +143,17 @@ class CheckStore:
             ).fetchall()
         return [CheckExample(Status(expected), _example(data)) for expected, data in rows]
 
+    def named(self, advisories: Iterable[str]) -> frozenset[str]:
+        """Those of the vulnerabilities that some check is about, whoever wrote it and whatever
+        became of it: one an administrator dismissed is not written again (AGT-05)."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT a.id FROM checks c, unnest(c.advisories) AS a(id)"
+                " WHERE a.id = ANY(%s::text[])",
+                (list(advisories),),
+            ).fetchall()
+        return frozenset(advisory_id for (advisory_id,) in rows)
+
     def all(self) -> list[Check]:
         """Return every version of every check, ordered by name and version."""
         with self.database.transaction() as connection:
@@ -169,7 +180,7 @@ class CheckStore:
         return Activation(ActivationState(state), tuple(s for (s,) in servers))
 
     def save_trial(self, trial: CheckTrial, *, actor: int | None = None) -> CheckTrial:
-        """Keep what an administrator saw of a version on a server, and return it with its time.
+        """Keep what a version made of a server, and return it with its time.
 
         Raises CheckError if there is no such version, or the check did not run: such a trial
         would open the activation of a check nobody saw at work (SRV-04).
@@ -181,8 +192,8 @@ class CheckStore:
             _author(connection, result.check, result.version)
             (tried_at,) = connection.execute(
                 "INSERT INTO check_trials (name, version, server, status, detail, unknown_subject,"
-                " unknown_reason, unknown_detail, applies, collected_at, actor_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING created_at",
+                " unknown_reason, unknown_detail, applies, collected_at, actor_id, by_code)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING created_at",
                 (
                     result.check,
                     result.version,
@@ -195,6 +206,7 @@ class CheckStore:
                     trial.applies,
                     trial.collected_at,
                     actor,
+                    trial.by_code,
                 ),
             ).fetchone()
         return replace(trial, tried_at=tried_at)
@@ -209,7 +221,8 @@ class CheckStore:
             _author(connection, name, version)
             rows = connection.execute(
                 "SELECT DISTINCT ON (s.server) s.server, s.status, s.detail, s.unknown_subject,"
-                " s.unknown_reason, s.unknown_detail, s.applies, s.collected_at, s.created_at"
+                " s.unknown_reason, s.unknown_detail, s.applies, s.collected_at, s.created_at,"
+                " s.by_code"
                 f" FROM check_trials s {_REGISTERED}"
                 " WHERE s.name = %s AND s.version = %s ORDER BY s.server, s.id DESC",
                 (name, version),
@@ -404,11 +417,11 @@ def _model_version(connection: psycopg.Connection, name: str, version: int) -> N
 
 
 def _untried(connection: psycopg.Connection, name: str, version: int) -> bool:
-    """Whether a version is neither active, and so approved before, nor tried on a server that is
-    still registered."""
+    """Whether a version is neither active, and so approved before, nor tried by an administrator
+    on a server that is still registered. A run by code is not one (2026-12-21)."""
     (untried,) = connection.execute(
         "SELECT a.state <> 'active' AND NOT EXISTS (SELECT 1 FROM check_trials s"
-        f" {_REGISTERED} WHERE s.name = a.name AND s.version = a.version)"
+        f" {_REGISTERED} WHERE s.name = a.name AND s.version = a.version AND NOT s.by_code)"
         " FROM check_activations a WHERE a.name = %s AND a.version = %s",
         (name, version),
     ).fetchone()
@@ -416,10 +429,10 @@ def _untried(connection: psycopg.Connection, name: str, version: int) -> bool:
 
 
 def _trial(name: str, version: int, row: tuple) -> CheckTrial:
-    server, status, detail, subject, reason, unread, applies, collected_at, tried_at = row
+    server, status, detail, subject, reason, unread, applies, collected_at, *when = row
     unknown = Unknown(subject, UnknownReason(reason), unread) if reason else None
     result = CheckResult(server, name, Status(status), detail, unknown, version)
-    return CheckTrial(result, applies, collected_at, tried_at)
+    return CheckTrial(result, applies, collected_at, *when)
 
 
 def _set_state(

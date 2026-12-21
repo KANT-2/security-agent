@@ -8,6 +8,7 @@ from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, ToolException
 from langgraph.types import interrupt
 
+from agent.assistant.check_drafter import CheckDrafter
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
 from agent.checks import (
@@ -16,13 +17,11 @@ from agent.checks import (
     Author,
     Check,
     CheckError,
-    CheckExample,
     CheckStore,
-    advisory_ids,
 )
 from agent.probes import KERNEL_MEANINGS, SSHD_ALIASES, FactCatalog, FactError, FactSpec, FactType
 from agent.remediation import Remediation, RemediationError, format_impact
-from agent.results import ServerReport, Status, format_report
+from agent.results import ServerReport, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
 from agent.users import PREFERENCE_CHOICES, PreferenceStore, UserError
@@ -47,8 +46,9 @@ def build_tools(
     catalog, grants root access or changes a server (SRV-01, SRV-04, AGT-04, CHK-06, SEC-01,
     SEC-06). The model sees fact names, their shapes and verdicts, never file contents or
     snapshot values (SEC-04). A verdict still says something about the values a check reads.
-    A rejected request ends the call as a failure with its reason (see _failing).
+    A rejected request ends the call as a failure with its reason (see failing).
     """
+    drafter = CheckDrafter(facts, checks, scanner)
 
     @tool
     async def list_servers() -> list[str]:
@@ -58,7 +58,7 @@ def build_tools(
     @tool
     async def list_facts() -> list[dict[str, Any]]:
         """List the facts that checks may use, with the shape of their values. No values."""
-        return [_describe(spec) for spec in facts.all()]
+        return [describe_fact(spec) for spec in facts.all()]
 
     @tool(response_format="content_and_artifact")
     async def scan_server(server: str) -> tuple[str, ServerReport | None]:
@@ -81,7 +81,7 @@ def build_tools(
         """Read the source, the examples and the vulnerabilities of a check. The latest version
         unless another is given. The examples are made up, not from a server. No verdicts.
         """
-        return await _answer(asyncio.to_thread(_read, name, version))
+        return await answered(asyncio.to_thread(_read, name, version))
 
     @tool
     async def write_check(
@@ -101,7 +101,7 @@ def build_tools(
         them. Without ids it runs on every server it is activated on, patched ones too.
         This runs nothing on any server.
         """
-        return await _answer(
+        return await answered(
             _write(name, source, vulnerable_example, safe_example, advisories or ())
         )
 
@@ -121,7 +121,7 @@ def build_tools(
 
         The administrator tries it on a server, decides, and chooses the servers; you cannot.
         """
-        return await _answer(_request(name, version))
+        return await answered(_request(name, version))
 
     @tool
     async def propose_fact(
@@ -139,7 +139,7 @@ def build_tools(
         It is not collected until accepted. Contents of files that may hold secrets cannot be
         proposed.
         """
-        return await _answer(
+        return await answered(
             _propose(name, probe, subject, value_type, key, parser, choices, reason)
         )
 
@@ -182,25 +182,11 @@ def build_tools(
     async def _write(
         name: str, source: str, vulnerable: Any, safe: Any, advisories: Sequence[str]
     ) -> str:
-        ids = advisory_ids(advisories)
-        catalog = {spec.name: spec for spec in facts.all()}
-        # Each of these runs a program (CHK-03), so not in the thread that answers the web page.
-        await asyncio.to_thread(scanner.language.validate, source, catalog)
-        check = Check(name, source, Author.MODEL, advisories=ids)
-        examples = (
-            CheckExample.from_model(Status.VULNERABLE, vulnerable, catalog),
-            CheckExample.from_model(Status.OK, safe, catalog),
-        )
-        await asyncio.to_thread(scanner.language.verify, check, examples)
-        # A mistyped id would never be found, and the check would silently never run (CHK-03).
-        if missing := await asyncio.to_thread(scanner.not_named, ids):
-            raise CheckError(
-                f"The vulnerability data does not name {', '.join(missing)}. It holds what concerns"
-                " the servers scanned so far"
-            )
         # Recorded with the user of the turn, whom the model cannot choose (#57).
         task = CURRENT_TASK.get()
-        saved = checks.save(check, examples, actor=task.user if task else None)
+        saved = await drafter.save(
+            name, source, vulnerable, safe, advisories, actor=task.user if task else None
+        )
         return f"Saved {saved.name} version {saved.version} as a draft"
 
     async def _run(name: str, server: str) -> ServerReport:
@@ -236,18 +222,20 @@ def build_tools(
         choices: list[str] | None,
         reason: str,
     ) -> str:
-        try:
-            fact_type = FactType(value_type)
-        except ValueError:
-            known = ", ".join(FactType)
-            raise FactError(f"Unknown value type {value_type!r}. Use one of: {known}") from None
         spec = FactSpec(
-            name, probe, subject, fact_type, key, parser, tuple(choices or ()), reason=reason
+            name,
+            probe,
+            subject,
+            fact_type(value_type),
+            key,
+            parser,
+            tuple(choices or ()),
+            reason=reason,
         )
         facts.propose(spec)
         return f"Proposed {name}. An administrator will decide on it."
 
-    return _failing(
+    return failing(
         [
             list_servers,
             list_facts,
@@ -290,7 +278,7 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
         context.preferences[key] = value
         return f"Saved {key}={value}"
 
-    [saving] = _failing([remember_preference])
+    [saving] = failing([remember_preference])
     return saving
 
 
@@ -331,7 +319,7 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
             raise ToolException(f"Rejected: {error}") from None
         return runbook.markdown()
 
-    return _failing([explain_impact, get_runbook])
+    return failing([explain_impact, get_runbook])
 
 
 def guide_tool(guides: GuideBook) -> BaseTool:
@@ -350,7 +338,7 @@ def guide_tool(guides: GuideBook) -> BaseTool:
             raise ToolException(f"Rejected: No guide is named {name!r}. The guides: {known}")
         return guide.body
 
-    [reading] = _failing([read_guide])
+    [reading] = failing([read_guide])
     return reading
 
 
@@ -365,7 +353,7 @@ def _summary(check: Check, activation: Activation) -> dict[str, Any]:
     }
 
 
-def _describe(spec: FactSpec) -> dict[str, Any]:
+def describe_fact(spec: FactSpec) -> dict[str, Any]:
     """A fact as the model sees it. The shape is `value_type`, as propose_fact names it.
 
     Not `type`: LangChain takes a list of dicts whose `type` is "text" for content blocks, so a
@@ -383,7 +371,15 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
     return described
 
 
-def _failing(tools: list[BaseTool]) -> list[BaseTool]:
+def fact_type(value_type: str) -> FactType:
+    try:
+        return FactType(value_type)
+    except ValueError:
+        known = ", ".join(FactType)
+        raise FactError(f"Unknown value type {value_type!r}. Use one of: {known}") from None
+
+
+def failing(tools: list[BaseTool]) -> list[BaseTool]:
     """Let each tool end a call as a failure when it raises a ToolException.
 
     The result then has status "error" and the exception's text, such as "Rejected: Unknown
@@ -394,7 +390,7 @@ def _failing(tools: list[BaseTool]) -> list[BaseTool]:
     return tools
 
 
-async def _answer(work: Awaitable[str]) -> str:
+async def answered(work: Awaitable[str]) -> str:
     """Tell the model about rejected requests as failed calls, instead of ending the turn."""
     try:
         return await work
@@ -405,7 +401,7 @@ async def _answer(work: Awaitable[str]) -> str:
 async def _reported(work: Awaitable[ServerReport]) -> tuple[str, ServerReport | None]:
     """The text of a report for the model, and the report itself for the reply (AGT-03).
 
-    A rejected request fails the call, as in _answer.
+    A rejected request fails the call, as in answered.
     """
     try:
         report = await work

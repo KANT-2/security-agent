@@ -1,10 +1,18 @@
 import asyncio
 import sqlite3
 from datetime import UTC, datetime
+from unittest.mock import create_autospec
 
 import pytest
 
-from agent.advisories import AdvisoryError, AdvisoryStore, AdvisoryUpdater, OsvClient
+from agent.advisories import (
+    Advisory,
+    AdvisoryError,
+    AdvisoryStore,
+    AdvisoryUpdater,
+    OsvClient,
+    advisory_store,
+)
 
 PACKAGES = ["openssh", "openssl", "bash", "zlib"]
 
@@ -145,3 +153,26 @@ def test_data_kept_before_publication_dates_is_downloaded_in_full_once(debian, t
     asyncio.run(older.update(["Debian:12"]))
     assert "/Debian/all.zip" not in debian.paths(), "after that, changes are enough"
     assert older.store.changes_since("Debian:12") is not None
+
+
+def test_updates_in_one_process_wait_for_each_other(tmp_path, monkeypatch):
+    """OPS-01, AGT-05: the scheduled scan and the classification may start together. The second
+    would block the event loop on the store's lock, which the first holds while it downloads."""
+    monkeypatch.setattr(advisory_store, "LOCK_TIMEOUT_SECONDS", 0.1)
+
+    async def slowly(ecosystem):
+        for release in ("Debian:11", "Debian:12"):
+            yield Advisory(f"CVE-{release}", release, "openssh")
+            await asyncio.sleep(0.05)
+
+    client = create_autospec(OsvClient, instance=True)
+    client.fetch_all.side_effect = slowly
+    store = AdvisoryStore(tmp_path / "advisories.db")
+    updating = AdvisoryUpdater(client, store)
+
+    async def both():
+        await asyncio.gather(updating.update(["Debian:12"]), updating.update(["Debian:11"]))
+
+    asyncio.run(both())
+    for release in ("Debian:11", "Debian:12"):
+        assert [each.id for each in store.find(release, "openssh")] == [f"CVE-{release}"]
