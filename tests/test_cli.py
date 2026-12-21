@@ -20,7 +20,7 @@ from agent.advisories import AdvisoryError, OsvClient
 from agent.application import Application
 from agent.assistant import PostedResult
 from agent.assistant.task_agent import ANSWER_TOOL
-from agent.checks import Activation, Author, Check, CheckExample, CheckStore
+from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
 from agent.models import PROVIDERS, available_providers
 from agent.notify import Delivery
 from agent.probes import FactCatalog, FactSpec, FactType
@@ -112,6 +112,8 @@ def test_new_server_is_asked_about_each_check_applied_to_all_servers(
     example = CheckExample(
         Status.VULNERABLE, Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22})
     )
+    # The second name is one saved before names had a rule.
+    monkeypatch.setattr("agent.checks.check_store._NAME", re.compile(r".*", re.DOTALL))
     for name in ("ports", "telnet\x1b[2J"):
         app.checks.save(Check(name, "v", Author.MODEL), [example])
         app.checks.activate(name, 1)
@@ -813,9 +815,10 @@ def test_advisories_only_does_not_collect(app, run):
 def checks(app, monkeypatch):
     store = create_autospec(CheckStore, instance=True)
     store.get.side_effect = lambda name, version: Check(
-        name, f"version {version}\n\x1b[2Jdone", Author.MODEL, version
+        name, f'version {version} "\u0430"\n\x1b[2Jdone', Author.MODEL, version
     )
-    store.activation.return_value = Activation()
+    store.in_use_before.side_effect = lambda name, version: store.get(name, 1)
+    store.activation.return_value = Activation(ActivationState.ACTIVE, ("db1",))
     snapshot = Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22, "shadow.mode": 0o640})
     store.examples.return_value = [CheckExample(Status.VULNERABLE, snapshot)]
     monkeypatch.setattr(app, "checks", store)
@@ -840,11 +843,20 @@ def test_check_is_activated_on_all_servers_or_one(
     checks.activate.assert_called_once_with("ports", 2, server)
     assert get.call_count == (server is not None)
     shown = capsys.readouterr().out
-    assert "Changes from version 1:" in shown
+    assert "Changes from version 1, in use on db1:" in shown
+    assert "line 1: \u0430 (U+0430 CYRILLIC SMALL LETTER A)" in shown
     # Permission bits are shown in octal, as people read them (2026-12-19).
     assert "vulnerable: sshd.port=22, shadow.mode=0o640" in shown
     # Text the model wrote cannot drive the terminal (SEC-06).
     assert "\x1b" not in shown and "\\x1b[2Jdone" in shown
+
+
+def test_check_that_replaces_none_says_so(run, capsys, checks):
+    checks.in_use_before.side_effect = None
+    checks.in_use_before.return_value = None
+    assert run("check", "show", "ports", "3") == 0
+    shown = capsys.readouterr().out
+    assert "No older version is in use" in shown and "Changes from" not in shown
 
 
 def test_activation_is_confirmed(run, monkeypatch, capsys, checks):

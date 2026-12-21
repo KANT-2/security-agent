@@ -197,7 +197,7 @@ def test_filling_in_what_was_not_read_never_changes_a_verdict(judge):
         ('fact("n") == 1234567890123456789', "at most 18 digits"),
         ("(" * 33 + "true" + ")" * 33, "nested too deeply"),
         ("!" * 33 + "true", "nested too deeply"),
-        ("true" + " " * 4093, "The check is too long"),
+        ("true //" + "x" * 4090, "The check is too long"),
     ],
 )
 def test_invalid_check_is_refused_with_its_place(refused, source, message):
@@ -323,3 +323,22 @@ def test_strange_answer_is_no_verdict(faked, answer):
     faked.interpreter.ask.return_value = answer
     with pytest.raises(CheckError, match="gave no verdict"):
         faked.evaluate(Check("x", "true", Author.ADMIN), Snapshot("web1", WHEN))
+
+
+@pytest.mark.parametrize(
+    ("source", "said"),
+    [
+        (f'fact("a"){" " * 41}|| true', "Line 1: at most 40 spaces in a row"),
+        ('fact("a")\t\t\t\t\t\t|| true', "Line 1: at most 40 spaces in a row"),
+        (f'fact("a") //{" " * 200}x', "Line 1: at most 40 spaces in a row"),
+        ('fact("a")\n\n \n\t\n|| true', "Line 4: at most 2 empty lines in a row"),
+    ],
+)
+def test_gaps_that_could_hide_a_part_of_a_check_are_refused(refused, source, said):
+    """SRV-04: a person approves a check by reading all of it."""
+    assert refused(source) == said
+
+
+def test_usual_layout_is_kept(language):
+    source = f'// {"=" * 200}\n\n\nfact("a")\n{" " * 40}|| fact("b")\n'
+    language(*SPECS).validate(source, CATALOG)

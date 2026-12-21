@@ -14,7 +14,7 @@ from agent.access import HostKey, render_sudo_rules
 from agent.advisories import AdvisoryError
 from agent.application import Application
 from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
-from agent.checks import CheckError
+from agent.checks import CheckError, UnusualCharacter
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.remediation import RemediationError, format_impact
@@ -348,13 +348,21 @@ def _print_check(app: Application, name: str, version: int) -> None:
     activation = app.checks.activation(name, version)
     print(f"{_shown(check.name)} version {check.version} by {check.author}: {activation}")
     print("Source:")
-    for line in check.source.splitlines():
-        print(f"  {_shown(line)}")
-    if version > 1:
-        earlier = app.checks.get(name, version - 1).source.splitlines()
-        print(f"Changes from version {version - 1}:")
-        for line in difflib.unified_diff(earlier, check.source.splitlines(), lineterm="", n=1):
+    # Split as the interpreter does, so the numbers are those of its messages.
+    lines = check.source.split("\n")
+    for number, line in enumerate(lines, start=1):
+        print(f"  {number:>3}  {_shown(line)}")
+    if unusual := UnusualCharacter.find_in(check.source):
+        print("Characters outside ASCII, which may look like other letters:")
+        for found in unusual:
+            print(f"  line {found.line}: {_shown(found.character)} ({found.code} {found.name})")
+    if (in_use := app.checks.in_use_before(name, version)) is not None:
+        servers = ", ".join(app.checks.activation(name, in_use.version).servers)
+        print(f"Changes from version {in_use.version}, in use on {servers}:")
+        for line in difflib.unified_diff(in_use.source.split("\n"), lines, lineterm="", n=1):
             print(f"  {_shown(line)}")
+    else:
+        print("No older version is in use")
     print("Examples it was verified on:")
     octal = {spec.name for spec in app.facts.all() if spec.octal}
     for example in app.checks.examples(name, version):

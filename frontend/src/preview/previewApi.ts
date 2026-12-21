@@ -69,12 +69,12 @@ let users = [
   { id: 4, login: 'park', role: 'user', status: 'approved', created_at: '2026-11-20T09:00:00Z', approved_at: '2026-11-20T10:00:00Z', can_sign_in: false },
 ]
 
-const PREVIOUS = `# Telnet must not listen.
-facts["port.23.open"] == true`
+const PREVIOUS = `// Telnet must not listen.
+fact("port.23.open") == true`
 
-const SOURCE = `# Telnet must not listen, on its own port or the usual spare one.
-facts["port.23.open"] == true
-  or facts["port.2323.open"] == true`
+const SOURCE = `// Telnet must not listen, on its own port or the usual spare one.
+fact("port.23.open") == true
+  || fact("port.2323.open") == true`
 
 const DETAIL = {
   name: 'telnet_open',
@@ -82,7 +82,8 @@ const DETAIL = {
   author: 'model',
   activation: 'draft',
   source: SOURCE,
-  previous_source: PREVIOUS,
+  replaces: { version: 1, source: PREVIOUS, servers: ['db1', 'web1'] },
+  unusual_characters: [],
   examples: [
     { expected: 'vulnerable', facts: { 'port.23.open': true, 'port.2323.open': false }, packages: [] },
     { expected: 'vulnerable', facts: { 'port.23.open': false, 'port.2323.open': true }, packages: [] },
@@ -459,9 +460,8 @@ function firstTurn(): Event[] {
       '사실 목록에 `port.23.open`과 `port.2323.open`이 있습니다. 1판은 23번만 보았으니, 2323번도 보도록 고치고 예시로 검증합니다.',
     ),
     ...tool('write_check'),
-    ...tool('run_check'),
     ...words(
-      '\n\nweb1의 최신 스냅숏으로 판정한 결과는 이렇습니다.\n\n| 서버 | 판정 | 근거 |\n|---|---|---|\n| web1 | **취약** | 2323번 포트가 열려 있음 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
+      '\n\n2판을 초안으로 저장했습니다. 예시의 판정은 이렇습니다.\n\n| 예시 | 판정 |\n|---|---|\n| 2323번 포트만 열림 | **취약** |\n| 둘 다 닫힘 | 양호 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
     ),
     ['tool_start', { tool: 'request_activation' }, 400],
     [
@@ -476,7 +476,7 @@ function firstTurn(): Event[] {
             question: '어느 서버를 다시 수집할까요?',
             multi_select: true,
             options: [
-              { label: 'web1', description: '방금 취약으로 판정한 웹 서버' },
+              { label: 'web1', description: '마지막 수집 2시간 전' },
               { label: 'db1', description: '마지막 수집 3일 전' },
               { label: 'mail1', description: '마지막 수집 9일 전' },
             ],

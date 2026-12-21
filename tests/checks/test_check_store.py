@@ -248,3 +248,56 @@ def test_versions_and_history_cannot_be_rewritten(database, store, statement):
     store.activate("ports", 1)
     with pytest.raises(psycopg.errors.InsufficientPrivilege), database.transaction() as c:
         c.execute(statement)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "-ports",
+        "ports 2",
+        "ports/2",
+        "p\u043erts",
+        "ports\n",
+        "포트",
+        "p" * 65,
+        "already approved: ok",
+    ],
+)
+def test_name_that_could_pass_for_something_else_is_refused(store, name):
+    """The model chooses the name, and the administrator decides by it (SRV-04)."""
+    with pytest.raises(CheckError, match="A check's name has"):
+        _save(store, name=name)
+    assert store.all() == []
+
+
+@pytest.mark.parametrize("name", ["p", "telnet_open", "CVE-2026-0001.nginx", "p" * 64])
+def test_usual_names_are_kept(store, name):
+    assert _save(store, name=name).name == name
+
+
+def test_version_is_compared_with_the_one_in_use_not_the_last_draft(store, servers):
+    """A large change split over drafts would otherwise show only its last step (SRV-04)."""
+    for source in ("one", "two", "three", "four"):
+        _save(store, source=source)
+    assert store.in_use_before("ports", 4) is None
+    store.activate("ports", 1)
+    store.activate("ports", 2, "db1")
+    assert store.in_use_before("ports", 4) == store.get("ports", 2)
+    assert store.in_use_before("ports", 2) == store.get("ports", 1)
+    assert store.in_use_before("ports", 1) is None
+    store.dismiss("ports", 2)
+    assert store.in_use_before("ports", 4) == store.get("ports", 1)
+    # One left from a server that is no longer registered is not in use.
+    for name in ("db1", "web1"):
+        servers.remove(name)
+    assert store.in_use_before("ports", 4) is None
+
+
+def test_version_is_recorded_with_the_user_who_had_it_written(database, store):
+    user = UserStore(database).create_admin("admin").id
+    store.save(Check("ports", "v", Author.MODEL), EXAMPLES, actor=user)
+    _save(store)
+    with database.transaction() as connection:
+        rows = connection.execute("SELECT created_by FROM checks ORDER BY version").fetchall()
+    assert rows == [(user,), (None,)]

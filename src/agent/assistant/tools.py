@@ -8,7 +8,7 @@ from langchain_core.tools import BaseTool, ToolException
 from langgraph.types import interrupt
 
 from agent.assistant.guide_book import GuideBook
-from agent.assistant.task_context import TaskContext
+from agent.assistant.task_context import CURRENT_TASK, TaskContext
 from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.remediation import Remediation, RemediationError, format_impact
@@ -64,6 +64,7 @@ def build_tools(
     ) -> str:
         """Save a new version of a check, written in the check language, as a draft.
 
+        A name has letters, digits, dots, hyphens and underscores, such as telnet-open.
         Each example is a made-up snapshot: {"facts": {name: value}, "packages": [{"ecosystem",
         "name", "version"}]}. The check must find the vulnerable example and pass the safe one.
         This runs nothing on any server.
@@ -131,7 +132,9 @@ def build_tools(
             CheckExample.from_model(Status.OK, safe, catalog),
         )
         await asyncio.to_thread(scanner.language.verify, check, examples)
-        saved = checks.save(check, examples)
+        # Recorded with the user of the turn, whom the model cannot choose (#57).
+        task = CURRENT_TASK.get()
+        saved = checks.save(check, examples, actor=task.user if task else None)
         return f"Saved {saved.name} version {saved.version} as a draft"
 
     async def _run(name: str, server: str) -> ServerReport:

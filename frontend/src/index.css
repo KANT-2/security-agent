@@ -1213,6 +1213,15 @@ textarea {
   color: var(--unsure);
 }
 
+.ask-note p,
+.ask-note ul {
+  margin: 0;
+}
+
+.ask-note ul {
+  padding-left: 1.1rem;
+}
+
 .ask-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1383,31 +1392,43 @@ textarea {
   counter-reset: line;
 }
 
+/* A check is approved by reading it (SRV-04): a long line goes on below, set in and without a
+   number, and never out of sight to the right. */
 .line {
+  position: relative;
   display: block;
-  padding: 0 0.9rem 0 0;
-  white-space: pre;
+  min-height: 1.6em;
+  padding: 0 0.9rem 0 5.25rem;
+  text-indent: -2rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .line::before {
-  display: inline-block;
-  width: 2.5rem;
-  margin-right: 0.75rem;
-  padding-right: 0.5rem;
+  position: absolute;
+  left: 0;
+  width: 2rem;
   color: var(--ink-soft);
   text-align: right;
+  text-indent: 0;
   counter-increment: line;
   content: counter(line);
 }
 
 .line-removed::before {
+  counter-increment: none;
   content: '';
 }
 
 .line-mark {
-  display: inline-block;
-  width: 1rem;
-  margin-left: -1rem;
+  position: absolute;
+  left: 2.25rem;
+  text-indent: 0;
+}
+
+.line-comment {
+  color: var(--ink-soft);
+  font-style: italic;
 }
 
 .line-added {

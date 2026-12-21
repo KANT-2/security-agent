@@ -18,6 +18,7 @@ from agent.checks.check_language import CheckLanguage
 from agent.checks.check_store import CheckStore
 from agent.checks.interpreted_language import InterpretedLanguage
 from agent.checks.interpreter import Interpreter
+from agent.checks.unusual_character import UnusualCharacter
 
 __all__ = [
     "Activation",
@@ -30,4 +31,5 @@ __all__ = [
     "CheckStore",
     "InterpretedLanguage",
     "Interpreter",
+    "UnusualCharacter",
 ]

@@ -19,7 +19,8 @@ const DETAIL = {
   author: 'model',
   activation: 'draft',
   source: ACTIVATION.source,
-  previous_source: 'port 23 is open',
+  replaces: { version: 1, source: 'port 23 is open', servers: ['db1'] },
+  unusual_characters: [],
   examples: [{ expected: 'vulnerable', facts: { 'port.23.open': true }, packages: [] }],
 }
 const MODELS = [
@@ -318,7 +319,7 @@ it('streams the reply with its steps, then saves the decision through the check 
   expect(within(list).getByRole('link', { name: 'Write a check for telnet' })).toBeInTheDocument()
 
   const slip = screen.getByRole('article', { name: 'ports 2판 활성화 요청' })
-  expect(await within(slip).findByText('1판에서 바뀐 점')).toBeInTheDocument()
+  expect(await within(slip).findByText('db1에 적용 중인 1판에서 바뀐 점')).toBeInTheDocument()
   expect(within(slip).getByText('port 23 is open').closest('.line')).toHaveClass('line-removed')
   expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '위의 요청을 먼저 처리하세요')
 
@@ -504,7 +505,7 @@ it('continues only after every request is settled, with the answers to the quest
 it('keeps the request open when the decision cannot be saved', async () => {
   serve((path) => {
     if (path.endsWith('/messages')) return sse(['activation_request', { requests: [ACTIVATION] }], END)
-    if (path === '/api/checks/ports/2') return json({ detail: 'Not implemented yet' }, 501)
+    if (path === '/api/checks/ports/2') return json(DETAIL)
     if (path.endsWith('/activate')) return json({ detail: 'Not implemented yet' }, 501)
   })
   const user = await start()
