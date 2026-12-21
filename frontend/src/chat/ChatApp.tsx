@@ -7,6 +7,7 @@ import { ChecksPage } from '../checks/ChecksPage'
 import { ClassificationsPage } from '../classifications/ClassificationsPage'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
+import { SuppressionsPage } from '../suppressions/SuppressionsPage'
 import { UsersPage } from '../users/UsersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
@@ -20,14 +21,14 @@ import { type Route, useRoute } from './useRoute'
 import { Welcome } from './Welcome'
 
 const WIDE = '(min-width: 52rem)'
-const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'checks']
+const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'checks', 'suppressions']
 
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
   user?: PageUser | null
   /**
-   * Whether the page shows the servers, users, classifications and checks pages and the
-   * administrator's decisions.
+   * Whether the page shows the servers, users, classifications, checks and suppressions pages and
+   * the administrator's decisions.
    */
   admin?: boolean
   /** Signing out, in production only. */
@@ -123,6 +124,11 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
+  function showSuppressions() {
+    go({ page: 'suppressions' })
+    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
+  }
+
   function choose(next: ModelChoice) {
     setStored(next)
     saveChoice(next)
@@ -154,10 +160,12 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             usersOpen={route.page === 'users'}
             classificationsOpen={route.page === 'classifications'}
             checksOpen={route.page === 'checks'}
+            suppressionsOpen={route.page === 'suppressions'}
             onSettings={showSettings}
             onUsers={admin ? showUsers : undefined}
             onClassifications={admin ? showClassifications : undefined}
             onChecks={admin ? showChecks : undefined}
+            onSuppressions={admin ? showSuppressions : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
             failed={listed.isError ? listed.error.message : null}
@@ -198,6 +206,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             <ClassificationsPage />
           ) : route.page === 'checks' ? (
             <ChecksPage />
+          ) : route.page === 'suppressions' ? (
+            <SuppressionsPage />
           ) : thread ? (
             <ThreadView
               key={thread.id}

@@ -37,6 +37,8 @@ export type ClassificationDetail = components['schemas']['ClassificationDetail']
 export type ClassificationStatus = components['schemas']['ClassificationStatus']
 export type AttemptSummary = components['schemas']['AttemptSummary']
 export type AttemptKind = components['schemas']['AttemptKind']
+export type SuppressionSummary = components['schemas']['SuppressionSummary']
+export type OpenResultSummary = components['schemas']['OpenResultSummary']
 export type DecisionSummary = components['schemas']['DecisionSummary']
 export type Triage = components['schemas']['Triage']
 

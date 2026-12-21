@@ -6,6 +6,7 @@
 import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
 import type { ToolOutcome } from '../api/events'
 import { answerChecks, SOURCE } from './previewChecks'
+import { answerSuppressions } from './previewSuppressions'
 
 type Event = [name: string, data: object, delay?: number]
 
@@ -355,6 +356,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
   if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
+  const hidden = answerSuppressions(path, method, body)
+  if (hidden !== undefined) return hidden ? json(hidden, method === 'POST' ? 201 : 200) : new Response(null, { status: 204 })
   const check = answerChecks(path, body, servers.map((each) => each.name))
   if (check) {
     if (path.endsWith('/activate')) decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'

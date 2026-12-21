@@ -1907,6 +1907,51 @@ textarea {
   padding-top: 0.5rem;
 }
 
+/* Hiding results from the alerts until a date (AGT-04). */
+.suppression-reason {
+  overflow-wrap: anywhere;
+}
+
+.suppression-search {
+  margin-bottom: 0.8rem;
+}
+
+.suppression-more {
+  margin-top: 0.8rem;
+}
+
+.suppression-form {
+  display: grid;
+  gap: 0.7rem;
+  justify-items: start;
+  margin-top: 0.6rem;
+}
+
+.suppression-form .field-row {
+  width: 100%;
+}
+
+.suppression-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.suppression-form legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.suppression-form p {
+  margin: 0;
+}
+
 /* A check opened in either list. */
 .server-key > .ask {
   margin: 0.6rem 0 0;

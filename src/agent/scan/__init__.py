@@ -22,10 +22,11 @@ from agent.scan.scan_timer import ScanTimer
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
 from agent.scan.suppression import Suppression
-from agent.scan.suppression_store import SuppressionStore
+from agent.scan.suppression_store import MAX_SUPPRESSION, SuppressionStore
 from agent.scan.suppression_target import SuppressionTarget
 
 __all__ = [
+    "MAX_SUPPRESSION",
     "AdvisoryEvent",
     "AdvisoryEventKind",
     "AdvisoryEventStore",

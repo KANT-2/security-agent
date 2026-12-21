@@ -258,6 +258,21 @@ def test_servers_without_a_finding_are_clean_only_once_judged_in_full(database, 
     assert store.not_settled() == []
 
 
+def test_vulnerable_checks_of_registered_servers(database, store):
+    """Only the latest verdict, and only since the server was registered (AGT-04)."""
+    servers = ServerStore(database)
+    servers.add(Server("web1", "10.0.0.5", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"))
+    users = CheckResult("web1", "users", Status.OK, version=1)
+    store.save(_report(PORTS, users))
+    assert store.vulnerable_checks() == [PORTS]
+    store.save(_report(replace(PORTS, status=Status.OK), replace(users, status=Status.VULNERABLE)))
+    assert [r.check for r in store.vulnerable_checks()] == ["users"]
+    servers.remove("web1")
+    assert store.vulnerable_checks() == []
+    servers.add(Server("web1", "10.0.0.9", "scan", Path("/keys/scan"), "ssh-ed25519 BBBB"))
+    assert store.vulnerable_checks() == []
+
+
 def test_open_findings_of_registered_servers(database, store):
     """Since each server was registered, so a name registered again starts empty (#59)."""
     servers = ServerStore(database)

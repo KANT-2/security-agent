@@ -1,10 +1,11 @@
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
 import pytest
 
-from agent.scan import SuppressionStore, SuppressionTarget
+from agent.scan import MAX_SUPPRESSION, SuppressionStore, SuppressionTarget
 from agent.servers import Server, ServerError, ServerStore
 from agent.users import UserStore
 
@@ -69,6 +70,24 @@ def test_revoked_suppression_is_kept(store, admin):
         store.revoke(made.id, actor=admin)
 
 
+def test_those_in_force_are_told_with_the_servers_they_still_cover(store, servers, admin):
+    """AGT-04: what is hidden is always seen, and nothing is said to be hidden that is not."""
+    both = store.suppress(ADVISORY, "CVE-1", "Accepted risk", LATER, actor=admin)
+    gone = store.suppress(ADVISORY, "CVE-2", "Accepted risk", LATER, ["web1"], actor=admin)
+    ended = store.suppress(ADVISORY, "CVE-3", "Accepted risk", LATER, ["db1"], actor=admin)
+    store.revoke(ended.id, actor=admin)
+    soon = datetime.now(UTC) + timedelta(milliseconds=300)
+    over = store.suppress(ADVISORY, "CVE-4", "Accepted risk", soon, ["db1"], actor=admin)
+    assert [s.id for s in store.in_force()] == [over.id, gone.id, both.id]
+    time.sleep(0.35)
+    assert store.in_force() == [gone, both]
+    with pytest.raises(LookupError):
+        store.revoke(over.id, actor=admin)
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert [(s.id, s.servers) for s in store.in_force()] == [(both.id, ("db1",))]
+
+
 def test_suppressions_of_a_server_include_ended_ones(store, servers, admin):
     """The alert needs to know which ended, to report their results again (AGT-04)."""
     ended = store.suppress(ADVISORY, "CVE-1", "Accepted risk", LATER, ["web1"], actor=admin)
@@ -106,6 +125,7 @@ def test_only_administrators_suppress(database, store, admin):
         ("CVE-1", " ", LATER, None, ValueError),
         ("", "why", LATER, None, ValueError),
         ("CVE-1", "why", datetime.now(UTC) - timedelta(days=1), None, ValueError),
+        ("CVE-1", "why", LATER + MAX_SUPPRESSION, None, ValueError),
         ("CVE-1", "why", LATER, [], ValueError),
         ("CVE-1", "why", LATER, ["nope"], ServerError),
     ],

@@ -124,11 +124,12 @@ TOOL_RULES = {
         "For server registration, including questions about importing or registering in bulk, "
         "read server-registration. For instructions on using an already registered server, "
         "read live-server-usage without starting a scan. For where scheduled scan results arrive, "
-        "how to stop or receive them, or how alerts are set up, read scan-results. For how "
-        "a check is tried, applied or turned off, read check-activation. For how a proposed fact "
-        "is accepted, read fact-approval. Do not call it for unrelated questions, what a scan "
-        "found, vulnerabilities or writing checks. Use only documented steps. If an option is not "
-        "covered, say so without suggesting an unverified menu or feature."
+        "how to stop or receive them, how to hide one result, or how alerts are set up, read "
+        "scan-results. For how a check is tried, applied or turned off, read check-activation. "
+        "For how a proposed fact is accepted, read fact-approval. Do not call it for unrelated "
+        "questions, what a scan found, vulnerabilities or writing checks. Use only documented "
+        "steps. If an option is not covered, say so without suggesting an unverified menu or "
+        "feature."
     ),
     "remember_preference": (
         "Save a setting only when the user asks in their own words for how answers should be "
