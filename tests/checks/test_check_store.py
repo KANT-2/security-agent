@@ -58,6 +58,17 @@ def _active(store, server):
     return [(c.name, c.version) for c in store.active_for(server)]
 
 
+def test_active_version_of_one_check_on_one_server(store):
+    """AGT-04: a draft is never it, though it is newer."""
+    _save(store, source="one")
+    store.activate("ports", 1, "web1")
+    _save(store, source="two")
+    assert store.active("ports", "web1") == store.get("ports", 1)
+    for name, server in (("ports", "db1"), ("nope", "web1")):
+        with pytest.raises(CheckError, match=f"No version of {name} is active on {server}"):
+            store.active(name, server)
+
+
 def test_saving_the_same_name_adds_a_version(database, store):
     """The earlier version, and its activation, stay as they were."""
     first = _save(store, source="one")

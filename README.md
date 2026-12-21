@@ -59,6 +59,14 @@ cp .env.example .env
 chmod 600 .env
 ```
 
+설정 점검을 판정하는 해석기는 Lean 4로 쓰여 있어서 한 번 빌드합니다. [elan](https://github.com/leanprover/elan)을 설치하면 정해진 버전의 Lean을 받아 옵니다(약 3GB). 빌드하면서 증명도 함께 확인합니다.
+
+```bash
+cd check-language && lake build && cd ..
+```
+
+에이전트를 돌릴 컴퓨터에는 Lean이 없어도 됩니다. 만들어진 실행 파일 `check-language/.lake/build/bin/check-language` 하나를 같은 위치에 복사하면 됩니다(리눅스 x86-64에서 빌드한 것은 같은 종류의 컴퓨터에서만 돕니다. Windows는 지원하지 않습니다). 해석기가 없으면 설정 점검만 `unknown`이 되고 취약점 대조는 그대로 동작합니다.
+
 Postgres에 테이블을 소유할 역할과 에이전트가 쓸 역할을 따로 만듭니다. 에이전트의 역할은 테이블을 소유하지 않으므로, 기록 테이블의 행을 고치거나 지울 수 없습니다.
 
 ```sql
@@ -247,11 +255,12 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 | `advisories` | 취약점 자료와 대조 |
 | `probes` | 사실 목록, 파일·서비스·포트·웹 응답 조회 |
 | `snapshots` | 서버를 읽는 유일한 부품인 수집기, 스냅숏과 그 저장소 |
-| `checks` | 점검과 점검 언어의 인터페이스, 점검의 판과 활성화 |
+| `checks` | 점검과 점검 언어, 해석기를 가두어 부르기, 점검의 판과 활성화 |
 | `scan` | 스냅숏으로 판정, 정기 점검 |
 | `remediation` | 고치는 데 필요한 것: 취약점별 영향받는 서버, 재시작·재부팅 필요 여부 |
 | `assistant` | LLM 에이전트, 대화와 도구 호출·모델 호출 기록 |
 | `application.py`, `cli.py` | 부품 연결, `vuln-agent` 명령 |
+| `check-language/`(저장소 맨 위) | 점검 언어의 해석기와 증명(Lean 4) |
 
 모델 제공사, 알림 채널, 패키지 수집기, 조회 기능은 각 모듈의 인터페이스를 구현하고 `registry.py`에 등록하면 추가됩니다.
 
@@ -270,7 +279,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 2. `ecosystems`, `packages`, `advisories`, `results`, `probes/fact_catalog.py`, `snapshots/snapshot_store.py`: `vuln-agent scan`
 3. `scan`, `checks/check_store.py`: `vuln-agent scheduled-scan`
 4. `assistant`, `remediation`, `web`: 에이전트, 조치 영향 분석, 웹 화면(`vuln-agent web`). 대화, 모델 선택, 점검 활성화와 root 요청, 서버 등록은 웹 화면에서 동작합니다.
-5. `probes`, `CheckLanguage`: [점검 언어 설계](docs/design/check-language.md)대로 채웁니다.
+5. `probes`: [점검 언어 설계](docs/design/check-language.md)의 "만드는 순서"대로 사실을 넓힙니다.
 
 ### 문서
 

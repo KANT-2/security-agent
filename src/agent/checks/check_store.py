@@ -233,6 +233,16 @@ class CheckStore:
             ).fetchall()
         return [_check(row) for row in rows]
 
+    def active(self, name: str, server: str) -> Check:
+        """Return the version of a check that takes part in scheduled verdicts on a server.
+
+        Raises CheckError if none does, as for a draft (AGT-04).
+        """
+        for check in self.active_for(server):
+            if check.name == name:
+                return check
+        raise CheckError(f"No version of {name} is active on {server}")
+
     def activated_on_all_servers(self) -> list[Check]:
         """The versions still active that were last applied to all servers, newest first by name.
 

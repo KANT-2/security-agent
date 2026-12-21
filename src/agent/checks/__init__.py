@@ -4,8 +4,8 @@ A check is an expression over a snapshot and cannot reach a server (CHK-03, CHK-
 checks are verified with examples, saved as drafts and only take part in scheduled verdicts where an
 administrator activated them (AGT-04, SRV-04).
 
-The check language is not designed yet (CHK-03). Implement CheckLanguage once it is, and pass it to
-Application.
+The language is designed in docs/design/check-language.md. Its interpreter and the proofs about it
+are written in Lean, in check-language/ at the top of the repository.
 """
 
 from agent.checks.activation import Activation
@@ -16,6 +16,8 @@ from agent.checks.check_error import CheckError
 from agent.checks.check_example import CheckExample
 from agent.checks.check_language import CheckLanguage
 from agent.checks.check_store import CheckStore
+from agent.checks.interpreted_language import InterpretedLanguage
+from agent.checks.interpreter import Interpreter
 
 __all__ = [
     "Activation",
@@ -26,4 +28,6 @@ __all__ = [
     "CheckExample",
     "CheckLanguage",
     "CheckStore",
+    "InterpretedLanguage",
+    "Interpreter",
 ]

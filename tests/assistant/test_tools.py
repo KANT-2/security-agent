@@ -212,7 +212,7 @@ def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_l
     }
     checks = create_autospec(CheckStore, instance=True)
     checks.active_for.return_value = [written["port"]]
-    checks.get.side_effect = lambda name, version=None: written[name]
+    checks.active.side_effect = lambda name, server: written[name]
     checks.save.side_effect = lambda check, examples: written[check.name]
     collector = create_autospec(Collector, instance=True)
     collector.collect.return_value = snapshot
@@ -301,7 +301,7 @@ def test_a_password_in_a_servers_settings_goes_nowhere(lab, add_model, fact_lang
     written = Check("root-login", "sshd.permit_root_login == 'yes'", Author.MODEL, 1)
     checks = create_autospec(CheckStore, instance=True)
     checks.active_for.return_value = []
-    checks.get.return_value = written
+    checks.active.return_value = written
     stored = {}
     snapshots = create_autospec(SnapshotStore, instance=True)
     snapshots.save.side_effect = lambda saved: stored.update({saved.server: saved})
@@ -341,12 +341,13 @@ def test_a_password_in_a_servers_settings_goes_nowhere(lab, add_model, fact_lang
         assert password not in place
 
 
-def test_a_draft_the_user_asks_to_try_is_judged_without_connecting(
+def test_only_administrators_try_a_draft_and_the_server_is_never_asked(
     lab, add_model, fact_language, database, empty_database
 ):
-    """SRV-04: a draft is tried on the latest snapshot, never on the server, even while it runs.
+    """AGT-04, SRV-04: the model's call of a draft tells it nothing of the snapshot.
 
-    The draft stays a draft: trying it activates nothing.
+    An administrator's trial judges the latest snapshot and connects to nothing, even while the
+    server runs. The draft stays a draft: trying it activates nothing.
     """
     servers = ServerStore(database)
     checks = CheckStore(database)
@@ -368,7 +369,7 @@ def test_a_draft_the_user_asks_to_try_is_judged_without_connecting(
     model = add_model(
         "a",
         tool_call("run_check", name="passwords", server="web1"),
-        AIMessage("web1 allows password logins."),
+        AIMessage("An administrator has to try it."),
     )
     with lab.serving() as server:
         servers.add(server)
@@ -377,11 +378,12 @@ def test_a_draft_the_user_asks_to_try_is_judged_without_connecting(
         assistant = Assistant(
             model, build_tools(servers, facts, checks, scanner), Redactor(servers), InMemorySaver()
         )
-        reply = asyncio.run(assistant.ask("t", "Try the passwords check on web1"))
+        asyncio.run(assistant.ask("t", "Try the passwords check on web1"))
+        tried = scanner.run_check(checks.get("passwords"), "web1")
 
-    assert reply.text == "web1 allows password logins."
     [answer] = [m.content for m in add_model.sent[-1] if isinstance(m, ToolMessage)]
-    assert "passwords (version 1): vulnerable" in answer
+    assert answer == "Rejected: No version of passwords is active on web1"
+    assert (tried.status, tried.version) == (Status.VULNERABLE, 1)
     assert (lab.connections, lab.commands) == (0, [])
     assert checks.activation("passwords", 1) == Activation()
     assert checks.active_for("web1") == []

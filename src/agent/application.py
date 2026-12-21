@@ -37,7 +37,7 @@ from agent.assistant import (
     build_tools,
     remediation_tools,
 )
-from agent.checks import CheckLanguage, CheckStore
+from agent.checks import CheckLanguage, CheckStore, InterpretedLanguage, Interpreter
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
 from agent.remediation import (
@@ -122,7 +122,11 @@ class Application:
             Collector(self.facts, self.grants),
             self.snapshots,
             AdvisoryUpdater(OsvClient(), advisories),
-            Evaluator(AdvisoryMatcher(advisories), self.checks, language),
+            Evaluator(
+                AdvisoryMatcher(advisories),
+                self.checks,
+                language or InterpretedLanguage(Interpreter(), self.facts),
+            ),
         )
         # New vulnerabilities and their classification (AGT-05): CISA's KEV list beside the
         # vulnerability data, the events (#63), and the history with administrators' answers.

@@ -29,7 +29,7 @@ class Evaluator:
     @property
     def language(self) -> CheckLanguage:
         if self._language is None:
-            raise CheckError("The check language is not designed yet")
+            raise CheckError("There is no check language to run checks with")
         return self._language
 
     def evaluate(self, snapshot: Snapshot) -> ServerReport:

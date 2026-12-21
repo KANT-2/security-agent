@@ -1,0 +1,10 @@
+name = "check-language"
+defaultTargets = ["check-language", "CheckLanguage"]
+
+# The interpreter and the proofs about it. Building the library checks every proof.
+[[lean_lib]]
+name = "CheckLanguage"
+
+[[lean_exe]]
+name = "check-language"
+root = "Main"

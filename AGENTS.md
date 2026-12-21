@@ -16,8 +16,9 @@
 source .venv/bin/activate
 python scripts/check_env.py                # 설정 확인
 vuln-agent db upgrade                      # DB 마이그레이션, 다음 달 파티션, 12개월 지난 파티션 보관
+(cd check-language && lake build)          # 점검 언어의 해석기와 증명 (Lean 4)
 grep -rn "raise NotImplementedError" src   # 채울 곳
-pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준. DB 테스트는 Postgres, SSH 테스트 일부는 OpenSSH sshd가 필요하다
+pytest -rs                                 # 테스트. 건너뛴 것은 아직 만족하지 않은 인수 기준. DB 테스트는 Postgres, SSH 테스트 일부는 OpenSSH sshd가, 점검 언어 테스트는 빌드한 해석기가 필요하다
 ruff check . && ruff format .
 ```
 
@@ -36,6 +37,7 @@ ruff check . && ruff format .
 - **등록된 서버에만 접속한다.** 서버는 `ServerStore.get()`으로만 얻고, 주소를 직접 받지 않는다. (SEC-02)
 - **서버는 수집기만 읽는다.** 점검은 스냅숏으로만 판정하고 `Target`을 받지 않는다. 명령의 인자는 사실 목록과 서버 등록 정보에서만 나온다. (CHK-06)
 - **확인하지 못한 것은 `UNKNOWN`이다.** 실패를 삼키거나 `OK`로 바꾸지 않는다. `UnknownError`를 이유와 함께 낸다. (CHK-04)
+- **점검 언어의 증명을 비켜 가지 않는다.** `check-language/`의 핵심에 `sorry`, `partial`, `unsafe`, 새 공리, 바깥 라이브러리를 넣지 않는다. 뜻을 바꾸면 증명도 고친다. (CHK-03)
 - **판정에 LLM을 쓰지 않는다.** `assistant`를 뺀 모듈은 모델 없이 동작해야 한다. (AGT-03)
 - **LLM에 권한을 주지 않는다.** 서버 등록, 사용자 승인과 역할 변경, 점검 활성화와 삭제, 사실 목록 변경, root 허용, 키 읽기, 분류 답 정하기와 다시 묻게 하기, 분류 이력의 원문 읽기를 도구로 만들지 않는다. 어떤 점검이 정기 판정에 들어갈지는 `CheckStore`가 정한다. 웹 화면에서도 관리자의 결정은 대화의 재개 값이 아니라 관리자 API로 저장한다. (SRV-04, AGT-04, SEC-06)
 - **모델로 보내는 정보를 줄인다.** 서버 주소와 파일 내용을 보내지 않는다. 파일과 응답 본문은 probe 안에서 사실 목록의 키만 꺼내고 버리며, 스냅숏에도 담지 않는다. (SEC-04, CHK-06)
@@ -64,7 +66,7 @@ ruff check . && ruff format .
 
 추측해서 만들지 말고 사용자에게 묻는다.
 
-- 점검 언어의 상한 값과 격리([점검 언어 설계](docs/design/check-language.md)의 `정하지 않은 것`)
+- 점검 언어의 더 강한 격리와 사실 목록에 더할 항목([점검 언어 설계](docs/design/check-language.md)의 `정하지 않은 것`)
 - 점검 자동 작성의 주기와 비용 상한 (AGT-05)
 - 그 밖에 요구사항 문서의 `미정 사항`에 있는 것
 

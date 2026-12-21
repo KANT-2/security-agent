@@ -1634,7 +1634,7 @@ export interface components {
          * UnknownReason
          * @enum {string}
          */
-        UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed" | "not covered";
+        UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed" | "undecided" | "not covered";
         /**
          * UserSettings
          * @description The settings page of the page's user (WEB-01), with what they change.

@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -6,8 +7,12 @@ from pydantic import BaseModel
 
 from agent.application import Application
 from agent.assistant import TASK_TOOLS, TaskBudget, TaskResultKind, TaskSpec
+from agent.checks import Author, Check
 from agent.models import ModelTask
+from agent.probes import FactSpec, FactType
+from agent.results import Status, Unknown, UnknownReason
 from agent.servers import Server, ServerError
+from agent.snapshots import Snapshot
 
 
 def test_scanning_needs_no_model(tmp_path, database):
@@ -17,6 +22,32 @@ def test_scanning_needs_no_model(tmp_path, database):
     assert app.scanner.collector.catalog is app.facts
     assert app.scanner.snapshots is app.snapshots
     assert app.scanner.evaluator.checks is app.checks
+
+
+def test_saved_check_is_judged_by_the_check_language(
+    tmp_path, database, empty_database, interpreter
+):
+    """CHK-03, SRV-04: from the catalog, the saved check and the stored snapshot to a report."""
+    app = Application(tmp_path, database)
+    app.servers.add(Server("web1", "web1.internal", "scan", Path("/key"), "ssh-ed25519 AAAA"))
+    app.facts.add(FactSpec("telnet.open", "tcp", "23", FactType.BOOLEAN, key="open"))
+    app.checks.save(Check("telnet", 'fact("telnet.open")', Author.ADMIN))
+    app.checks.save(Check("typo", 'fact("telnet.opened")', Author.ADMIN))
+    app.snapshots.save(Snapshot("web1", datetime.now(UTC), facts={"telnet.open": True}))
+
+    report = app.scanner.evaluator.evaluate(app.snapshots.latest("web1"))
+
+    telnet, typo = report.check_results
+    assert (telnet.check, telnet.status, telnet.version) == ("telnet", Status.VULNERABLE, 1)
+    # A check that cannot run takes nothing else of the report with it (CHK-04).
+    assert typo.unknown == Unknown(
+        "typo",
+        UnknownReason.CHECK_FAILED,
+        "Line 1, column 1: There is no fact telnet.opened in the catalog",
+    )
+    # The same data and the same server give the same report every time (AGT-03).
+    for _ in range(5):
+        assert app.scanner.evaluator.evaluate(app.snapshots.latest("web1")) == report
 
 
 def test_server_is_not_saved_if_its_key_is_rejected(tmp_path, database, monkeypatch):

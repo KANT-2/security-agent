@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Sequence
 from typing import Any
 
@@ -71,15 +72,15 @@ def build_tools(
 
     @tool(response_format="content_and_artifact")
     async def run_check(name: str, server: str) -> tuple[str, ServerReport | None]:
-        """Run the latest version of a saved check on the latest snapshot of a registered server.
+        """Run a check that is active on a registered server on the server's latest snapshot.
 
-        This does not connect to the server.
+        This does not connect to the server. Drafts cannot be run: only administrators try them.
         """
         return await _reported(_run(name, server))
 
     @tool
     async def request_activation(name: str, version: int, server: str) -> str:
-        """Ask the administrator to activate a version of a check you ran on a server.
+        """Ask the administrator to activate a version of a check on a server.
 
         The administrator decides; you cannot.
         """
@@ -122,18 +123,22 @@ def build_tools(
 
     async def _write(name: str, source: str, vulnerable: Any, safe: Any) -> str:
         catalog = {spec.name: spec for spec in facts.all()}
-        scanner.language.validate(source, catalog)
+        # Each of these runs a program (CHK-03), so not in the thread that answers the web page.
+        await asyncio.to_thread(scanner.language.validate, source, catalog)
         check = Check(name, source, Author.MODEL)
         examples = (
             CheckExample.from_model(Status.VULNERABLE, vulnerable, catalog),
             CheckExample.from_model(Status.OK, safe, catalog),
         )
-        scanner.language.verify(check, examples)
+        await asyncio.to_thread(scanner.language.verify, check, examples)
         saved = checks.save(check, examples)
         return f"Saved {saved.name} version {saved.version} as a draft"
 
     async def _run(name: str, server: str) -> ServerReport:
-        result = scanner.run_check(checks.get(name), server)
+        # Never a draft: verdicts of drafts, run again and again, would spell out a snapshot's
+        # values to the model (AGT-04).
+        check = checks.active(name, servers.get(server).name)
+        result = await asyncio.to_thread(scanner.run_check, check, server)
         return ServerReport(result.server, check_results=(result,))
 
     async def _request(name: str, version: int, server: str) -> str:
