@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -17,6 +18,9 @@ from agent.snapshots import Snapshot
 from agent.storage import Database
 
 _NO_VERSION = "No such version of the check"
+# The model chooses the names, and people decide by them: no spaces to form a sentence with, and
+# no letters that look like others (SRV-04).
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
 # A server's rows count only if made after it was registered under its name: older ones are left
 # from another server of that name (#38).
 _REGISTERED = "JOIN servers g ON g.name = s.server AND g.registered_at <= s.created_at"
@@ -46,46 +50,48 @@ class CheckStore:
 
         Earlier versions stay as they are. The caller verifies the check first (AGT-04); the
         examples are kept for the administrator to see before activating (SRV-04). A version by
-        the model starts as a draft, and one by an administrator is active on all servers. Raises
-        CheckError if the name belongs to a check by another author, or a version by the model
-        has no examples.
+        the model starts as a draft, and one by an administrator is active on all servers. `actor`
+        is the user who had it written, if any. Raises CheckError if the name is not one a check
+        can have or belongs to a check by another author, or a version by the model has no
+        examples.
         """
+        if not _NAME.fullmatch(check.name):
+            raise CheckError(
+                "A check's name has 1 to 64 letters a to z, digits, dots, hyphens and underscores,"
+                " and starts with a letter or digit"
+            )
         if check.author is Author.MODEL and not examples:
             raise CheckError("A check written by the model needs examples it was verified on")
-        try:
-            with self.database.transaction() as connection:
-                # Two saves of one name at once would both pick the same next version.
-                connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (check.name,))
-                authors, latest = connection.execute(
-                    "SELECT array_agg(DISTINCT author), coalesce(max(version), 0)"
-                    " FROM checks WHERE name = %s",
-                    (check.name,),
-                ).fetchone()
-                if authors and authors != [check.author.value]:
-                    raise CheckError(f"{check.name!r} is a check by another author")
-                saved = Check(check.name, check.source, check.author, latest + 1)
-                connection.execute(
-                    "INSERT INTO checks (name, version, source, author, created_by)"
+        with self.database.transaction() as connection:
+            # Two saves of one name at once would both pick the same next version.
+            connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (check.name,))
+            authors, latest = connection.execute(
+                "SELECT array_agg(DISTINCT author), coalesce(max(version), 0)"
+                " FROM checks WHERE name = %s",
+                (check.name,),
+            ).fetchone()
+            if authors and authors != [check.author.value]:
+                raise CheckError(f"{check.name!r} is a check by another author")
+            saved = Check(check.name, check.source, check.author, latest + 1)
+            connection.execute(
+                "INSERT INTO checks (name, version, source, author, created_by)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (saved.name, saved.version, saved.source, saved.author, actor),
+            )
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO check_examples (name, version, seq, expected, snapshot)"
                     " VALUES (%s, %s, %s, %s, %s)",
-                    (saved.name, saved.version, saved.source, saved.author, actor),
+                    [
+                        (saved.name, saved.version, seq, e.expected, Jsonb(_snapshot(e)))
+                        for seq, e in enumerate(examples)
+                    ],
                 )
-                with connection.cursor() as cursor:
-                    cursor.executemany(
-                        "INSERT INTO check_examples (name, version, seq, expected, snapshot)"
-                        " VALUES (%s, %s, %s, %s, %s)",
-                        [
-                            (saved.name, saved.version, seq, e.expected, Jsonb(_snapshot(e)))
-                            for seq, e in enumerate(examples)
-                        ],
-                    )
-                if saved.author is Author.MODEL:
-                    connection.execute(
-                        "INSERT INTO check_activations (name, version, state)"
-                        " VALUES (%s, %s, 'draft')",
-                        (saved.name, saved.version),
-                    )
-        except psycopg.errors.CheckViolation:
-            raise CheckError("A check needs a name") from None
+            if saved.author is Author.MODEL:
+                connection.execute(
+                    "INSERT INTO check_activations (name, version, state) VALUES (%s, %s, 'draft')",
+                    (saved.name, saved.version),
+                )
         return saved
 
     def get(self, name: str, version: int | None = None) -> Check:
@@ -100,6 +106,25 @@ class CheckStore:
         if row is None:
             raise CheckError(_NO_VERSION, code="check_missing")
         return _check(row)
+
+    def in_use_before(self, name: str, version: int) -> Check | None:
+        """The newest version older than this one that is active on a server, or None.
+
+        It is what activating this version changes, and what to compare it with (SRV-04). The
+        version just before may be a draft nobody approved, and comparing with that one would show
+        only the last small step of a large change. See `activation` for the servers it is on.
+        """
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT c.name, c.source, c.author, c.version FROM checks c"
+                " JOIN check_activations a USING (name, version)"
+                " WHERE c.name = %s AND c.version < %s AND a.state = 'active'"
+                f" AND EXISTS (SELECT 1 FROM check_activation_servers s {_REGISTERED}"
+                " WHERE s.name = c.name AND s.version = c.version)"
+                " ORDER BY c.version DESC LIMIT 1",
+                (name, version),
+            ).fetchone()
+        return _check(row) if row else None
 
     def examples(self, name: str, version: int) -> list[CheckExample]:
         """Return the examples a version was verified on. Raises CheckError if there is none."""

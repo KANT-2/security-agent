@@ -351,22 +351,39 @@ def checks(application, monkeypatch):
     store = create_autospec(CheckStore, instance=True)
     store.get.side_effect = lambda name, version: Check(name, f"v{version}", Author.MODEL, version)
     store.activation.return_value = Activation(ActivationState.ACTIVE, ("web1",))
+    store.in_use_before.return_value = None
     example = Snapshot("example", _now(), facts={"sshd.port": 22})
     store.examples.return_value = [CheckExample(Status.VULNERABLE, example)]
     monkeypatch.setattr(application, "checks", store)
     return store
 
 
-def test_check_is_shown_with_its_previous_version_and_examples(application, checks):
+def test_check_is_shown_with_the_version_in_use_and_examples(application, checks):
+    """SRV-04: version 4 is compared with version 1, which it replaces, not with the draft 3."""
+    checks.in_use_before.return_value = Check("ports", "v1", Author.MODEL, 1)
     client = TestClient(
         create_app(application, hosts=["testserver"], production=False), headers=GUARD
     )
-    detail = client.get("/api/checks/ports/2").json()
-    assert (detail["source"], detail["previous_source"]) == ("v2", "v1")
+    detail = client.get("/api/checks/ports/4").json()
+    checks.in_use_before.assert_called_once_with("ports", 4)
+    assert detail["source"] == "v4"
+    assert detail["replaces"] == {"version": 1, "source": "v1", "servers": ["web1"]}
     assert detail["examples"] == [
         {"expected": "vulnerable", "facts": {"sshd.port": 22}, "packages": [], "octal": []}
     ]
     assert detail["activation"] == "active on web1"
+
+
+def test_check_that_replaces_none_says_so_and_names_unusual_characters(application, checks):
+    checks.get.side_effect = lambda name, version: Check(name, 'x == "\u0430"', Author.MODEL, 2)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
+    detail = client.get("/api/checks/ports/2").json()
+    assert detail["replaces"] is None
+    assert detail["unusual_characters"] == [
+        {"line": 1, "character": "\u0430", "code": "U+0430", "name": "CYRILLIC SMALL LETTER A"}
+    ]
 
 
 def test_permission_bits_are_marked_for_the_screen_to_show_in_octal(

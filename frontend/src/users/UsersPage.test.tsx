@@ -95,7 +95,7 @@ it('opens the users page from the sidebar for an administrator', async () => {
 
 it('shows requests to ordinary users as the administrator deciding', async () => {
   const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'telnet', version: 2, source: 'port 23', server: 'web1' }
-  const detail = { name: 'telnet', version: 2, author: 'model', activation: 'draft', source: 'port 23', previous_source: null, examples: [] }
+  const detail = { name: 'telnet', version: 2, author: 'model', activation: 'draft', source: 'port 23', replaces: null, unusual_characters: [], examples: [] }
   vi.stubGlobal('fetch', vi.fn(async () => json(detail)))
   show(
     <>

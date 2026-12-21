@@ -3,13 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from agent.application import Application
-from agent.checks import Check
+from agent.checks import Check, UnusualCharacter
 from agent.users import User
 from agent.web.activation_scope import ActivationScope
 from agent.web.check_detail import CheckDetail
 from agent.web.check_summary import CheckSummary
 from agent.web.example_summary import ExampleSummary
 from agent.web.page_access import PageAccess
+from agent.web.replaced_version import ReplacedVersion
 
 
 def check_router(application: Application, access: PageAccess | None = None) -> APIRouter:
@@ -50,9 +51,14 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
 
     @router.get("/{name}/{version}")
     def show_check(name: str, version: int) -> CheckDetail:
-        """The source, the previous version to compare with, and the examples (SRV-04)."""
+        """The source, the version in use to compare it with, and the examples (SRV-04)."""
         check = checks.get(name, version)
-        previous = checks.get(name, version - 1).source if version > 1 else None
+        in_use = checks.in_use_before(name, version)
+        replaces = in_use and ReplacedVersion(
+            version=in_use.version,
+            source=in_use.source,
+            servers=list(checks.activation(name, in_use.version).servers),
+        )
         octal = {spec.name for spec in application.facts.all() if spec.octal}
         examples = [
             ExampleSummary(
@@ -69,7 +75,8 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
         return CheckDetail(
             **summary(check).model_dump(),
             source=check.source,
-            previous_source=previous,
+            replaces=replaces,
+            unusual_characters=UnusualCharacter.find_in(check.source),
             examples=examples,
         )
 

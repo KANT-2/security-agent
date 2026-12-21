@@ -348,7 +348,7 @@ export interface paths {
         };
         /**
          * Show Check
-         * @description The source, the previous version to compare with, and the examples (SRV-04).
+         * @description The source, the version in use to compare it with, and the examples (SRV-04).
          */
         get: operations["show_check_api_checks__name___version__get"];
         put?: never;
@@ -878,8 +878,9 @@ export interface components {
             activation: string;
             /** Source */
             source: string;
-            /** Previous Source */
-            previous_source: string | null;
+            replaces: components["schemas"]["ReplacedVersion"] | null;
+            /** Unusual Characters */
+            unusual_characters: components["schemas"]["UnusualCharacter"][];
             /** Examples */
             examples: components["schemas"]["ExampleSummary"][];
         };
@@ -1274,6 +1275,18 @@ export interface components {
             codes: string[];
         };
         /**
+         * ReplacedVersion
+         * @description The version in use that a newer one would replace, to compare it with (SRV-04).
+         */
+        ReplacedVersion: {
+            /** Version */
+            version: number;
+            /** Source */
+            source: string;
+            /** Servers */
+            servers: string[];
+        };
+        /**
          * ResultChoice
          * @description Whether the user receives scheduled scan results in their main conversation (WEB-02).
          */
@@ -1629,6 +1642,9 @@ export interface components {
         /**
          * Unknown
          * @description Something that could not be checked. Must not contain addresses or file contents.
+         *
+         *     The subject and the detail may name something on a server, such as a directory. Each is kept as
+         *     one printable line of a limited length, so it cannot pose as other lines of a report (SEC-06).
          */
         Unknown: {
             /** Subject */
@@ -1645,6 +1661,24 @@ export interface components {
          * @enum {string}
          */
         UnknownReason: "permission denied" | "root required" | "connection failed" | "timed out" | "host key mismatch" | "no advisory data" | "advisories outdated" | "incomplete" | "not collected" | "collection failed" | "check failed" | "undecided" | "not covered";
+        /**
+         * UnusualCharacter
+         * @description A character outside ASCII in a part of a check that takes part in its verdict (SRV-04).
+         *
+         *     Many letters look the same as an ASCII one: a text with one never equals the value it seems to
+         *     name, and the check then says a server is fine. The administrator is told of each. Those in
+         *     comments are left out, as they change nothing.
+         */
+        UnusualCharacter: {
+            /** Line */
+            line: number;
+            /** Character */
+            character: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
         /**
          * UserSettings
          * @description The settings page of the page's user (WEB-01), with what they change.

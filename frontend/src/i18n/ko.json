@@ -150,9 +150,15 @@
   "activation": {
     "label": "{{check}} {{version}}판 활성화 요청",
     "title": "점검 <check/> {{version}}판을 적용할까요?",
-    "summary": "에이전트가 작성하고 <server/>에서 시험 판정했습니다. 적용하면 정기 판정과 알림에 들어갑니다.",
+    "summary": "에이전트가 작성했고, 에이전트가 만든 예시로만 검증했습니다. 적용하면 정기 판정과 알림에 들어갑니다.",
     "source": "점검 내용",
-    "changesSince": "{{version}}판에서 바뀐 점",
+    "changesSince": "{{servers}}에 적용 중인 {{version}}판에서 바뀐 점",
+    "noneInUse": "적용 중인 이전 판이 없습니다",
+    "unusual": {
+      "note": "판정에 쓰는 글에 영문 키보드에 없는 글자가 있습니다. 영문자와 똑같아 보이는 글자이면 비교가 늘 어긋납니다.",
+      "at": "{{line}}번째 줄",
+      "more": "그 밖에 {{count}}개"
+    },
     "examples": "예시 판정 {{count}}건",
     "tally": "{{label}} {{count}}",
     "expected": "기대 판정",
@@ -160,7 +166,7 @@
     "packages": "패키지",
     "noFacts": "사실 없음",
     "noPackages": "없음",
-    "detailFailed": "점검 정보를 읽지 못했습니다. {{reason}}",
+    "detailFailed": "점검 정보를 읽지 못해 아직 적용할 수 없습니다. {{reason}}",
     "applyAll": "모든 서버에 적용",
     "applyServer": "{{server}}에 적용",
     "dismiss": "Dismiss",

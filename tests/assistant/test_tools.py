@@ -38,7 +38,7 @@ def parts():
     facts = create_autospec(FactCatalog, instance=True)
     facts.all.return_value = [PASSWORDS]
     checks = create_autospec(CheckStore, instance=True)
-    checks.save.side_effect = lambda check, examples: Check(
+    checks.save.side_effect = lambda check, examples, actor: Check(
         check.name, check.source, check.author, 4
     )
     scanner = create_autospec(Scanner, instance=True)
@@ -96,7 +96,7 @@ def test_written_checks_are_verified_drafts_by_the_model(parts, call):
     assert [e.expected for e in examples] == [Status.VULNERABLE, Status.OK]
     assert [e.snapshot.facts for e in examples] == [VULNERABLE["facts"], SAFE["facts"]]
     # The examples are kept for the administrator to see before activating (SRV-04).
-    checks.save.assert_called_once_with(check, examples)
+    checks.save.assert_called_once_with(check, examples, actor=None)
 
 
 @pytest.mark.parametrize("failure", ["validate", "verify", "example"])
@@ -213,7 +213,7 @@ def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_l
     checks = create_autospec(CheckStore, instance=True)
     checks.active_for.return_value = [written["port"]]
     checks.active.side_effect = lambda name, server: written[name]
-    checks.save.side_effect = lambda check, examples: written[check.name]
+    checks.save.side_effect = lambda check, examples, actor: written[check.name]
     collector = create_autospec(Collector, instance=True)
     collector.collect.return_value = snapshot
     collector.root_requests.return_value = []
@@ -246,7 +246,10 @@ def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_l
         model, build_tools(servers, facts, checks, scanner), Redactor(servers), InMemorySaver()
     )
 
-    assert asyncio.run(assistant.ask("t", "Write a check for old PHP on web1")).text == "Done"
+    asked = asyncio.run(assistant.ask("t", "Write a check for old PHP on web1", user=7))
+    assert asked.text == "Done"
+    # Recorded with the user of the turn, whom the model cannot choose (#57).
+    assert checks.save.call_args.kwargs == {"actor": 7}
 
     sent = json.dumps(
         [[m.model_dump() for m in messages] for messages in add_model.sent], default=str

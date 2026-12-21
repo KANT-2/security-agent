@@ -5,9 +5,13 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { type CheckDetail, getJson } from '../api/client'
 import type { ActivationRequest } from '../api/events'
-import { lineDiff } from '../checks/lineDiff'
+import { SourceView } from '../checks/SourceView'
+import { withHiddenShown } from '../checks/withHiddenShown'
 import type { Decision } from './conversation'
 import { Verdict } from './Verdict'
+
+/** The most characters outside ASCII listed one by one: a text in Korean has many. */
+const MOST_UNUSUAL = 8
 
 interface Props {
   request: ActivationRequest
@@ -19,8 +23,10 @@ interface Props {
 
 /**
  * A check the model wrote, asking the administrator to apply it (SRV-04). The code is open while
- * the request waits; once decided, the card keeps only the outcome. The decision is saved through
- * the check API before the conversation goes on.
+ * the request waits; once decided, the card keeps only the outcome. The code is compared with the
+ * version in use, which applying this one replaces, and the check cannot be applied before that
+ * and the examples are on the screen. The decision is saved through the check API before the
+ * conversation goes on.
  */
 export function ActivationCard({ request, decision, onDecide, canDecide = true }: Props) {
   const { t } = useTranslation()
@@ -47,26 +53,22 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
   const pending = decision === 'pending'
   const examples = detail.data?.examples
   const packages = examples?.some((example) => example.packages.length > 0)
-  const previous = detail.data?.previous_source ?? null
-  const marks = {
-    same: { sign: ' ', label: t('activation.lines.same') },
-    added: { sign: '+', label: t('activation.lines.added') },
-    removed: { sign: '−', label: t('activation.lines.removed') },
-  }
+  const replaces = detail.data?.replaces ?? null
+  const unusual = detail.data?.unusual_characters ?? []
   return (
     <article className="ask" aria-label={t('activation.label', { check, version })}>
       <header className="ask-head">
         <span className="ask-icon" aria-hidden="true">
           <ShieldCheck size={18} />
         </span>
-        {/* The check and server names come from the model and the store: they are given as the
-            content of components, never as Trans values, so they stay plain text (SEC-06). */}
+        {/* The check's name comes from the model: it is given as the content of a component,
+            never as a Trans value, so it stays plain text (SEC-06). */}
         <div className="ask-title">
           <h3>
             <Trans i18nKey="activation.title" values={{ version }} components={{ check: <code>{check}</code> }} />
           </h3>
           <p>
-            <Trans i18nKey="activation.summary" components={{ server: <code>{server}</code> }} />
+            {t('activation.summary')}
           </p>
         </div>
       </header>
@@ -74,25 +76,27 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
       <details className="ask-section" open={pending}>
         <summary>
           <ChevronRight className="ask-chevron" size={16} aria-hidden="true" />
-          {previous === null ? t('activation.source') : t('activation.changesSince', { version: version - 1 })}
+          {replaces === null
+            ? t('activation.source')
+            : t('activation.changesSince', { version: replaces.version, servers: replaces.servers.join(', ') })}
+          {detail.data && replaces === null && <span className="ask-section-note">{t('activation.noneInUse')}</span>}
         </summary>
-        <pre className="source">
-          {previous === null
-            ? request.source.split('\n').map((line, i) => (
-                <span key={i} className="line">
-                  {line}
-                </span>
-              ))
-            : lineDiff(previous, request.source).map((line, i) => (
-                <span key={i} className={`line line-${line.kind}`}>
-                  <span className="line-mark" aria-label={marks[line.kind].label}>
-                    {marks[line.kind].sign}
-                  </span>
-                  {line.text}
-                </span>
-              ))}
-        </pre>
+        <SourceView source={request.source} before={replaces?.source ?? null} />
       </details>
+
+      {unusual.length > 0 && (
+        <div className="ask-note">
+          <p>{t('activation.unusual.note')}</p>
+          <ul>
+            {unusual.slice(0, MOST_UNUSUAL).map(({ line, character, code, name }) => (
+              <li key={`${line} ${code}`}>
+                {t('activation.unusual.at', { line })} <code>{character}</code> ({code} {name})
+              </li>
+            ))}
+          </ul>
+          {unusual.length > MOST_UNUSUAL && <p>{t('activation.unusual.more', { count: unusual.length - MOST_UNUSUAL })}</p>}
+        </div>
+      )}
 
       {examples && examples.length > 0 && (
         <details className="ask-section">
@@ -128,7 +132,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
                       {example.packages.length === 0 && <span className="none">{t('activation.noPackages')}</span>}
                       {example.packages.map((p) => (
                         <div key={p}>
-                          <code>{p}</code>
+                          <code>{withHiddenShown(p)}</code>
                         </div>
                       ))}
                     </td>
@@ -149,10 +153,15 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
           </p>
         ) : pending ? (
           <>
-            <button type="button" className="button" disabled={saving} onClick={() => decide({ kind: 'all' })}>
+            <button type="button" className="button" disabled={saving || !detail.data} onClick={() => decide({ kind: 'all' })}>
               {t('activation.applyAll')}
             </button>
-            <button type="button" className="button" disabled={saving} onClick={() => decide({ kind: 'server', server })}>
+            <button
+              type="button"
+              className="button"
+              disabled={saving || !detail.data}
+              onClick={() => decide({ kind: 'server', server })}
+            >
               {t('activation.applyServer', { server })}
             </button>
             <button type="button" className="button button-quiet" disabled={saving} onClick={() => decide({ kind: 'dismissed' })}>
@@ -200,7 +209,7 @@ function Outcome({ decision }: { decision: Decision | 'skipped' }) {
 
 /** A fact's value as people read it: permission bits in octal, such as 0o640 (2026-12-19). */
 function shown(value: unknown, octal: boolean): string {
-  return octal && typeof value === 'number' ? `0o${value.toString(8)}` : JSON.stringify(value)
+  return octal && typeof value === 'number' ? `0o${value.toString(8)}` : withHiddenShown(JSON.stringify(value))
 }
 
 /** How many examples expect each verdict, in the order the verdicts are listed. */

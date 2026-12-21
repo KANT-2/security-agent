@@ -9,6 +9,10 @@ from agent.probes import FactCatalog, FactSpec, Value
 from agent.results import CheckResult, Status, UnknownError, UnknownReason
 from agent.snapshots import Snapshot
 
+# A person approves a check by reading it (SRV-04), so none of it may be pushed out of sight.
+MOST_SPACES = 40
+MOST_BLANK_LINES = 2
+
 # What the interpreter's codes mean. `about` is a part of the check as it is written there.
 REFUSALS = {
     "character": "{about} has no meaning here",
@@ -46,6 +50,7 @@ class InterpretedLanguage(CheckLanguage):
         self.catalog = catalog
 
     def validate(self, source: str, facts: Mapping[str, FactSpec]) -> None:
+        _check_layout(source)
         self._ask(source, _named(source, facts.values()))
 
     def evaluate(self, check: Check, snapshot: Snapshot) -> CheckResult:
@@ -85,6 +90,17 @@ class InterpretedLanguage(CheckLanguage):
             said = REFUSALS[refused["code"]].format(about=refused["about"][:80])
             raise CheckError(f"Line {refused['line']}, column {refused['column']}: {said}")
         return answer
+
+
+def _check_layout(source: str) -> None:
+    """Raise CheckError if gaps in the source could keep a part of it out of sight."""
+    blank = 0
+    for number, line in enumerate(source.split("\n"), start=1):
+        blank = 0 if line.strip() else blank + 1
+        if blank > MOST_BLANK_LINES:
+            raise CheckError(f"Line {number}: at most {MOST_BLANK_LINES} empty lines in a row")
+        if " " * (MOST_SPACES + 1) in line.expandtabs():
+            raise CheckError(f"Line {number}: at most {MOST_SPACES} spaces in a row")
 
 
 def _named(source: str, specs: Iterable[FactSpec]) -> list[FactSpec]:
