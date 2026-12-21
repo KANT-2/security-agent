@@ -51,11 +51,12 @@ class FileProbe(Probe):
         that request.
 
         Links are followed. A file that is not there exists not, and has no other attribute. There
-        are no parsers yet: which settings to read waits for the first catalog (CHK-06).
+        are no parsers: a setting a program reads from several files, with defaults of its own,
+        has a probe of that program, such as SambaProbe and NginxProbe (CHK-01, 2026-12-21).
         """
         if spec.parser:
             # Checked before anything runs: no command reads the contents of a file (CHK-06).
-            detail = "a secret file is never read" if spec.secret else "there are no parsers yet"
+            detail = "a secret file is never read" if spec.secret else "there are no parsers"
             raise UnknownError(spec.name, UnknownReason.NOT_COLLECTED, detail)
         if spec.key not in FILE_ATTRIBUTES:
             raise UnknownError(spec.name, UnknownReason.COLLECTION_FAILED, "not a file attribute")

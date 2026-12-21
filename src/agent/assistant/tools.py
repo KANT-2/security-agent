@@ -19,12 +19,24 @@ from agent.checks import (
     CheckError,
     CheckStore,
 )
-from agent.probes import KERNEL_MEANINGS, SSHD_ALIASES, FactCatalog, FactError, FactSpec, FactType
+from agent.probes import (
+    KERNEL_MEANINGS,
+    NGINX_MEANINGS,
+    SAMBA_MEANINGS,
+    SSHD_ALIASES,
+    FactCatalog,
+    FactError,
+    FactSpec,
+    FactType,
+)
 from agent.remediation import Remediation, RemediationError, format_impact
 from agent.results import ServerReport, format_report
 from agent.scan import Scanner
 from agent.servers import ServerError, ServerStore
 from agent.users import PREFERENCE_CHOICES, PreferenceStore, UserError
+
+# What the values of an entry mean, by its probe and key, where a name alone may mislead.
+MEANINGS = {"kernel": KERNEL_MEANINGS, "samba": SAMBA_MEANINGS, "nginx": NGINX_MEANINGS}
 
 
 def has_tool_result_in_user_turn(messages: Sequence[AnyMessage]) -> bool:
@@ -366,8 +378,8 @@ def describe_fact(spec: FactSpec) -> dict[str, Any]:
         described["choices"] = [c for c in spec.choices if replaced.get(c) not in spec.choices]
     if spec.octal:
         described["meaning"] = "permission bits as a number: 0o640 is 416"
-    if spec.probe == "kernel" and spec.key in KERNEL_MEANINGS:
-        described["meaning"] = KERNEL_MEANINGS[spec.key]
+    if meaning := MEANINGS.get(spec.probe, {}).get(spec.key):
+        described["meaning"] = meaning
     return described
 
 

@@ -199,7 +199,7 @@ vuln-agent classify --notify email
 
 root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡니다. 웹 화면의 **서버**에서 서버마다 **sudo 규칙**을 펼치거나 `vuln-agent sudo-rules NAME`으로 규칙을 받아, 검토한 뒤 서버에서 root로 `visudo -f /etc/sudoers.d/vuln-agent-read`를 실행해 넣습니다. 규칙마다 프로그램(`/usr/sbin/sshd -T`, `/usr/bin/journalctl`, 파일마다 `/usr/bin/stat`)과 인자를 모두 정해 두어, 그 명령 말고는 root로 실행할 수 없습니다. 파일 내용은 root로 읽지 않습니다. 사실 목록의 파일이 바뀌면 규칙도 바뀌므로 다시 넣습니다. 같은 화면에서 정기 점검이 sshd 인증 기록을 읽을지, 점검이 sshd 설정을 읽을지 정합니다. 이전의 읽기 도우미를 설치한 서버는 규칙을 같은 파일에 넣으면 도우미의 sudo 규칙이 사라지고, 남은 `/usr/local/libexec/vuln-agent-read`와 `/etc/vuln-agent/read-allow`는 지워도 됩니다.
 
-처음 `vuln-agent db upgrade`를 하면 첫 사실 목록 40개가 들어갑니다. 중요 파일(`/etc/passwd`, `/etc/shadow`, `/etc/sudoers` 등)의 소유자·그룹·권한, telnet·FTP·r 계열·rpcbind·NFS 포트와 SSH 배너, vsftpd·rpcbind·nfs-server·snmpd의 실행 여부, sshd 설정 다섯 가지입니다. 파일 내용은 읽지 않고, sshd 설정만 root로 읽습니다. 알려진 취약점의 점검에 쓸 12개도 함께 들어갑니다. sshd의 `LoginGraceTime`과 암호·MAC 목록, pkexec, cups-browsed, `/etc/hosts.equiv`의 권한, 커널 설정과 모듈이고, 커널은 root 없이 읽습니다.
+처음 `vuln-agent db upgrade`를 하면 첫 사실 목록 40개가 들어갑니다. 중요 파일(`/etc/passwd`, `/etc/shadow`, `/etc/sudoers` 등)의 소유자·그룹·권한, telnet·FTP·r 계열·rpcbind·NFS 포트와 SSH 배너, vsftpd·rpcbind·nfs-server·snmpd의 실행 여부, sshd 설정 다섯 가지입니다. 파일 내용은 읽지 않고, sshd 설정만 root로 읽습니다. 알려진 취약점의 점검에 쓸 12개도 함께 들어갑니다. sshd의 `LoginGraceTime`과 암호·MAC 목록, pkexec, cups-browsed, `/etc/hosts.equiv`의 권한, 커널 설정과 모듈이고, 커널은 root 없이 읽습니다. Samba와 nginx의 설정 7개도 들어갑니다. Samba는 `testparm`으로, nginx는 `/etc/nginx`의 설정 파일로 root 없이 읽고, 파일 내용은 남기지 않습니다. 점검 계정이 읽지 못하는 설정은 확인 불가로 남습니다.
 
 점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 

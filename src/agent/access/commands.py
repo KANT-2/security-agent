@@ -9,6 +9,7 @@ import shlex
 from collections.abc import Iterable
 
 from agent.access.read_command import ReadCommand
+from agent.access.secret_paths import SECRET_PATHS
 
 # The time limit of reading the operating system, which the connection test also runs (SEC-03).
 OS_RELEASE_TIMEOUT_SECONDS = 10.0
@@ -64,6 +65,30 @@ SERVICE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9@._:-]{0,254}")
 # The name of a kernel setting as sysctl writes it, such as net.ipv4.tcp_sack. Each part between
 # the dots is a folder or file under /proc/sys, so none can lead out of it.
 KERNEL_SETTING = re.compile(r"[a-z][a-z0-9_-]{0,63}(?:\.[a-z0-9_-]{1,64}){1,6}")
+
+# How long reading the settings of a program may take (SEC-03).
+SETTINGS_TIMEOUT_SECONDS = 20.0
+
+# Samba's settings, where the distributions keep them.
+SAMBA_CONF = "/etc/samba/smb.conf"
+
+# Where nginx's settings are read: where Debian, Ubuntu, RHEL, SUSE, Alpine and nginx.org keep
+# them, the modules RHEL's nginx.conf includes, and what certbot adds to a server. An include of
+# another place is not followed, and what depends on it is unknown.
+NGINX_CONF = "/etc/nginx/nginx.conf"
+NGINX_PLACES = (
+    "/etc/nginx",
+    "/usr/share/nginx/modules",
+    "/etc/letsencrypt/options-ssl-nginx.conf",
+)
+# Files beside the settings that may hold secrets, further to SECRET_PATHS, and nginx's modules,
+# which are programs.
+NGINX_UNREAD = ("*.crt", "*.p12", "*.pfx", "*.jks", "*htpasswd*", "*.key.*", "*.pem.*", "*.so")
+# The most files read of nginx's settings, how many folders down, and the most bytes of each
+# (SEC-06).
+NGINX_FILES = 500
+NGINX_DEPTH = 6
+NGINX_FILE_BYTES = 262_144
 
 # Package databases whose change time tells that packages changed (CHK-06). rpm keeps its database
 # in one of these, depending on the release; /usr/lib/sysimage is newer.
@@ -520,6 +545,93 @@ def file_status(path: str) -> ReadCommand:
 def read_file(path: str) -> ReadCommand:
     """Read a file. Its contents must not leave the probe that parses it (CHK-06)."""
     raise NotImplementedError
+
+
+def samba_settings() -> ReadCommand:
+    """Read the settings Samba uses that facts are about, as testparm tells them (CHK-01).
+
+    testparm reads smb.conf and what it includes, and prints the value in use of every setting,
+    defaults too, so what it says holds whatever the version's defaults are. It needs no root and
+    changes nothing. One line each, a name and a value separated by a tab:
+
+    - `file`: `missing` or `unreadable`, or `testparm`: `missing`. Nothing else follows.
+    - `include`: `client` if a file is included by who connects, which testparm cannot follow, or
+      `unread` if one was passed over. testparm tells that only with `-d 2`.
+    - `loaded`: `yes` if testparm took the settings. Its exit code says nothing: it is 1 for a
+      mere warning too.
+    - `section`: `global` or `share`, never the share's name, and then the settings of it.
+
+    Only the settings named in the script leave the server, and the script is fixed.
+    """
+    script = r"""
+LC_ALL=C; export LC_ALL
+PATH="$PATH:/usr/sbin:/sbin"
+settings=SAMBA_CONF
+if [ ! -e "$settings" ]; then printf 'file\tmissing\n'; exit 0; fi
+if [ ! -r "$settings" ]; then printf 'file\tunreadable\n'; exit 0; fi
+if ! command -v testparm >/dev/null 2>&1; then printf 'testparm\tmissing\n'; exit 0; fi
+if grep -E -i -q -s '^[[:space:]]*(include|config[[:space:]]*file)[[:space:]]*=.*%' \
+    "$settings" "${settings%/*}"/*.conf; then printf 'include\tclient\n'; fi
+told=$(testparm -d 2 -s "$settings" 2>&1 >/dev/null </dev/null)
+case "$told" in *"include file"*) printf 'include\tunread\n' ;; esac
+case "$told" in *"Loaded services file OK"*) printf 'loaded\tyes\n' ;; *) exit 0 ;; esac
+testparm -s -v "$settings" 2>/dev/null </dev/null | awk '
+  /^\[/ { printf "section\t%s\n", tolower($0) == "[global]" ? "global" : "share"; next }
+  {
+    at = index($0, "=")
+    if (!at) next
+    name = tolower(substr($0, 1, at - 1)); value = substr($0, at + 1)
+    gsub(/^[ \t]+|[ \t]+$/, "", name); gsub(/^[ \t]+|[ \t]+$/, "", value)
+    if (name == "server schannel" || name == "nt pipe support" || name == "vfs objects" ||
+        name == "fruit:metadata" || name == "fruit:resource" || name == "config file")
+      printf "%s\t%s\n", name, value
+  }'
+"""
+    script = script.replace("SAMBA_CONF", SAMBA_CONF)
+    return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
+
+
+def nginx_files() -> ReadCommand:
+    """Read nginx's settings files, for the probe that works out what nginx uses (CHK-01, CHK-06).
+
+    nginx itself is not asked: testing its settings (`nginx -t`, `-T`) may make its pid and log
+    files, and fails without root. The files come from places fixed here, never from an `include`
+    of the server: NGINX_PLACES, with links followed. Each is `\\036`, `+` and its path on a line,
+    then its text; one that is not read is `\\036`, `-` and its path. Files that may hold secrets by
+    their name, or by the name a link leads to, are not read, nor are modules (NGINX_UNREAD) and
+    files larger than NGINX_FILE_BYTES. `\\036!` says that some names could not be listed. It
+    exits 3 if the server has no nginx.conf. What it prints must not leave the probe (CHK-06).
+    """
+    unread = "|".join((*SECRET_PATHS, *NGINX_UNREAD))
+    script = r"""
+LC_ALL=C; export LC_ALL
+[ -e NGINX_CONF ] || exit 3
+set --
+for place in PLACES; do [ -e "$place" ] && set -- "$@" "$place"; done
+{ find -L "$@" -maxdepth DEPTH -type f -print 2>/dev/null || echo '!'; } | {
+  count=0
+  while IFS= read -r file; do
+    case "$file" in /*) ;; *) printf '\036!\n'; continue ;; esac
+    count=$((count + 1))
+    if [ "$count" -gt MOST ]; then printf '\036!\n'; break; fi
+    real=$(readlink -f "$file")
+    read=+
+    for name in "$file" "$real"; do case "$name" in ''|UNREAD) read=- ;; esac; done
+    if [ ! -r "$file" ] || [ "$(wc -c < "$file")" -gt BYTES ]; then read=-; fi
+    printf '\036%s%s\n' "$read" "$file"
+    if [ "$read" = + ]; then tr -d '\036' < "$file"; echo; fi
+  done
+}
+"""
+    script = (
+        script.replace("NGINX_CONF", NGINX_CONF)
+        .replace("PLACES", " ".join(NGINX_PLACES))
+        .replace("MOST", str(NGINX_FILES))
+        .replace("UNREAD", unread)
+        .replace("BYTES", str(NGINX_FILE_BYTES))
+        .replace("DEPTH", str(NGINX_DEPTH))
+    )
+    return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
 
 
 def service_status(name: str) -> ReadCommand:

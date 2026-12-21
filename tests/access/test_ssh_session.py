@@ -12,7 +12,14 @@ from unittest.mock import create_autospec
 import asyncssh
 import pytest
 
-from agent.access import OperatingSystem, ReadCommand, RootGrantStore, SshdSettings, SshSession
+from agent.access import (
+    OperatingSystem,
+    ReadCommand,
+    RootGrantStore,
+    SshdSettings,
+    SshSession,
+    commands,
+)
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.probes.file_probe import FILE_KINDS
 from agent.results import UnknownError, UnknownReason
@@ -453,6 +460,81 @@ def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_pa
     assert set(calls) == {"-n -l /usr/sbin/sshd -T", "-n /usr/sbin/sshd -T"}
     # sudo is asked about the rule once a session.
     assert calls.count("-n -l /usr/sbin/sshd -T") == 1
+
+
+# testparm as Samba 4.24 prints for a share with the default way to keep Mac metadata. It ends
+# with 1 for a mere warning.
+TESTPARM = """#!/bin/sh
+echo "Loaded services file OK." >&2
+printf '[global]\\n\\tldap admin dn = %s\\n\\tnt pipe support = No\\n' hunter2-samba
+printf '\\tserver schannel = Yes\\n\\tvfs objects = \\n\\n[media]\\n\\tvfs objects = catia fruit\\n'
+exit 1
+"""
+
+
+def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, monkeypatch):
+    """CHK-01, CHK-06: over SSH and without root, what Samba and nginx use. A password in their
+    settings is not in the snapshot, and nothing on the server changes.
+
+    The files and the commands are real; testparm stands in for the one of Samba.
+    """
+    root = tmp_path / "server"
+    server_tree(root)
+    nginx = root / "etc/nginx"
+    (nginx / "conf.d").mkdir(parents=True)
+    (nginx / "nginx.conf").write_text("events {}\nhttp { include conf.d/*.conf; }\n")
+    (nginx / "conf.d/shop.conf").write_text(
+        "server { listen 443 ssl http2; http2_max_concurrent_streams 256;\n"
+        ' proxy_set_header Authorization "Basic hunter2-nginx"; location /v { mp4; } }\n'
+    )
+    (nginx / "site.key").write_text("hunter2-key")
+    (root / "etc/samba").mkdir()
+    (root / "etc/samba/smb.conf").write_text("[global]\n  ldap admin dn = hunter2-samba\n")
+    (openssh.bin / "testparm").write_text(TESTPARM)
+    (openssh.bin / "testparm").chmod(0o755)
+    monkeypatch.setattr(commands, "SAMBA_CONF", str(root / "etc/samba/smb.conf"))
+    monkeypatch.setattr(commands, "NGINX_CONF", str(nginx / "nginx.conf"))
+    monkeypatch.setattr(commands, "NGINX_PLACES", (str(nginx),))
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = [
+        FactSpec(
+            "samba.server_schannel",
+            "samba",
+            "",
+            FactType.CHOICE,
+            "server_schannel",
+            choices=("yes", "no", "auto"),
+        ),
+        *(
+            FactSpec(f"{probe}.{key}", probe, "", kind, key)
+            for probe, key, kind in (
+                ("samba", "nt_pipe_support", FactType.BOOLEAN),
+                ("samba", "fruit_default_options", FactType.BOOLEAN),
+                ("nginx", "mp4", FactType.BOOLEAN),
+                ("nginx", "http2", FactType.BOOLEAN),
+                ("nginx", "http2_max_concurrent_streams", FactType.NUMBER),
+                ("nginx", "php_unchecked_path_info", FactType.BOOLEAN),
+            )
+        ),
+    ]
+    grants = create_autospec(RootGrantStore, instance=True)
+    before = server_files(root)
+
+    server = openssh.server(library_roots=(str(root / "srv"),))
+    snapshot = asyncio.run(Collector(catalog, grants).collect(server))
+
+    assert snapshot.facts == {
+        "samba.server_schannel": "yes",
+        "samba.nt_pipe_support": False,
+        "samba.fruit_default_options": True,
+        "nginx.mp4": True,
+        "nginx.http2": True,
+        "nginx.http2_max_concurrent_streams": 256,
+        "nginx.php_unchecked_path_info": False,
+    }
+    assert "hunter2" not in repr(snapshot)
+    assert server_files(root) == before
+    grants.use.assert_not_called()
 
 
 async def _refused(openssh, key):

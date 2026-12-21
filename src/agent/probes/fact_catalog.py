@@ -9,7 +9,9 @@ from agent.probes.fact_type import FactType
 from agent.probes.file_probe import FILE_ATTRIBUTES, FILE_KINDS
 from agent.probes.http_probe import HEADER, HEADER_SHAPES, HTTP_SUBJECT, SECRET_HEADERS
 from agent.probes.kernel_probe import KERNEL_KEYS
+from agent.probes.nginx_probe import NGINX_KEYS
 from agent.probes.registry import get_probe
+from agent.probes.samba_probe import SAMBA_KEYS, SCHANNEL
 from agent.probes.service_probe import SERVICE_STATES
 from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
 from agent.probes.tcp_probe import PORT, TCP_STATES
@@ -178,6 +180,12 @@ def _validate(spec: FactSpec) -> None:
         _validate_sshd(spec)
     if spec.probe == "kernel":
         _validate_kernel(spec)
+    if spec.probe == "samba":
+        _validate_program(spec, SAMBA_KEYS, "a Samba setting")
+        if spec.choices and set(spec.choices) != set(SCHANNEL):
+            raise FactError(f"The choices of server_schannel are {', '.join(SCHANNEL)}")
+    if spec.probe == "nginx":
+        _validate_program(spec, NGINX_KEYS, "an nginx setting")
 
 
 def _validate_root(spec: FactSpec) -> None:
@@ -227,6 +235,13 @@ def _validate_kernel(spec: FactSpec) -> None:
         raise FactError(f"The {spec.key} of a kernel has no subject")
     if spec.key == "setting" and not KERNEL_SETTING.fullmatch(spec.subject):
         raise FactError("A kernel setting is named as sysctl names it, such as net.ipv4.tcp_sack")
+
+
+def _validate_program(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
+    """A setting of a program, read from places the probe fixes: an entry names no file."""
+    if spec.subject or spec.parser:
+        raise FactError(f"The fact of {what} names it in the key alone")
+    _validate_shape(spec, shapes, what)
 
 
 def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
