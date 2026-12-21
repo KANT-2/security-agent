@@ -41,7 +41,13 @@ from agent.assistant import (
     build_tools,
     remediation_tools,
 )
-from agent.checks import CheckLanguage, CheckStore, InterpretedLanguage, Interpreter
+from agent.checks import (
+    CheckLanguage,
+    CheckStore,
+    CheckTrial,
+    InterpretedLanguage,
+    Interpreter,
+)
 from agent.notify import NotificationLog
 from agent.probes import FactCatalog
 from agent.remediation import (
@@ -268,6 +274,17 @@ class Application:
                 f"Removed {name}, but could not delete the key made for it: {reason}",
                 code="key_left",
             ) from None
+
+    def try_check(
+        self, name: str, version: int, server: str, *, actor: int | None = None
+    ) -> CheckTrial:
+        """Run a version on the latest snapshot of a server for an administrator (SRV-04).
+
+        It is kept as seen if the check ran, which activating a draft needs. The model has no way
+        here, and is never told the verdict (AGT-04).
+        """
+        trial = self.scanner.try_check(self.checks.get(name, version), server)
+        return self.checks.save_trial(trial, actor=actor) if trial.ran else trial
 
     async def test_connection(self, name: str) -> OperatingSystem:
         """Raises UnknownError if the server cannot be reached."""

@@ -149,8 +149,10 @@ vuln-agent impact CVE-2024-6387
 vuln-agent runbook CVE-2024-6387 web1
 
 # LLM이 작성한 점검을 활성화합니다. 모든 서버에 적용하거나, 한 서버에만 적용하거나, 넘깁니다.
+# 먼저 서버 하나 이상에서 돌려 판정을 봐야 합니다. 마지막 수집 결과로 판정하고 접속하지 않습니다.
 vuln-agent check list
 vuln-agent check show ports 2
+vuln-agent check try ports 2 --server web1
 vuln-agent check activate ports 2 --all
 vuln-agent check activate ports 2 --server web1
 vuln-agent check dismiss ports 2

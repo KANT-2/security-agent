@@ -3,9 +3,11 @@ import type { TFunction } from 'i18next'
 import { Ban, ChevronRight, CircleCheck, Clock, ShieldCheck } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { type CheckDetail, getJson } from '../api/client'
+import { type CheckDetail, type CheckTrials, getJson, type ServerSummary } from '../api/client'
 import type { ActivationRequest } from '../api/events'
 import { SourceView } from '../checks/SourceView'
+import { TryCheck } from '../checks/TryCheck'
+import { trialsKey } from '../checks/trialsKey'
 import { withHiddenShown } from '../checks/withHiddenShown'
 import type { Decision } from './conversation'
 import { Verdict } from './Verdict'
@@ -25,16 +27,30 @@ interface Props {
  * A check the model wrote, asking the administrator to apply it (SRV-04). The code is open while
  * the request waits; once decided, the card keeps only the outcome. The code is compared with the
  * version in use, which applying this one replaces, and the check cannot be applied before that
- * and the examples are on the screen. The decision is saved through the check API before the
- * conversation goes on.
+ * and the examples are on the screen, and before an administrator saw its verdict on a server. The
+ * server refuses it too. The administrator chooses the server, not the model. The decision is saved
+ * through the check API before the conversation goes on.
  */
 export function ActivationCard({ request, decision, onDecide, canDecide = true }: Props) {
   const { t } = useTranslation()
-  const { check, version, server } = request
+  const { check, version } = request
+  const pending = decision === 'pending'
+  const deciding = pending && canDecide
   const detail = useQuery({
     queryKey: ['check', check, version],
     queryFn: () => getJson<CheckDetail>(`/api/checks/${encodeURIComponent(check)}/${version}`),
   })
+  const servers = useQuery({
+    queryKey: ['servers'],
+    queryFn: () => getJson<ServerSummary[]>('/api/servers'),
+    enabled: deciding,
+  })
+  const seen = useQuery({
+    queryKey: trialsKey(check, version),
+    queryFn: () => getJson<CheckTrials>(`/api/checks/${encodeURIComponent(check)}/${version}/trials`),
+    enabled: deciding,
+  })
+  const [chosen, setChosen] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -50,7 +66,10 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
     }
   }
 
-  const pending = decision === 'pending'
+  const names = servers.data?.map((each) => each.name) ?? []
+  const server = names.length === 1 ? names[0] : chosen
+  const ready = !saving && detail.data !== undefined && seen.data?.needed === false
+  const unread = detail.error ?? (deciding ? (servers.error ?? seen.error) : null)
   const examples = detail.data?.examples
   const packages = examples?.some((example) => example.packages.length > 0)
   const replaces = detail.data?.replaces ?? null
@@ -158,7 +177,11 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
           </table>
         </details>
       )}
-      {detail.error && <p className="ask-note">{t('activation.detailFailed', { reason: detail.error.message })}</p>}
+      {unread && <p className="ask-note">{t('activation.detailFailed', { reason: unread.message })}</p>}
+
+      {deciding && servers.data && seen.data && (
+        <TryCheck check={check} version={version} servers={names} server={server} onChoose={setChosen} seen={seen.data} />
+      )}
 
       <footer className="ask-actions">
         {pending && !canDecide ? (
@@ -168,20 +191,18 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
           </p>
         ) : pending ? (
           <>
-            <button type="button" className="button" disabled={saving || !detail.data} onClick={() => decide({ kind: 'all' })}>
+            <button type="button" className="button" disabled={!ready} onClick={() => decide({ kind: 'all' })}>
               {t('activation.applyAll')}
             </button>
-            <button
-              type="button"
-              className="button"
-              disabled={saving || !detail.data}
-              onClick={() => decide({ kind: 'server', server })}
-            >
-              {t('activation.applyServer', { server })}
-            </button>
+            {server && (
+              <button type="button" className="button" disabled={!ready} onClick={() => decide({ kind: 'server', server })}>
+                {t('activation.applyServer', { server })}
+              </button>
+            )}
             <button type="button" className="button button-quiet" disabled={saving} onClick={() => decide({ kind: 'dismissed' })}>
               {t('activation.dismiss')}
             </button>
+            {seen.data?.needed && <p className="ask-needed">{t('activation.try.needed')}</p>}
           </>
         ) : (
           <Outcome decision={decision} />

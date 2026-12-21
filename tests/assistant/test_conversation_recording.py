@@ -200,7 +200,7 @@ def test_resumed_turn_stores_the_result_under_the_message_that_asked(
     start, stores, alice, add_model
 ):
     conversations, tool_calls, _ = stores
-    request = _call("request_activation", name="ports", version=2, server="web1")
+    request = _call("request_activation", name="ports", version=2)
     assistant = start(add_model("a", AIMessage("", tool_calls=[request]), AIMessage("A draft")))
     asyncio.run(assistant.ask("t", "Activate ports", user=alice))
     asyncio.run(assistant.resume("t", user=alice))

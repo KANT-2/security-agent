@@ -72,16 +72,23 @@ class Evaluator:
         Raises CheckError if it is about vulnerabilities and matching finds none of them on the
         server: its verdict would be of a setting that does not matter there (CHK-03).
         """
-        if check.advisories:
-            report = self.matcher.match(snapshot.server, self._inventory(snapshot))
-            if not self.matcher.names(report.findings) & set(check.advisories):
-                incomplete = ", but it could not check everything" if report.unknowns else ""
-                raise CheckError(
-                    f"{check.name} was not run. It is only for servers with"
-                    f" {' or '.join(check.advisories)}, and matching found none of it on"
-                    f" {snapshot.server}{incomplete}"
-                )
+        applies, complete = self.applies(check, snapshot)
+        if not applies:
+            raise CheckError(
+                f"{check.name} was not run. It is only for servers with"
+                f" {' or '.join(check.advisories)}, and matching found none of it on"
+                f" {snapshot.server}{'' if complete else ', but it could not check everything'}"
+            )
         return self.run(check, snapshot)
+
+    def applies(self, check: Check, snapshot: Snapshot) -> tuple[bool, bool]:
+        """Whether `evaluate` would run a check on the server once it is active there, and whether
+        matching could check everything to tell (CHK-03)."""
+        if not check.advisories:
+            return True, True
+        report = self.matcher.match(snapshot.server, self._inventory(snapshot))
+        found = self.matcher.names(report.findings)
+        return bool(found & set(check.advisories)), not report.unknowns
 
     def _inventory(self, snapshot: Snapshot) -> Inventory:
         """Add an unknown if there is no vulnerability data for the distribution (CHK-04)."""

@@ -1,5 +1,6 @@
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -13,8 +14,9 @@ from agent.checks.author import Author
 from agent.checks.check import Check
 from agent.checks.check_error import CheckError
 from agent.checks.check_example import EXAMPLE_SERVER, CheckExample
+from agent.checks.check_trial import CheckTrial
 from agent.packages import Inventory, Package
-from agent.results import Status
+from agent.results import CheckResult, Status, Unknown, UnknownReason
 from agent.snapshots import Snapshot
 from agent.storage import Database
 
@@ -34,8 +36,8 @@ class CheckStore:
 
     Versions are never changed. Only administrators activate, dismiss or deactivate them. On each
     server the newest active version of a check is the one used: activating a newer version
-    replaces an older one where it applies, and the older one stays in use elsewhere. A version
-    by an administrator needs no activation and applies on every server, later ones included.
+    replaces an older one where it applies, and the older one stays in use elsewhere. A draft is
+    activated only once an administrator saw its verdict on a server. A version by an administrator needs no activation and applies on every server, later ones included.
     Every change of an activation is recorded with who made it (#57).
     """
 
@@ -166,6 +168,64 @@ class CheckStore:
             ).fetchall()
         return Activation(ActivationState(state), tuple(s for (s,) in servers))
 
+    def save_trial(self, trial: CheckTrial, *, actor: int | None = None) -> CheckTrial:
+        """Keep what an administrator saw of a version on a server, and return it with its time.
+
+        Raises CheckError if there is no such version, or the check did not run: such a trial
+        would open the activation of a check nobody saw at work (SRV-04).
+        """
+        result, unknown = trial.result, trial.result.unknown
+        if not trial.ran:
+            raise CheckError("The check did not run, so there is no verdict to keep")
+        with self.database.transaction() as connection:
+            _author(connection, result.check, result.version)
+            (tried_at,) = connection.execute(
+                "INSERT INTO check_trials (name, version, server, status, detail, unknown_subject,"
+                " unknown_reason, unknown_detail, applies, collected_at, actor_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING created_at",
+                (
+                    result.check,
+                    result.version,
+                    result.server,
+                    result.status,
+                    result.detail,
+                    unknown.subject if unknown else None,
+                    unknown.reason if unknown else None,
+                    unknown.detail if unknown else None,
+                    trial.applies,
+                    trial.collected_at,
+                    actor,
+                ),
+            ).fetchone()
+        return replace(trial, tried_at=tried_at)
+
+    def trials(self, name: str, version: int) -> list[CheckTrial]:
+        """The latest trial of a version on each server still registered, by server name.
+
+        For administrators only, never for the model (AGT-04). Raises CheckError if there is no
+        such version.
+        """
+        with self.database.transaction() as connection:
+            _author(connection, name, version)
+            rows = connection.execute(
+                "SELECT DISTINCT ON (s.server) s.server, s.status, s.detail, s.unknown_subject,"
+                " s.unknown_reason, s.unknown_detail, s.applies, s.collected_at, s.created_at"
+                f" FROM check_trials s {_REGISTERED}"
+                " WHERE s.name = %s AND s.version = %s ORDER BY s.server, s.id DESC",
+                (name, version),
+            ).fetchall()
+        return [_trial(name, version, row) for row in rows]
+
+    def needs_trial(self, name: str, version: int) -> bool:
+        """Whether an administrator has to see a verdict of it before it can be activated (SRV-04).
+
+        Raises CheckError if there is no such version.
+        """
+        with self.database.transaction() as connection:
+            return _author(connection, name, version) is Author.MODEL and _untried(
+                connection, name, version
+            )
+
     def activate(
         self, name: str, version: int, server: str | None = None, *, actor: int | None = None
     ) -> None:
@@ -174,10 +234,16 @@ class CheckStore:
         "All servers" are the servers registered now; one registered later is not included until
         an administrator applies it there (SRV-04, see activated_on_all_servers). Activating more
         servers adds to those it already applies to. Raises CheckError if there is no such
-        version, an administrator wrote it, or the server is not registered.
+        version, an administrator wrote it, no administrator saw a verdict of it yet, or the
+        server is not registered.
         """
         with self.database.transaction() as connection:
             _model_version(connection, name, version)
+            if _untried(connection, name, version):
+                raise CheckError(
+                    "No administrator has seen its verdict on a server yet: try it on one first",
+                    code="check_not_tried",
+                )
             registered = [
                 s for (s,) in connection.execute("SELECT name FROM servers FOR SHARE").fetchall()
             ]
@@ -335,6 +401,25 @@ def _model_version(connection: psycopg.Connection, name: str, version: int) -> N
         "SELECT 1 FROM check_activations WHERE name = %s AND version = %s FOR UPDATE",
         (name, version),
     )
+
+
+def _untried(connection: psycopg.Connection, name: str, version: int) -> bool:
+    """Whether a version is neither active, and so approved before, nor tried on a server that is
+    still registered."""
+    (untried,) = connection.execute(
+        "SELECT a.state <> 'active' AND NOT EXISTS (SELECT 1 FROM check_trials s"
+        f" {_REGISTERED} WHERE s.name = a.name AND s.version = a.version)"
+        " FROM check_activations a WHERE a.name = %s AND a.version = %s",
+        (name, version),
+    ).fetchone()
+    return untried
+
+
+def _trial(name: str, version: int, row: tuple) -> CheckTrial:
+    server, status, detail, subject, reason, unread, applies, collected_at, tried_at = row
+    unknown = Unknown(subject, UnknownReason(reason), unread) if reason else None
+    result = CheckResult(server, name, Status(status), detail, unknown, version)
+    return CheckTrial(result, applies, collected_at, tried_at)
 
 
 def _set_state(

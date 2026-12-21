@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import create_autospec
 from uuid import uuid4
@@ -110,7 +111,7 @@ def test_conversation_ids_are_made_by_the_server(client):
 
 
 def test_activation_request_comes_with_its_id(client, add_model, checks):
-    call = {"name": "request_activation", "args": {"name": "ports", "version": 2, "server": "web1"}}
+    call = {"name": "request_activation", "args": {"name": "ports", "version": 2}}
     model = add_model("a", AIMessage("", tool_calls=[{**call, "id": "1"}]))
     received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
     assert [event for event, _ in received] == ["tool_start", "activation_request", "end"]
@@ -121,7 +122,6 @@ def test_activation_request_comes_with_its_id(client, add_model, checks):
         "check": "ports",
         "version": 2,
         "source": "v2",
-        "server": "web1",
     }
 
 
@@ -416,6 +416,45 @@ def test_check_is_activated_on_one_server_or_all(application, checks, body, serv
     )
     assert client.post("/api/checks/ports/2/activate", json=body).status_code == 200
     checks.activate.assert_called_once_with("ports", 2, server, actor=None)
+
+
+def test_draft_is_tried_on_a_server_before_it_is_activated(
+    application, add_model, empty_database, monkeypatch, fact_language
+):
+    """SRV-04: the store refuses it until an administrator saw a verdict, which comes from the
+    latest snapshot and stays on the page."""
+    application.servers.add(Server("web1", "web1.internal", "scan", Path("/key"), "ssh-ed25519 A"))
+    monkeypatch.setattr(application.facts, "all", lambda: [PORT_23])
+    monkeypatch.setattr(application.scanner.evaluator, "_language", fact_language)
+    example = CheckExample(
+        Status.VULNERABLE, Snapshot("example", _now(), facts={PORT_23.name: True})
+    )
+    draft = Check("telnet", f"{PORT_23.name} == True", Author.MODEL)
+    application.checks.save(draft, [example])
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
+    base = "/api/checks/telnet/1"
+    assert client.get(f"{base}/trials").json() == {"needed": True, "trials": []}
+
+    # Never collected: there is nothing to see, so it does not count.
+    unseen = client.post(f"{base}/try", json={"server": "web1"}).json()
+    assert (unseen["result"]["status"], unseen["tried_at"]) == ("unknown", None)
+    refused = client.post(f"{base}/activate", json={"server": "web1"})
+    assert (refused.status_code, refused.json()["code"]) == (400, "check_not_tried")
+    assert application.checks.active_for("web1") == []
+
+    taken = _now()
+    application.snapshots.save(Snapshot("web1", taken, facts={PORT_23.name: True}))
+    seen = client.post(f"{base}/try", json={"server": "web1"}).json()
+    assert (seen["result"]["status"], seen["applies"]) == ("vulnerable", True)
+    assert datetime.fromisoformat(seen["collected_at"]) == taken
+    assert client.get(f"{base}/trials").json() == {"needed": False, "trials": [seen]}
+    assert client.post(f"{base}/activate", json={"server": "web1"}).status_code == 200
+    assert [check.name for check in application.checks.active_for("web1")] == ["telnet"]
+
+    unknown = client.post(f"{base}/try", json={"server": "10.0.0.9"})
+    assert (unknown.status_code, unknown.json()) == (400, {"detail": "Unknown server '10.0.0.9'"})
 
 
 def test_checks_of_all_servers_are_listed_for_a_new_server(application, checks):

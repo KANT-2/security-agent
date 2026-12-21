@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ServerReport } from '../api/client'
 import { ChatApp } from './ChatApp'
 
-const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open', server: 'web1' }
+const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open' }
 const END: [string, object] = ['end', { reports: [], stop_reason: '' }]
 const QUESTION = {
   id: 'q1',
@@ -77,6 +77,14 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status })
 }
 
+/** What an administrator saw of a check on a server (SRV-04). */
+const trial = (server: string, status = 'vulnerable') => ({
+  result: { server, check: 'ports', status, detail: '', unknown: null, version: 2 },
+  applies: true,
+  collected_at: '2026-12-21T05:06:00Z',
+  tried_at: '2026-12-21T06:00:00Z',
+})
+
 type Route = (path: string, init?: RequestInit) => Response | undefined
 
 /** A fake server: the routes given here, plus the lists every page reads. */
@@ -86,6 +94,7 @@ function serve(route: Route, { models = MODELS, conversations = [] as object[] }
     if (response) return response
     if (path === '/api/models') return json(models)
     if (path === '/api/servers') return json([{ name: 'web1', user: 'scan', address: 'x', port: 22 }])
+    if (path.endsWith('/trials')) return json({ needed: false, trials: [trial('web1')] })
     if (path === '/api/chat' && init?.method === 'POST') return json({ id: 'new' })
     if (path === '/api/chat') return json(conversations)
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
@@ -293,7 +302,13 @@ it('shows the reply as it is written, before it is finished', async () => {
 })
 
 it('streams the reply with its steps, then saves the decision through the check API', async () => {
+  const seen: object[] = []
   const fetch = serve((path, init) => {
+    if (path === '/api/checks/ports/2/trials') return json({ needed: seen.length === 0, trials: seen })
+    if (path === '/api/checks/ports/2/try') {
+      seen.push(trial('web1'))
+      return json(seen[0])
+    }
     if (path.endsWith('/messages')) {
       return sse(
         ['text', { text: 'Draft ' }],
@@ -325,6 +340,12 @@ it('streams the reply with its steps, then saves the decision through the check 
   expect(within(slip).getByText('port 23 is open').closest('.line')).toHaveClass('line-removed')
   expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '위의 요청을 먼저 처리하세요')
 
+  // The verdict on a server is seen first, and stays out of the conversation (SRV-04, AGT-04).
+  expect(within(slip).getByRole('button', { name: 'web1에 적용' })).toBeDisabled()
+  await user.click(await within(slip).findByRole('button', { name: '돌려 보기' }))
+  const tried = within(slip).getByRole('region', { name: '서버에서 돌려 보기' })
+  expect(await within(tried).findByText('취약')).toBeInTheDocument()
+  expect(sent(fetch, '/try').body).toEqual({ server: 'web1' })
   await user.click(within(slip).getByRole('button', { name: 'web1에 적용' }))
   expect(await screen.findByText('Active on web1')).toBeInTheDocument()
   expect(within(slip).getByText('web1에 적용했습니다.')).toBeInTheDocument()
@@ -554,7 +575,9 @@ it('keeps the request open when the decision cannot be saved', async () => {
     if (path.endsWith('/activate')) return json({ detail: 'Not implemented yet' }, 501)
   })
   const user = await start()
-  await user.click(await screen.findByRole('button', { name: '모든 서버에 적용' }))
+  const apply = await screen.findByRole('button', { name: '모든 서버에 적용' })
+  await waitFor(() => expect(apply).toBeEnabled())
+  await user.click(apply)
   expect(await screen.findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. Not implemented yet')
   expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeEnabled()
 })
