@@ -220,6 +220,12 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     signedIn = true
     return json({ production: true, user: { login: String(body.login), admin: ADMIN } })
   }
+  if ((path === '/api/auth/sign-up' || path === '/api/auth/set-up') && body.code === '000000') {
+    return json({ detail: "The code does not match the authenticator app: check the app's time", code: 'code_mismatch' }, 400)
+  }
+  if (path === '/api/auth/sign-up' && body.login === 'admin') {
+    return json({ detail: "The login 'admin' is taken", code: 'login_taken' }, 400)
+  }
   if (path === '/api/auth/sign-up') return json({ codes: RECOVERY }, 201)
   if (path === '/api/auth/set-up') return json({ codes: RECOVERY })
   if (path === '/api/auth/sign-out') {
@@ -257,12 +263,12 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   if (thread) {
     const found = conversations.get(thread)
-    if (!found) return json({ detail: 'No such conversation' }, 404)
+    if (!found) return json({ detail: 'No such conversation', code: 'conversation_missing' }, 404)
     return json({ thread_id: thread, title: found.title, entries: found.entries, requests: [] })
   }
   if (path === '/api/servers' && method === 'POST') {
     if (servers.some((server) => server.name === body.name)) {
-      return json({ detail: `The name '${String(body.name)}' is already registered` }, 400)
+      return json({ detail: `The name '${String(body.name)}' is already registered`, code: 'server_name_taken' }, 400)
     }
     const added = {
       name: String(body.name),
@@ -277,7 +283,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   if (path === '/api/servers') return json(servers)
   if (path === '/api/servers/host-key') {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(String(body.name))) {
-      return json({ detail: 'A server name is up to 63 letters, digits, dots, dashes and underscores' }, 400)
+      return json({ detail: 'A server name is up to 63 letters, digits, dots, dashes and underscores', code: 'server_name_invalid' }, 400)
     }
     return json(HOST_KEY)
   }

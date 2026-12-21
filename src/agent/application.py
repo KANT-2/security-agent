@@ -224,7 +224,9 @@ class Application:
             key_path = self.keys.create(name)
         except OSError as error:
             reason = error.strerror or type(error).__name__
-            raise ServerError(f"Could not make a key for {name}: {reason}") from None
+            raise ServerError(
+                f"Could not make a key for {name}: {reason}", code="key_not_made"
+            ) from None
         server = Server(name, address, user, key_path, host_key, port)
         try:
             self.register(server, actor=actor)
@@ -248,7 +250,8 @@ class Application:
         except OSError as error:
             reason = error.strerror or type(error).__name__
             raise ServerError(
-                f"Removed {name}, but could not delete the key made for it: {reason}"
+                f"Removed {name}, but could not delete the key made for it: {reason}",
+                code="key_left",
             ) from None
 
     async def test_connection(self, name: str) -> OperatingSystem:

@@ -26,6 +26,10 @@ from agent.web.go_address_filter import GoAddressFilter
 
 GUARD = {"X-Vuln-Agent": "1"}
 END = ("end", {"reports": [], "stop_reason": ""})
+DATABASE_UNAVAILABLE = {
+    "detail": "Could not reach the database. Try again later.",
+    "code": "database_unavailable",
+}
 WEB1 = Server("web1", "10.0.0.1", "scan", Path("/home/admin/.ssh/scan"), "ssh-ed25519 AAAAHOSTKEY")
 
 
@@ -173,7 +177,7 @@ def test_database_error_during_a_turn_is_an_error_event(application, add_model, 
     client = TestClient(app, headers=GUARD)
     model = add_model("a", AIMessage("unused"))
     received = events(client.post("/api/chat/t1/messages", json={"model": model, "text": "Hi"}))
-    assert received == [("error", {"detail": "Could not reach the database. Try again later."})]
+    assert received == [("error", DATABASE_UNAVAILABLE)]
     assert "OperationalError" in caplog.text
 
 
@@ -186,7 +190,7 @@ def test_database_error_answers_503(application, caplog, method, path):
     )
     response = TestClient(app, headers=GUARD).request(method, path)
     assert response.status_code == 503
-    assert response.json() == {"detail": "Could not reach the database. Try again later."}
+    assert response.json() == DATABASE_UNAVAILABLE
     assert "OperationalError" in caplog.text
 
 

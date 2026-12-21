@@ -195,7 +195,8 @@ def test_unreachable_server_is_reported(client, lab, monkeypatch):
     assert response.status_code == 502
     assert response.json() == {
         "detail": "Could not check the host key: connection failed"
-        " (the server refused the connection)"
+        " (the server refused the connection)",
+        "reason": "connection failed",
     }
 
 
@@ -222,7 +223,10 @@ def test_only_a_registered_server_is_tested(client, lab):
     with lab.serving():
         for name in ("db1", "127.0.0.1"):
             response = client.post(f"/api/servers/{name}/test")
-            assert response.json() == {"detail": "No server is registered under that name"}
+            assert response.json() == {
+                "detail": "No server is registered under that name",
+                "code": "server_missing",
+            }
     assert lab.connections == 0
 
 
@@ -294,7 +298,8 @@ def test_key_that_cannot_be_deleted_is_reported_after_removing(client, applicati
     response = client.delete("/api/servers/web1")
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "Removed web1, but could not delete the key made for it: Permission denied"
+        "detail": "Removed web1, but could not delete the key made for it: Permission denied",
+        "code": "key_left",
     }
     assert application.servers.all() == []
 
@@ -369,7 +374,10 @@ def test_reading_as_root_names_only_a_registered_server(client, path):
         response = client.get(f"/api/servers/10.0.0.9/{path}")
     else:
         response = client.post(f"/api/servers/10.0.0.9/{path}", json={"decision": "always"})
-    assert response.json() == {"detail": "No server is registered under that name"}
+    assert response.json() == {
+        "detail": "No server is registered under that name",
+        "code": "server_missing",
+    }
 
 
 def test_sshd_records_are_allowed_only_with_the_header(application, lab, client):

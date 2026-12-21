@@ -89,7 +89,8 @@ def server_router(application: Application, access: PageAccess | None = None) ->
         if host_key.fingerprint != registration.fingerprint:
             raise ServerError(
                 "The server now presents a host key other than the one you compared."
-                " Read it again and compare before registering"
+                " Read it again and compare before registering",
+                code="host_key_changed",
             )
         server = await run_in_threadpool(
             application.register_with_new_key,

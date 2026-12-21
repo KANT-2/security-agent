@@ -40,7 +40,7 @@ class FactCatalog:
                 f"SELECT {COLUMNS} FROM facts WHERE name = %s AND state = 'accepted'", (name,)
             ).fetchone()
         if row is None:
-            raise FactError(f"There is no fact {name!r} in the catalog")
+            raise FactError(f"There is no fact {name!r} in the catalog", code="fact_missing")
         return _spec(row)
 
     def add(self, spec: FactSpec, *, actor: int | None = None) -> None:

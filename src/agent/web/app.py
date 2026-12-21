@@ -22,9 +22,11 @@ from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
 from agent.web.classification_routes import classification_router
 from agent.web.content_security_policy import ContentSecurityPolicy
+from agent.web.error_body import error_body
 from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.model_routes import model_router
 from agent.web.page_access import PageAccess
+from agent.web.page_error import PageError
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
 from agent.web.settings_routes import settings_router
@@ -77,6 +79,7 @@ def create_app(
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(SignInError, _refused_sign_in)
+    app.add_exception_handler(PageError, _page_error)
     app.add_exception_handler(UserError, _rejected)
     app.add_exception_handler(NotImplementedError, _not_implemented)
     app.add_exception_handler(DatabaseError, _unavailable)
@@ -127,7 +130,12 @@ def _hide_go_addresses() -> None:
 
 
 async def _rejected(request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse({"detail": str(error)}, status_code=400)
+    return JSONResponse(error_body(str(error), getattr(error, "code", "")), status_code=400)
+
+
+async def _page_error(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, PageError)
+    return JSONResponse(error_body(error.detail, error.code), status_code=error.status_code)
 
 
 async def _refused_sign_in(request: Request, error: Exception) -> JSONResponse:
@@ -139,16 +147,17 @@ async def _refused_sign_in(request: Request, error: Exception) -> JSONResponse:
 
 
 async def _not_implemented(request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse({"detail": "Not implemented yet"}, status_code=501)
+    return JSONResponse(error_body("Not implemented yet", code="not_implemented"), status_code=501)
 
 
 async def _unreachable(request: Request, error: Exception) -> JSONResponse:
     # A server the agent could not reach or read, such as one whose host key is being fetched.
     # The detail is written by the agent and never holds the address (SEC-04).
-    detail = error.unknown.detail if isinstance(error, UnknownError) else ""
-    return JSONResponse(
-        {"detail": f"{error} ({detail})" if detail else str(error)}, status_code=502
-    )
+    # The reason lets the page say why in its own words, as it does for an unknown result (CHK-04).
+    assert isinstance(error, UnknownError)
+    detail = error.unknown.detail
+    body = error_body(f"{error} ({detail})" if detail else str(error))
+    return JSONResponse({**body, "reason": error.unknown.reason.value}, status_code=502)
 
 
 async def _unavailable(request: Request, error: Exception) -> JSONResponse:
@@ -156,4 +165,6 @@ async def _unavailable(request: Request, error: Exception) -> JSONResponse:
     logger.warning(
         "%s %s failed with a database error: %s", request.method, request.url.path, error
     )
-    return JSONResponse({"detail": DATABASE_UNAVAILABLE}, status_code=503)
+    return JSONResponse(
+        error_body(DATABASE_UNAVAILABLE, code="database_unavailable"), status_code=503
+    )

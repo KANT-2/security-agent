@@ -98,7 +98,7 @@ class CheckStore:
                 (name, version, version),
             ).fetchone()
         if row is None:
-            raise CheckError(_NO_VERSION)
+            raise CheckError(_NO_VERSION, code="check_missing")
         return _check(row)
 
     def examples(self, name: str, version: int) -> list[CheckExample]:
@@ -153,10 +153,10 @@ class CheckStore:
                 s for (s,) in connection.execute("SELECT name FROM servers FOR SHARE").fetchall()
             ]
             if server is not None and server not in registered:
-                raise CheckError("No server is registered under that name")
+                raise CheckError("No server is registered under that name", code="server_missing")
             chosen = [server] if server is not None else sorted(registered)
             if not chosen:
-                raise CheckError("No server is registered")
+                raise CheckError("No server is registered", code="no_servers")
             _set_state(connection, name, version, ActivationState.ACTIVE)
             if server is None:
                 connection.execute(
@@ -209,7 +209,9 @@ class CheckStore:
                 (name, version, server),
             )
             if removed.rowcount == 0:
-                raise CheckError("The version is not active on that server")
+                raise CheckError(
+                    "The version is not active on that server", code="check_not_active"
+                )
             _record(connection, name, version, "deactivate", server, actor)
             _draft_if_unused(connection, [(name, version)])
 
@@ -280,13 +282,16 @@ def _author(connection: psycopg.Connection, name: str, version: int) -> Author:
         "SELECT author FROM checks WHERE name = %s AND version = %s", (name, version)
     ).fetchone()
     if row is None:
-        raise CheckError(_NO_VERSION)
+        raise CheckError(_NO_VERSION, code="check_missing")
     return Author(row[0])
 
 
 def _model_version(connection: psycopg.Connection, name: str, version: int) -> None:
     if _author(connection, name, version) is Author.ADMIN:
-        raise CheckError("A check by an administrator applies everywhere without activation")
+        raise CheckError(
+            "A check by an administrator applies everywhere without activation",
+            code="check_always_applies",
+        )
     connection.execute(
         "SELECT 1 FROM check_activations WHERE name = %s AND version = %s FOR UPDATE",
         (name, version),

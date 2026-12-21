@@ -48,7 +48,7 @@ class PreferenceStore:
                     (user_id, key, value),
                 )
             except psycopg.errors.ForeignKeyViolation:
-                raise UserError(f"There is no user {user_id}") from None
+                raise UserError(f"There is no user {user_id}", code="user_missing") from None
 
     def clear(self, user_id: int) -> None:
         with self.database.transaction() as connection:

@@ -12,6 +12,7 @@ import {
   type Transcript,
 } from '../api/client'
 import { readEvents } from '../api/events'
+import { explain } from '../api/explain'
 import i18n from '../i18n/i18n'
 import type { ModelChoice } from './modelChoice'
 import {
@@ -175,7 +176,7 @@ export function useConversations(choice: ModelChoice) {
             update(id, (thread) => ({ ...thread, failure: event.data }))
             break
           case 'error':
-            updateTurn(id, turn, (t) => ({ ...t, error: event.data.detail }))
+            updateTurn(id, turn, (t) => ({ ...t, error: explain(event.data) ?? event.data.detail }))
             break
         }
       }

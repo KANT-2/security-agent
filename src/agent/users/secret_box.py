@@ -32,7 +32,8 @@ class SecretBox:
             return self._key().decrypt_at_time(sealed, seconds, int(self.clock()))
         except InvalidToken:
             raise UserError(
-                "The secret could not be read: it expired or was not made here"
+                "The secret could not be read: it expired or was not made here",
+                code="secret_unreadable",
             ) from None
 
     def _key(self) -> Fernet:

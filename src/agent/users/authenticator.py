@@ -141,7 +141,7 @@ class Authenticator:
         """
         user = self.users.get(user_id)
         if actor is not None and not self.users.get(actor).is_admin:
-            raise UserError("Only an approved administrator can do this")
+            raise UserError("Only an approved administrator can do this", code="admin_only")
         code = _code(16, 4)
         self.credentials.add_setup_code(user.id, code, actor, SETUP_CODE_LIFETIME)
         return code
@@ -154,11 +154,15 @@ class Authenticator:
             )
         except (ValueError, UserError):
             raise UserError(
-                "The authenticator app setup expired or was not made here: start again"
+                "The authenticator app setup expired or was not made here: start again",
+                code="enrollment_expired",
             ) from None
         step = Totp(secret).matching_step(code)
         if step is None:
-            raise UserError("The code does not match the authenticator app: check the app's time")
+            raise UserError(
+                "The code does not match the authenticator app: check the app's time",
+                code="code_mismatch",
+            )
         return secret, step
 
     def _unlocked(self, login: str) -> str | None:

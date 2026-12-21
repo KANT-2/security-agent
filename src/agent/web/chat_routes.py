@@ -29,10 +29,12 @@ from agent.servers import ServerError
 from agent.storage import DatabaseError
 from agent.users import User
 from agent.web.chat_message import ChatMessage
+from agent.web.error_body import error_body
 from agent.web.main_conversation_info import MainConversationInfo
 from agent.web.model_choice import ModelChoice
 from agent.web.new_conversation import NewConversation
 from agent.web.page_access import PageAccess
+from agent.web.page_error import PageError
 from agent.web.resume_request import ResumeRequest
 from agent.web.scan_activity import ScanActivity
 
@@ -44,6 +46,7 @@ BUSY = "This conversation is still answering. Wait for it to finish."
 NO_USER = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
 MAIN_KEPT = "The main conversation keeps the results of scheduled scans and cannot be deleted."
 NO_CONVERSATION = "No such conversation"
+MODEL_UNAVAILABLE = "The selected model is unavailable. Please choose another model."
 
 # How often an open page's main conversation is looked at for new results (WEB-02).
 POLL_SECONDS = 5.0
@@ -96,7 +99,7 @@ def chat_router(
         if page.production:
             record = records.get(thread_id)
             if user is None or record is None or record.user_id != user.id:
-                raise HTTPException(404, NO_CONVERSATION)
+                raise PageError(404, NO_CONVERSATION, code="conversation_missing")
         return user
 
     PageUser = Annotated[User | None, Depends(page.user)]
@@ -132,7 +135,7 @@ def chat_router(
     async def main(user: PageUser) -> MainConversationInfo:
         """404 until there is a user for the page (WEB-01): results have nobody to go to."""
         if user is None:
-            raise HTTPException(404, NO_USER)
+            raise PageError(404, NO_USER, code="no_admin")
         return await run_in_threadpool(main_info, user.id)
 
     @router.get("/main/events", response_class=EventSourceResponse)
@@ -142,7 +145,7 @@ def chat_router(
         The stream ends when the user's session does, as when they sign out or are disabled.
         """
         if user is None:
-            yield ServerSentEvent(event="error", data={"detail": NO_USER})
+            yield ServerSentEvent(event="error", data=error_body(NO_USER, code="no_admin"))
             return
         told = None
         while True:
@@ -184,7 +187,7 @@ def chat_router(
             # A main conversation is there before anything is posted in it.
             return Transcript(thread_id, "", ())
         if found is None:
-            raise HTTPException(404, "No such conversation")
+            raise PageError(404, NO_CONVERSATION, code="conversation_missing")
         return found
 
     @router.delete("/{thread_id}", status_code=204)
@@ -195,13 +198,13 @@ def chat_router(
         conversation is not deleted: the results posted there have no other place (WEB-02).
         """
         if thread_id in await run_in_threadpool(mains.threads):
-            raise HTTPException(409, MAIN_KEPT)
+            raise PageError(409, MAIN_KEPT, code="main_kept")
         try:
             with conversations.held(thread_id):
                 await history.delete(thread_id)
                 application.archive_conversation(thread_id)
         except ConversationBusyError:
-            raise HTTPException(409, BUSY) from None
+            raise PageError(409, BUSY, code="conversation_busy") from None
 
     async def events(
         thread_id: str, choice: ModelChoice, run: Run, owner: User | None
@@ -209,7 +212,10 @@ def chat_router(
         """`run` gets the turn and the page's user."""
         try:
             if not availability.available(choice.model):
-                raise ValueError("The selected model is unavailable. Please choose another model.")
+                yield ServerSentEvent(
+                    event="error", data=error_body(MODEL_UNAVAILABLE, code="model_unavailable")
+                )
+                return
             # The signed-in user, or in development the first administrator (WEB-01).
             user = owner.id if owner else None
             turn = conversations.start(choice.model, thread_id, choice.effort, user=user)
@@ -218,15 +224,18 @@ def chat_router(
                 async for event in stream:
                     yield _encode(event)
         except ConversationBusyError:
-            yield ServerSentEvent(event="error", data={"detail": BUSY})
+            yield ServerSentEvent(event="error", data=error_body(BUSY, code="conversation_busy"))
         except (ValueError, ServerError, CheckError, FactError) as error:
-            yield ServerSentEvent(event="error", data={"detail": str(error)})
+            body = error_body(str(error), code=getattr(error, "code", ""))
+            yield ServerSentEvent(event="error", data=body)
         except NotImplementedError:
-            yield ServerSentEvent(event="error", data={"detail": "Not implemented yet"})
+            body = error_body("Not implemented yet", code="not_implemented")
+            yield ServerSentEvent(event="error", data=body)
         except DatabaseError as error:
             # Conversations are kept in the database, so it can fail during a turn (#46).
             logger.warning("Turn stopped by a database error: %s", error)
-            yield ServerSentEvent(event="error", data={"detail": DATABASE_UNAVAILABLE})
+            body = error_body(DATABASE_UNAVAILABLE, code="database_unavailable")
+            yield ServerSentEvent(event="error", data=body)
 
     @router.post("/{thread_id}/messages", response_class=EventSourceResponse)
     async def send(

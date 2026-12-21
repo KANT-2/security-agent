@@ -51,7 +51,7 @@ class UserStore:
                     (login,),
                 ).fetchone()
             except psycopg.errors.UniqueViolation:
-                raise UserError(f"The login {login!r} is taken") from None
+                raise UserError(f"The login {login!r} is taken", code="login_taken") from None
             user = user_from_row(row)
             record_event(connection, user.id, UserAction.CREATE_ADMIN, role=Role.ADMIN)
         return user
@@ -68,7 +68,7 @@ class UserStore:
                 f"SELECT {COLUMNS} FROM users WHERE login = %s", (login,)
             ).fetchone()
         if row is None:
-            raise UserError(f"There is no user {login!r}")
+            raise UserError(f"There is no user {login!r}", code="user_missing")
         return user_from_row(row)
 
     def all(self) -> list[User]:
@@ -100,7 +100,7 @@ class UserStore:
             _require_admin(connection, actor)
             user = _get(connection, user_id, lock=True)
             if user.status is UserStatus.APPROVED:
-                raise UserError(f"{user.login} is already approved")
+                raise UserError(f"{user.login} is already approved", code="already_approved")
             row = connection.execute(
                 f"UPDATE users SET status = 'approved', approved_by = %s, approved_at = now()"
                 f" WHERE id = %s RETURNING {COLUMNS}",
@@ -118,7 +118,7 @@ class UserStore:
             _require_admin(connection, actor)
             user = _get(connection, user_id, lock=True)
             if user.status is UserStatus.DISABLED:
-                raise UserError(f"{user.login} is already disabled")
+                raise UserError(f"{user.login} is already disabled", code="already_disabled")
             if user.is_admin:
                 _keep_an_admin(connection)
             row = connection.execute(
@@ -134,7 +134,7 @@ class UserStore:
             _require_admin(connection, actor)
             user = _get(connection, user_id, lock=True)
             if user.role is role:
-                raise UserError(f"{user.login} is already {role}")
+                raise UserError(f"{user.login} is already {role}", code="role_unchanged")
             if user.is_admin:
                 _keep_an_admin(connection)
             row = connection.execute(
@@ -168,7 +168,7 @@ def add_pending(connection: psycopg.Connection, login: str) -> User:
                 f"INSERT INTO users (login) VALUES (%s) RETURNING {COLUMNS}", (login,)
             ).fetchone()
     except psycopg.errors.UniqueViolation:
-        raise UserError(f"The login {login!r} is taken") from None
+        raise UserError(f"The login {login!r} is taken", code="login_taken") from None
     user = user_from_row(row)
     record_event(connection, user.id, UserAction.SIGN_UP)
     return user
@@ -178,7 +178,8 @@ def _check_login(login: str) -> None:
     if not LOGIN.fullmatch(login):
         raise UserError(
             "A login is 1 to 64 lowercase letters, digits, dots, dashes and underscores,"
-            " starting with a letter or a digit"
+            " starting with a letter or a digit",
+            code="login_invalid",
         )
 
 
@@ -195,7 +196,7 @@ def _get(connection: psycopg.Connection, user_id: int, *, lock: bool = False) ->
         f"SELECT {COLUMNS} FROM users WHERE id = %s{lock_clause}", (user_id,)
     ).fetchone()
     if row is None:
-        raise UserError(f"There is no user {user_id}")
+        raise UserError(f"There is no user {user_id}", code="user_missing")
     return user_from_row(row)
 
 
@@ -204,7 +205,7 @@ def _require_admin(connection: psycopg.Connection, actor: int) -> None:
         f"SELECT {COLUMNS} FROM users WHERE id = %s FOR SHARE", (actor,)
     ).fetchone()
     if row is None or not user_from_row(row).is_admin:
-        raise UserError("Only an approved administrator can do this")
+        raise UserError("Only an approved administrator can do this", code="admin_only")
 
 
 def _admin_count(connection: psycopg.Connection) -> int:
@@ -220,7 +221,7 @@ def _keep_an_admin(connection: psycopg.Connection) -> None:
         "SELECT id FROM users WHERE role = 'admin' AND status = 'approved' FOR UPDATE"
     ).fetchall()
     if len(rows) <= 1:
-        raise UserError("This would leave no administrator")
+        raise UserError("This would leave no administrator", code="last_admin")
 
 
 def record_event(
