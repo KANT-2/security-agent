@@ -7,8 +7,8 @@ import psycopg
 
 from agent.storage import Database
 from agent.users.credential import Credential
+from agent.users.end_sessions import end_sessions
 from agent.users.login_outcome import LoginOutcome
-from agent.users.session_store import end_sessions
 from agent.users.sign_in_error import SignInError
 from agent.users.user import User
 from agent.users.user_action import UserAction
@@ -51,7 +51,7 @@ class CredentialStore:
         step: int,
     ) -> User:
         """Add a user who waits for approval, with their credential. Raises UserError if the
-        login is taken. The step of the code that confirmed the app is spent."""
+        login is taken or too many wait for approval. The step of the code that confirmed the app is spent."""
         with self.database.transaction() as connection:
             user = add_pending(connection, login)
             credential = _add(connection, user.id, password_hash, otp_secret, "sign up")
@@ -142,7 +142,8 @@ class CredentialStore:
 
 def code_hash(code: str) -> bytes:
     """The hash kept of a recovery or setup code. Case and dashes do not matter."""
-    return hashlib.sha256(code.replace("-", "").replace(" ", "").upper().encode()).digest()
+    plain = code.replace("-", "").replace(" ", "").upper()
+    return hashlib.sha256(plain.encode("utf-8", "surrogatepass")).digest()
 
 
 def _add(

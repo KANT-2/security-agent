@@ -5,7 +5,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # files as data: addresses, which send no request.
 POLICY = (
     "default-src 'self'; img-src 'self' data:; font-src 'self' data:; object-src 'none';"
-    " base-uri 'none'"
+    " base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
 
@@ -14,7 +14,8 @@ class ContentSecurityPolicy:
 
     The chat already shows a model's images as text (SEC-06). This is the second wall: if anything
     on the page still pointed at another address, the browser would refuse the request, so what a
-    model wrote cannot leave by being shown.
+    model wrote cannot leave by being shown. No other page may show this one in a frame either,
+    where it could lead a click onto a button here.
     """
 
     def __init__(self, app: ASGIApp) -> None:

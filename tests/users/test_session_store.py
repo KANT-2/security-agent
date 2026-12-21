@@ -49,6 +49,11 @@ def test_disabling_a_user_ends_their_sessions_at_once(sessions, users, admin, ki
     users.disable(kim.id, actor=admin.id)
     with pytest.raises(UserError, match="Not signed in"):
         sessions.user(token)
+    # Approving the user again does not bring an old session back.
+    users.approve(kim.id, actor=admin.id)
+    with pytest.raises(UserError, match="Not signed in"):
+        sessions.user(token)
+    assert sessions.user(sessions.start(kim.id)).login == "kim"
 
 
 def test_tokens_are_not_stored(database, sessions, kim):

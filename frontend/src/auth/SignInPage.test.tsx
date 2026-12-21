@@ -78,7 +78,7 @@ it('asks to sign in first, then opens the chat with signing out (WEB-01)', async
 it.each([
   ['000000', '로그인 이름, 비밀번호 또는 코드가 맞지 않습니다. 다시 확인해 주세요.'],
   ['111111', '관리자가 아직 가입을 승인하지 않았습니다.'],
-  ['222222', '여러 번 틀려서 잠시 막았습니다. 15분 뒤에 다시 시도해 주세요.'],
+  ['222222', '여러 번 틀려서 잠시 막았습니다. 15분 뒤에 다시 시도하거나, 전에 로그인한 브라우저로 로그인해 주세요. 급하면 관리자에게 설정 코드를 받아 주세요.'],
 ])('says why signing in was refused in its own words (%s)', async (code, said) => {
   serve()
   render(<App />)

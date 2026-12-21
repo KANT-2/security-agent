@@ -2,6 +2,7 @@
 
 import base64
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import psycopg
@@ -9,6 +10,7 @@ import pytest
 
 from agent.users import (
     Authenticator,
+    BrowserStore,
     CredentialStore,
     LoginAttemptLog,
     LoginOutcome,
@@ -37,6 +39,7 @@ def auth(users, sessions, credentials, database, tmp_path):
         credentials,
         sessions,
         LoginAttemptLog(database),
+        BrowserStore(database),
         SecretBox(tmp_path / "otp.key"),
         PasswordHasher(time_cost=1, memory_cost=1024),
     )
@@ -297,11 +300,121 @@ def test_the_first_administrator_sets_up_with_the_command_lines_code(auth, admin
     assert sessions.user(auth.sign_in("admin", PASSWORD, app.next())).login == "admin"
 
 
-def test_a_wrong_setup_code_counts_toward_the_lock(auth, kim, database):
+@pytest.mark.parametrize("login", ["kim", "nobody"])
+def test_wrong_setup_codes_are_recorded_and_lock_nothing(auth, kim, database, login):
+    """They are too long to guess. The same goes for a login nobody has, so nothing tells."""
+    new = App(auth, login)
+    wrong = ("ABCD-EFGH-JKMN-PQRS", NEW_PASSWORD, new.enrollment.token, new.now())
+    for _ in range(6):
+        with pytest.raises(SignInError, match=WRONG):
+            auth.set_up(login, *wrong)
+    assert {outcome for _, outcome, _ in attempts(database)} == {"wrong"}
+    with pytest.raises(SignInError, match=WRONG):
+        auth.sign_in(login, "wrong password!", new.next())
+
+
+def lock(auth, login="kim"):
+    for _ in range(5):
+        with pytest.raises(SignInError, match=WRONG):
+            auth.sign_in(login, "wrong password!", "000000")
+    with pytest.raises(SignInError, match="15 minutes"):
+        auth.sign_in(login, "wrong password!", "000000")
+
+
+def test_others_cannot_lock_a_user_out_of_a_browser_they_got_in_from(auth, kim, sessions):
+    signed, app = kim
+    browser = auth.remember_browser("kim")
+    lock(auth)
+    with pytest.raises(SignInError, match="15 minutes"):
+        auth.sign_in("kim", PASSWORD, app.next())
+    assert sessions.user(auth.sign_in("kim", PASSWORD, app.next(), browser)).login == "kim"
+    # Getting in there does not give the others five more tries.
+    with pytest.raises(SignInError, match="15 minutes"):
+        auth.sign_in("kim", PASSWORD, signed.recovery_codes[0])
+
+
+def test_a_known_browser_still_needs_everything_and_locks_after_its_own_failures(auth, kim):
+    _, app = kim
+    browser = auth.remember_browser("kim")
+    for _ in range(5):
+        with pytest.raises(SignInError, match=WRONG):
+            auth.sign_in("kim", "wrong password!", app.next(), browser)
+    with pytest.raises(SignInError, match="15 minutes"):
+        auth.sign_in("kim", PASSWORD, app.next(), browser)
+    # Others are counted apart.
+    assert auth.sign_in("kim", PASSWORD, app.next())
+
+
+def test_a_browser_is_known_for_its_own_user_for_ninety_days(auth, kim, credentials, database):
+    signed, app = kim
+    sign_up(auth, "lee")
+    expired = BrowserStore(database, lifetime=timedelta(seconds=-1))
+    tokens = [
+        auth.remember_browser("lee"),
+        expired.remember(credentials.current(signed.user.id).id),
+        "made up",
+        "\ud800",
+        "",
+    ]
+    lock(auth)
+    for token in tokens:
+        with pytest.raises(SignInError, match="15 minutes"):
+            auth.sign_in("kim", PASSWORD, app.next(), token)
+    assert auth.browsers.lifetime == timedelta(days=90)
+
+
+def test_a_setup_code_is_the_way_back_in_while_others_keep_the_login_locked(auth, kim, admin):
+    signed, _ = kim
+    known = auth.remember_browser("kim")
+    lock(auth)
+    code = auth.setup_code(signed.user.id, actor=admin.id)
+    new = App(auth, "kim")
+    auth.set_up("kim", code, NEW_PASSWORD, new.enrollment.token, new.now())
+    lock(auth)
+    assert auth.sign_in("kim", NEW_PASSWORD, new.next(), auth.remember_browser("kim"))
+    # The browsers known before are forgotten with the old password and app.
+    with pytest.raises(SignInError, match="15 minutes"):
+        auth.sign_in("kim", NEW_PASSWORD, new.next(), known)
+
+
+def test_attempts_sent_at_once_do_not_pass_the_limit(auth, kim, database):
+    def attempt(_):
+        try:
+            auth.sign_in("kim", "wrong password!", "000000")
+        except SignInError as error:
+            return error.outcome
+
+    # Long enough a check for all of them to be running before the first one is recorded.
+    auth.hasher = PasswordHasher(time_cost=8, memory_cost=16 * 1024)
+    with ThreadPoolExecutor(16) as pool:
+        outcomes = list(pool.map(attempt, range(16)))
+    assert 1 <= outcomes.count(LoginOutcome.WRONG) <= 5
+    assert outcomes.count(LoginOutcome.LOCKED) == 16 - outcomes.count(LoginOutcome.WRONG)
+    assert [outcome for _, outcome, _ in attempts(database)].count("wrong") <= 5
+    assert not auth._running, "nothing is left counted once they are done"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "\u0661\u0662\u0663\u0664\u0665\u0666",
+        "\uff11\uff12\uff13\uff14\uff15\uff16",
+        "\u00b2" * 6,
+        "\ud800" * 10,
+        "\x00" * 6,
+        "",
+    ],
+)
+def test_a_code_of_odd_characters_is_wrong_like_any_other(auth, kim, database, code):
+    """An error of another kind after the right password would tell that it was right."""
+    for password in ("wrong password!", PASSWORD):
+        with pytest.raises(SignInError, match=WRONG):
+            auth.sign_in("kim", password, code)
+    assert [outcome for _, outcome, _ in attempts(database)] == ["wrong", "wrong"]
+    auth.setup_code(kim[0].user.id, actor=None)
     new = App(auth, "kim")
     with pytest.raises(SignInError, match=WRONG):
-        auth.set_up("kim", "ABCD-EFGH-JKMN-PQRS", NEW_PASSWORD, new.enrollment.token, new.now())
-    assert attempts(database) == [("kim", "wrong", "setup code")]
+        auth.set_up("kim", code, NEW_PASSWORD, new.enrollment.token, new.now())
 
 
 def test_the_database_alone_holds_no_secret(auth, kim, database):
@@ -326,6 +439,7 @@ def test_the_database_alone_holds_no_secret(auth, kim, database):
         ("user_recovery_codes", "code_hash"),
         ("user_setup_codes", "expires_at"),
         ("login_attempts", "outcome"),
+        ("user_browsers", "expires_at"),
     ],
 )
 def test_the_app_role_only_reads_and_adds(auth, kim, database, table, column):

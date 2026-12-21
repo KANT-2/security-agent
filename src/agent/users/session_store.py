@@ -2,9 +2,8 @@ import hashlib
 import secrets
 from datetime import timedelta
 
-import psycopg
-
 from agent.storage import Database
+from agent.users.end_sessions import end_sessions
 from agent.users.user import User
 from agent.users.user_error import UserError
 from agent.users.user_status import UserStatus
@@ -15,8 +14,8 @@ class SessionStore:
     """Signed-in sessions of the web page (#68).
 
     Only the SHA-256 of each token is stored, so the table alone does not let anyone sign in. A
-    session works only while its user is approved: disabling a user ends their sessions at once.
-    Checking who the user is happens before `start`, and how is undecided (WEB-01).
+    session works only while its user is approved: disabling a user ends their sessions at once,
+    for good. Checking who the user is happens before `start` (Authenticator, WEB-01).
     """
 
     def __init__(self, database: Database, lifetime: timedelta = timedelta(hours=12)) -> None:
@@ -73,14 +72,6 @@ class SessionStore:
         """Sign a user out everywhere."""
         with self.database.transaction() as connection:
             end_sessions(connection, user_id)
-
-
-def end_sessions(connection: psycopg.Connection, user_id: int) -> None:
-    """Sign a user out everywhere, in the caller's transaction."""
-    connection.execute(
-        "UPDATE user_sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
-        (user_id,),
-    )
 
 
 def _hash(token: str) -> bytes:

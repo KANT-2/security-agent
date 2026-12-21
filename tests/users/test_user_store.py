@@ -17,6 +17,21 @@ def test_login_has_a_plain_shape(users, login):
         users.sign_up(login)
 
 
+def test_twenty_people_may_wait_for_approval(users, admin):
+    """Anyone may sign up, so the list an administrator reads must not grow without end."""
+    waiting = [users.sign_up(f"user-{n}") for n in range(20)]
+    with pytest.raises(UserError, match="waiting for approval") as refused:
+        users.sign_up("kim")
+    assert refused.value.code == "too_many_pending"
+    users.approve(waiting[0].id, actor=admin.id)
+    users.sign_up("kim")
+    with pytest.raises(UserError, match="waiting for approval"):
+        users.sign_up("lee")
+    # Turning one down makes room too.
+    users.disable(waiting[1].id, actor=admin.id)
+    users.sign_up("lee")
+
+
 def test_login_is_taken_once(users):
     users.sign_up("kim")
     with pytest.raises(UserError, match="taken"):

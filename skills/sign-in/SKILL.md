@@ -20,6 +20,9 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
   app such as Google Authenticator). Neither can be turned off.
 - After 5 wrong tries for one login name within 15 minutes, signing in stops for that name until
   15 minutes have passed. The screen does not say which part was wrong.
+- A browser the person signed up, signed in or set up in during the last 90 days is counted apart.
+  Wrong tries made elsewhere do not stop signing in there, so someone stopped by another person's
+  tries can use that browser. A setup code works while signing in is stopped, too.
 
 ## Sign up
 
@@ -33,7 +36,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 4. Under **복구 코드**, keep the 10 codes: press **복구 코드 복사** or **txt 파일로 받기**, tick
    **복구 코드를 안전한 곳에 두었습니다** and press **계속**. They are shown only this once.
 5. The sign-up now waits for an administrator. Until they approve it, signing in says the
-   sign-up is not approved yet.
+   sign-up is not approved yet. At most 20 people can wait: after that the screen takes no new
+   sign-ups until an administrator approves some or stops them.
 
 ## Sign in
 
@@ -66,7 +70,7 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 - **사용자** in the sidebar is shown to administrators only. On it they:
   - approve a sign-up that is **승인 대기**, with **승인**
   - stop a user with **사용 중지**, which also ends their current sign-ins, and let them back
-    with **다시 사용**
+    with **다시 사용**, after which they sign in again
   - change the role with **관리자로** or **일반 사용자로**
   - make a setup code with **설정 코드 만들기**. It is shown once; press **설정 코드 복사** and
     give it to the user directly.
