@@ -9,7 +9,7 @@ from langgraph.types import interrupt
 
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
-from agent.checks import Author, Check, CheckError, CheckExample, CheckStore
+from agent.checks import Author, Check, CheckError, CheckExample, CheckStore, advisory_ids
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.remediation import Remediation, RemediationError, format_impact
 from agent.results import ServerReport, Status, format_report
@@ -60,23 +60,33 @@ def build_tools(
 
     @tool
     async def write_check(
-        name: str, source: str, vulnerable_example: dict[str, Any], safe_example: dict[str, Any]
+        name: str,
+        source: str,
+        vulnerable_example: dict[str, Any],
+        safe_example: dict[str, Any],
+        advisories: list[str] | None = None,
     ) -> str:
         """Save a new version of a check, written in the check language, as a draft.
 
         A name has letters, digits, dots, hyphens and underscores, such as telnet-open.
         Each example is a made-up snapshot: {"facts": {name: value}, "packages": [{"ecosystem",
         "name", "version"}]}. The check must find the vulnerable example and pass the safe one.
+        If the condition matters only with certain vulnerabilities, give their ids in advisories,
+        such as ["CVE-2024-6387"]: the check then runs only on servers where matching finds one of
+        them. Without ids it runs on every server it is activated on, patched ones too.
         This runs nothing on any server.
         """
-        return await _answer(_write(name, source, vulnerable_example, safe_example))
+        return await _answer(
+            _write(name, source, vulnerable_example, safe_example, advisories or ())
+        )
 
     @tool(response_format="content_and_artifact")
     async def run_check(name: str, server: str) -> tuple[str, ServerReport | None]:
         """Run a check that is active on a registered server on the server's latest snapshot.
 
         This does not connect to the server. The verdict is of this check alone, not of the
-        server. Drafts cannot be run: only administrators try them.
+        server. Drafts cannot be run: only administrators try them. A check for certain
+        vulnerabilities is rejected where matching finds none of them.
         """
         return await _reported(_run(name, server))
 
@@ -123,16 +133,25 @@ def build_tools(
             )
         return report
 
-    async def _write(name: str, source: str, vulnerable: Any, safe: Any) -> str:
+    async def _write(
+        name: str, source: str, vulnerable: Any, safe: Any, advisories: Sequence[str]
+    ) -> str:
+        ids = advisory_ids(advisories)
         catalog = {spec.name: spec for spec in facts.all()}
         # Each of these runs a program (CHK-03), so not in the thread that answers the web page.
         await asyncio.to_thread(scanner.language.validate, source, catalog)
-        check = Check(name, source, Author.MODEL)
+        check = Check(name, source, Author.MODEL, advisories=ids)
         examples = (
             CheckExample.from_model(Status.VULNERABLE, vulnerable, catalog),
             CheckExample.from_model(Status.OK, safe, catalog),
         )
         await asyncio.to_thread(scanner.language.verify, check, examples)
+        # A mistyped id would never be found, and the check would silently never run (CHK-03).
+        if missing := await asyncio.to_thread(scanner.not_named, ids):
+            raise CheckError(
+                f"The vulnerability data does not name {', '.join(missing)}. It holds what concerns"
+                " the servers scanned so far"
+            )
         # Recorded with the user of the turn, whom the model cannot choose (#57).
         task = CURRENT_TASK.get()
         saved = checks.save(check, examples, actor=task.user if task else None)

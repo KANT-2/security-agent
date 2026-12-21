@@ -77,7 +77,9 @@ TOOL_RULES = {
     ),
     "write_check": (
         "Write a check when a vulnerability depends on configuration that version matching cannot "
-        "see. Give a vulnerable and a safe example with every check. A saved check stays a draft "
+        "see. Give a vulnerable and a safe example with every check, and name the vulnerability "
+        "in advisories: without it the check calls patched servers vulnerable too. Leave it out "
+        "only for a setting that is unsafe whatever the versions. A saved check stays a draft "
         "until an administrator activates it."
     ),
     "run_check": (

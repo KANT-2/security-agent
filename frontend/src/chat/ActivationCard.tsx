@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { Ban, ChevronRight, CircleCheck, Clock, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { type CheckDetail, getJson } from '../api/client'
 import type { ActivationRequest } from '../api/events'
@@ -55,6 +55,8 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
   const packages = examples?.some((example) => example.packages.length > 0)
   const replaces = detail.data?.replaces ?? null
   const unusual = detail.data?.unusual_characters ?? []
+  const advisories = detail.data?.advisories ?? []
+  const scopeChanged = replaces !== null && replaces.advisories.join() !== advisories.join()
   return (
     <article className="ask" aria-label={t('activation.label', { check, version })}>
       <header className="ask-head">
@@ -83,6 +85,19 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
         </summary>
         <SourceView source={request.source} before={replaces?.source ?? null} />
       </details>
+
+      {detail.data && (
+        <div className="ask-scope">
+          <p>
+            <Scope advisories={advisories} />
+          </p>
+          {scopeChanged && (
+            <p className="ask-scope-before">
+              {t('activation.scope.before', { version: replaces.version })} <Scope advisories={replaces.advisories} />
+            </p>
+          )}
+        </div>
+      )}
 
       {unusual.length > 0 && (
         <div className="ask-note">
@@ -178,6 +193,23 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
         )}
       </footer>
     </article>
+  )
+}
+
+/** On which of the servers it is applied to a check runs: its ids come from the model (CHK-03). */
+function Scope({ advisories }: { advisories: string[] }) {
+  const { t } = useTranslation()
+  if (advisories.length === 0) return t('activation.scope.always')
+  return (
+    <>
+      {t('activation.scope.only')}{' '}
+      {advisories.map((id, i) => (
+        <Fragment key={id}>
+          {i > 0 && ', '}
+          <code>{id}</code>
+        </Fragment>
+      ))}
+    </>
   )
 }
 

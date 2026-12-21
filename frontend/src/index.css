@@ -1207,12 +1207,30 @@ textarea {
   margin-top: 0.35rem;
 }
 
+.ask-scope {
+  margin: 0 1.1rem 0.4rem var(--indent);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* An id goes to the next line whole, and breaks only if it is wider than the card. */
+.ask-scope code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ask-scope-before {
+  color: var(--unsure);
+}
+
 .ask-note {
   margin: 0 1.1rem 0.4rem var(--indent);
   font-size: var(--step--1);
   color: var(--unsure);
 }
 
+.ask-scope p,
 .ask-note p,
 .ask-note ul {
   margin: 0;

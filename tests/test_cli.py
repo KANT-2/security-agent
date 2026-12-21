@@ -872,6 +872,17 @@ def test_check_that_replaces_none_says_so(run, capsys, checks):
     assert "No older version is in use" in shown and "Changes from" not in shown
 
 
+def test_check_is_shown_with_where_it_runs(run, capsys, checks):
+    """CHK-03, SRV-04: a version that drops its vulnerabilities would run on patched servers."""
+    old = Check("ports", "v1", Author.MODEL, 1, ("CVE-2024-1086", "CVE-2024-6387"))
+    checks.in_use_before.side_effect = lambda name, version: old
+    assert run("check", "show", "ports", "3") == 0
+    shown = capsys.readouterr().out
+    assert "\nRuns on every server it is active on, patched ones too\n" in shown
+    only = "runs only where matching finds CVE-2024-1086 or CVE-2024-6387"
+    assert f"\n  Version 1 {only}\n" in shown
+
+
 def test_activation_is_confirmed(run, monkeypatch, capsys, checks):
     monkeypatch.setattr("builtins.input", lambda prompt: "no")
     assert run("check", "activate", "ports", "2", "--all") == 1

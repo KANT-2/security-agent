@@ -20,7 +20,8 @@ const DETAIL = {
   author: 'model',
   activation: 'draft',
   source: ACTIVATION.source,
-  replaces: { version: 1, source: 'port 23 is open', servers: ['db1'] },
+  replaces: { version: 1, source: 'port 23 is open', advisories: [], servers: ['db1'] },
+  advisories: [],
   unusual_characters: [],
   examples: [{ expected: 'vulnerable', facts: { 'port.23.open': true }, packages: [] }],
 }

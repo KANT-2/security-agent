@@ -301,3 +301,34 @@ def test_version_is_recorded_with_the_user_who_had_it_written(database, store):
     with database.transaction() as connection:
         rows = connection.execute("SELECT created_by FROM checks ORDER BY version").fetchall()
     assert rows == [(user,), (None,)]
+
+
+def test_vulnerabilities_stay_with_the_version_that_names_them(store):
+    """CHK-03: each way of reading a check has them, each once and in order."""
+    model = Check("grace", "v1", Author.MODEL, advisories=("CVE-2", "CVE-1", "CVE-2"))
+    saved = store.save(model, EXAMPLES)
+    store.activate("grace", 1)
+    store.save(Check("grace", "v2", Author.MODEL), EXAMPLES)
+
+    assert saved == Check("grace", "v1", Author.MODEL, 1, ("CVE-1", "CVE-2"))
+    assert store.get("grace", 1) == store.in_use_before("grace", 2) == saved
+    assert store.active_for("web1") == store.activated_on_all_servers() == [saved]
+    assert store.all() == [saved, store.get("grace")]
+    assert store.get("grace").advisories == ()
+
+
+@pytest.mark.parametrize(
+    "advisories",
+    [("",), ("CVE-2024-6387 or any",), ("CVE-2024-6387\n",), ("\u0421VE-1",), ("C" * 65,)],
+)
+def test_what_is_not_the_id_of_a_vulnerability_is_refused(store, advisories):
+    with pytest.raises(CheckError, match="named by its id"):
+        store.save(Check("grace", "v", Author.ADMIN, advisories=advisories))
+    assert store.all() == []
+
+
+def test_a_check_names_as_many_vulnerabilities_as_a_person_can_read(store):
+    ids = tuple(f"CVE-2024-{number}" for number in range(51))
+    assert len(store.save(Check("a", "v", Author.ADMIN, advisories=ids[1:])).advisories) == 50
+    with pytest.raises(CheckError, match="at most 50"):
+        store.save(Check("a", "v", Author.ADMIN, advisories=ids))

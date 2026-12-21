@@ -10,6 +10,7 @@ are written in Lean, in check-language/ at the top of the repository.
 
 from agent.checks.activation import Activation
 from agent.checks.activation_state import ActivationState
+from agent.checks.advisory_ids import advisory_ids
 from agent.checks.author import Author
 from agent.checks.check import Check
 from agent.checks.check_error import CheckError
@@ -32,4 +33,5 @@ __all__ = [
     "InterpretedLanguage",
     "Interpreter",
     "UnusualCharacter",
+    "advisory_ids",
 ]

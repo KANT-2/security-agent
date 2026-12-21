@@ -138,3 +138,15 @@ def test_packages_are_found_by_their_normalized_name(store):
     )
     assert ids(store, "PyPI", "django") == ["GHSA-1", "PYSEC-1"]
     assert ids(store, "PyPI", "zope-interface") == ["GHSA-2"]
+
+
+def test_records_are_found_by_their_id_or_an_alias_in_any_release(store):
+    """CHK-03: for the vulnerabilities a check names. A mention in other fields is not one."""
+    kept = [
+        advisory("DEBIAN-CVE-1", aliases=("CVE-1",), summary='Not "CVE-2"'),
+        advisory("DSA-1", aliases=("CVE-3", "CVE-4"), summary="CVE-5"),
+    ]
+    asyncio.run(store.replace("Debian:12", stream(*kept), UPDATED))
+    known = ["DEBIAN-CVE-1", "CVE-1", "DSA-1", "CVE-3", "CVE-4"]
+    unknown = ["CVE-2", "CVE-5", "CVE", "cve-1", "%", 'CVE-3", "CVE-4', ""]
+    assert [each for each in known + unknown if store.names(each)] == known

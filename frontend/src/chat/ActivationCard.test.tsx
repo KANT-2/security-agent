@@ -15,7 +15,7 @@ it('shows names the model wrote as text, even inside a translated sentence (SEC-
     source: 'port 23 is open',
     server: '<i>web1</i>',
   }
-  const detail = { name: request.check, version: 2, author: 'model', activation: 'draft', source: request.source, replaces: null, unusual_characters: [], examples: [] }
+  const detail = { name: request.check, version: 2, author: 'model', activation: 'draft', source: request.source, replaces: null, advisories: [], unusual_characters: [], examples: [] }
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(detail))))
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -33,7 +33,7 @@ it('shows names the model wrote as text, even inside a translated sentence (SEC-
 it('shows permission bits in octal, as people read them', async () => {
   const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'shadow', version: 1, source: 'mode', server: 'web1' }
   const examples = [{ expected: 'vulnerable', facts: { 'shadow.mode': 0o644, 'sshd.port': 644 }, packages: [], octal: ['shadow.mode'] }]
-  const detail = { name: 'shadow', version: 1, author: 'model', activation: 'draft', source: 'mode', replaces: null, unusual_characters: [], examples }
+  const detail = { name: 'shadow', version: 1, author: 'model', activation: 'draft', source: 'mode', replaces: null, advisories: [], unusual_characters: [], examples }
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(detail))))
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -46,7 +46,7 @@ it('shows permission bits in octal, as people read them', async () => {
 
 function show(detail: object | Response, source = 'fact("telnet.open")') {
   const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'telnet', version: 4, source, server: 'web1' }
-  const whole = { name: 'telnet', version: 4, author: 'model', activation: 'draft', source, replaces: null, unusual_characters: [], examples: [] }
+  const whole = { name: 'telnet', version: 4, author: 'model', activation: 'draft', source, replaces: null, advisories: [], unusual_characters: [], examples: [] }
   vi.stubGlobal('fetch', vi.fn(async () => (detail instanceof Response ? detail : new Response(JSON.stringify({ ...whole, ...detail })))))
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -56,7 +56,7 @@ function show(detail: object | Response, source = 'fact("telnet.open")') {
 }
 
 it('compares with the version in use, and says where it is used (SRV-04)', async () => {
-  show({ replaces: { version: 1, source: 'fact("telnet.port_open")', servers: ['db1', 'web1'] } })
+  show({ replaces: { version: 1, source: 'fact("telnet.port_open")', advisories: [], servers: ['db1', 'web1'] } })
   expect(await screen.findByText('db1, web1에 적용 중인 1판에서 바뀐 점')).toBeInTheDocument()
   expect(screen.getByText('fact("telnet.port_open")').closest('.line')).toHaveClass('line-removed')
   expect(screen.getByText('fact("telnet.open")').closest('.line')).toHaveClass('line-added')
@@ -81,6 +81,28 @@ it('names characters that may pass for others, with their lines', async () => {
   expect(items).toHaveLength(8)
   expect(items[1]).toHaveTextContent('2번째 줄 \u0430 (U+0430 CYRILLIC SMALL LETTER A)')
   expect(screen.getByText('그 밖에 2개')).toBeInTheDocument()
+})
+
+it('says that a check runs only where one of its vulnerabilities is found (CHK-03)', async () => {
+  show({ advisories: ['CVE-2024-1086', 'CVE-2024-6387'] })
+  const only = await screen.findByText(/나온 서버에서만 점검합니다/)
+  expect(only).toHaveTextContent('취약점 대조에서 다음 취약점이 나온 서버에서만 점검합니다: CVE-2024-1086, CVE-2024-6387')
+  expect(screen.queryByText(/취약점 번호가 없어/)).toBeNull()
+})
+
+it('says that a check without vulnerabilities runs on patched servers too, unlike the version in use', async () => {
+  show({ replaces: { version: 1, source: 'fact("telnet.open")', advisories: ['CVE-2024-6387'], servers: ['web1'] } })
+  expect(await screen.findByText('취약점 번호가 없어, 적용한 서버에서 설치된 버전과 상관없이 늘 점검합니다.')).toBeInTheDocument()
+  expect(screen.getByText(/^적용 중인 1판:/)).toHaveTextContent('나온 서버에서만 점검합니다: CVE-2024-6387')
+})
+
+it('does not repeat where it runs when the version in use runs there too', async () => {
+  show({
+    advisories: ['CVE-2024-6387'],
+    replaces: { version: 1, source: 'x', advisories: ['CVE-2024-6387'], servers: ['web1'] },
+  })
+  expect(await screen.findByText(/나온 서버에서만 점검합니다/)).toBeInTheDocument()
+  expect(screen.queryByText(/^적용 중인 1판:/)).toBeNull()
 })
 
 it('cannot be applied until the comparison and the examples are on the screen', async () => {

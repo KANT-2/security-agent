@@ -6,4 +6,5 @@ class ReplacedVersion(BaseModel):
 
     version: int
     source: str
+    advisories: list[str]
     servers: list[str]

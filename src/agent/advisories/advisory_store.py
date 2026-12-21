@@ -125,6 +125,20 @@ class AdvisoryStore:
             _advisory(record, osv_ecosystem, package, data) for record, osv_ecosystem, data in rows
         ]
 
+    def names(self, record: str) -> bool:
+        """Whether a record kept has this id, or names it as an alias, in any release.
+
+        It reads every record until one does, so it is for a question asked now and then.
+        """
+        # The quotes find it as a whole text in the JSON; only a match is then read as JSON.
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM advisories WHERE id = ? OR (instr(data, ?) > 0 AND EXISTS"
+                " (SELECT 1 FROM json_each(data, '$.aliases') WHERE value = ?)) LIMIT 1",
+                (record, json.dumps(record), record),
+            ).fetchone()
+        return row is not None
+
     async def _write(
         self,
         releases: set[str],

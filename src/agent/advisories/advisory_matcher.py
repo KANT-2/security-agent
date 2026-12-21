@@ -1,11 +1,12 @@
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import replace
 from functools import cmp_to_key
 
 from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.affected_range import AffectedRange
-from agent.advisories.nvd_matcher import NvdMatcher
+from agent.advisories.nvd_matcher import NVD, NvdMatcher
 from agent.ecosystems import Ecosystem, get_ecosystem
 from agent.packages import Inventory, OutsidePackage, Package
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
@@ -71,6 +72,32 @@ class AdvisoryMatcher:
             unknowns=tuple(unknowns),
             not_covered=tuple(sorted(not_covered, key=lambda item: item.subject)),
             nvd_checked=tuple(f"{package.name} {package.version}" for package in checked),
+        )
+
+    def names(self, findings: Iterable[Finding]) -> frozenset[str]:
+        """Every id the vulnerabilities found go by: those of the records that found them, and the
+        aliases of these, such as the CVE ids an Ubuntu or Red Hat record covers (CHK-03)."""
+        by_package: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for finding in findings:
+            by_package[finding.ecosystem, finding.package].add(finding.advisory_id)
+        names: set[str] = set()
+        for (ecosystem, package), records in by_package.items():
+            names |= records
+            # NVD's records are the CVEs themselves.
+            if ecosystem == NVD:
+                continue
+            for advisory in self.store.find(ecosystem, get_ecosystem(ecosystem).normalize(package)):
+                if advisory.id in records:
+                    names.update(advisory.aliases)
+        return frozenset(names)
+
+    def not_named(self, ids: Iterable[str]) -> tuple[str, ...]:
+        """Those of the ids that no vulnerability data on disk names, so nothing could ever be
+        found by them (CHK-03). It reads all of the data, so not for every scan."""
+        return tuple(
+            each
+            for each in ids
+            if not self.store.names(each) and (self.nvd is None or not self.nvd.store.names(each))
         )
 
     def _absent(self, name: str) -> str:

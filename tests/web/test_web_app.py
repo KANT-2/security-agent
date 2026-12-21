@@ -367,7 +367,12 @@ def test_check_is_shown_with_the_version_in_use_and_examples(application, checks
     detail = client.get("/api/checks/ports/4").json()
     checks.in_use_before.assert_called_once_with("ports", 4)
     assert detail["source"] == "v4"
-    assert detail["replaces"] == {"version": 1, "source": "v1", "servers": ["web1"]}
+    assert detail["replaces"] == {
+        "version": 1,
+        "source": "v1",
+        "advisories": [],
+        "servers": ["web1"],
+    }
     assert detail["examples"] == [
         {"expected": "vulnerable", "facts": {"sshd.port": 22}, "packages": [], "octal": []}
     ]

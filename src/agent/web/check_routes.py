@@ -57,6 +57,7 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
         replaces = in_use and ReplacedVersion(
             version=in_use.version,
             source=in_use.source,
+            advisories=list(in_use.advisories),
             servers=list(checks.activation(name, in_use.version).servers),
         )
         octal = {spec.name for spec in application.facts.all() if spec.octal}
@@ -75,6 +76,7 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
         return CheckDetail(
             **summary(check).model_dump(),
             source=check.source,
+            advisories=list(check.advisories),
             replaces=replaces,
             unusual_characters=UnusualCharacter.find_in(check.source),
             examples=examples,
