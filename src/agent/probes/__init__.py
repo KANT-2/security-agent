@@ -12,13 +12,17 @@ from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec, Value
 from agent.probes.fact_type import FactType
 from agent.probes.kernel_probe import KERNEL_MEANINGS
+from agent.probes.nginx_probe import NGINX_MEANINGS
 from agent.probes.probe import Probe
 from agent.probes.registry import PROBES, get_probe
+from agent.probes.samba_probe import SAMBA_MEANINGS
 from agent.probes.sshd_probe import SSHD_ALIASES
 
 __all__ = [
     "KERNEL_MEANINGS",
+    "NGINX_MEANINGS",
     "PROBES",
+    "SAMBA_MEANINGS",
     "SSHD_ALIASES",
     "FactCatalog",
     "FactError",

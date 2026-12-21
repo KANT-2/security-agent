@@ -101,15 +101,6 @@ def test_a_number_without_a_name_keeps_its_number(lab):
     assert lab.run(owner) == "4321"
 
 
-@pytest.mark.skip(reason="CHK-06: to do")
-def test_only_the_value_of_the_key_leaves_the_probe():
-    """A test password elsewhere in the file is in neither the value, the logs nor any error.
-
-    It waits for the first parser, which waits for the first catalog (CHK-06).
-    """
-    raise NotImplementedError
-
-
 @pytest.mark.parametrize("path", ["/etc/shadow", "/home/scan/.ssh/id_ed25519", "/srv/app/.env"])
 def test_secret_file_is_never_read(path):
     """Only attributes are read; no command that reads contents runs (CHK-06)."""

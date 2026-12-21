@@ -37,6 +37,8 @@ REVIEWED = {
     "root_file_status": "env",
     "file_status": "env",
     "read_file": None,
+    "samba_settings": "sh",
+    "nginx_files": "sh",
     "service_status": "sh",
     "kernel_setting": "env",
     "user_namespaces": "sh",

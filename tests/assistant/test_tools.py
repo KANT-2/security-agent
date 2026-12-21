@@ -22,6 +22,8 @@ from agent.assistant import Assistant, Redactor, build_tools
 from agent.checks import Activation, Author, Check, CheckError, CheckExample, CheckStore
 from agent.packages import Inventory, Package
 from agent.probes import FactCatalog, FactSpec, FactType
+from agent.probes.nginx_probe import NGINX_KEYS
+from agent.probes.samba_probe import SAMBA_KEYS
 from agent.results import ServerReport, Status, Unknown, UnknownReason
 from agent.scan import Evaluator, Scanner
 from agent.servers import Server, ServerError, ServerStore
@@ -186,6 +188,19 @@ def test_the_model_is_told_how_kernel_modules_are_named(parts, call):
         for key in ("modules", "modules_blocked")
     ]
     assert all("usb_storage" in fact["meaning"] for fact in call("list_facts"))
+
+
+def test_the_model_is_told_what_settings_of_programs_mean(parts, call):
+    """Their names alone do not say, for one, that the most streams count with HTTP/2 off too."""
+    _, facts, _, _ = parts
+    facts.all.return_value = [
+        FactSpec(f"{probe}.{key}", probe, "", kind, key, choices=("yes",))
+        for probe, keys in (("samba", SAMBA_KEYS), ("nginx", NGINX_KEYS))
+        for key, kind in keys.items()
+    ]
+    meanings = {fact["name"]: fact["meaning"] for fact in call("list_facts")}
+    assert len(meanings) == 7
+    assert "HTTP/2 on or off" in meanings["nginx.http2_max_concurrent_streams"]
 
 
 def test_text_facts_alone_reach_the_model_as_text(parts):

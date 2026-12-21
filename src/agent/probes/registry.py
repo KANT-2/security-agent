@@ -3,14 +3,25 @@
 from agent.probes.file_probe import FileProbe
 from agent.probes.http_probe import HttpProbe
 from agent.probes.kernel_probe import KernelProbe
+from agent.probes.nginx_probe import NginxProbe
 from agent.probes.probe import Probe
+from agent.probes.samba_probe import SambaProbe
 from agent.probes.service_probe import ServiceProbe
 from agent.probes.sshd_probe import SshdProbe
 from agent.probes.tcp_probe import TcpProbe
 
 PROBES: dict[str, Probe] = {
     probe.name: probe
-    for probe in (FileProbe(), ServiceProbe(), TcpProbe(), HttpProbe(), SshdProbe(), KernelProbe())
+    for probe in (
+        FileProbe(),
+        ServiceProbe(),
+        TcpProbe(),
+        HttpProbe(),
+        SshdProbe(),
+        KernelProbe(),
+        SambaProbe(),
+        NginxProbe(),
+    )
 }
 
 

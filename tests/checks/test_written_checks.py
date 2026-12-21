@@ -38,7 +38,7 @@ TYPES = {
     "sshd.login_grace_time": FactType.NUMBER,
     "sshd.ciphers": FactType.TEXT,
     "sshd.macs": FactType.TEXT,
-    "samba.vfs_objects": FactType.TEXT,
+    "samba.fruit_default_options": FactType.BOOLEAN,
     "samba.nt_pipe_support": FactType.BOOLEAN,
     "samba.server_schannel": FactType.CHOICE,
     "kernel.unprivileged_userns": FactType.BOOLEAN,
@@ -54,7 +54,7 @@ TYPES = {
     "nginx.mp4": FactType.BOOLEAN,
     "nginx.http2": FactType.BOOLEAN,
     "nginx.http2_max_concurrent_streams": FactType.NUMBER,
-    "php_fpm.path_info_unchecked": FactType.BOOLEAN,
+    "nginx.php_unchecked_path_info": FactType.BOOLEAN,
     "cups_browsed.running": FactType.BOOLEAN,
     "net.ipv4.tcp_sack": FactType.NUMBER,
     "kernel.unprivileged_bpf_disabled": FactType.NUMBER,
@@ -65,7 +65,6 @@ TYPES = {
 LISTS = {
     "sshd.ciphers",
     "sshd.macs",
-    "samba.vfs_objects",
     "kernel.modules",
     "kernel.modules_blocked",
 }
@@ -112,9 +111,9 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2021-44142 vfs_fruit",
-        'fact("samba.vfs_objects").any(m => m == "fruit")',
-        {"samba.vfs_objects": ("catia", "fruit")},
-        {"samba.vfs_objects": ()},
+        'fact("samba.fruit_default_options")',
+        {"samba.fruit_default_options": True},
+        {"samba.fruit_default_options": False},
     ),
     (
         "CVE-2017-7494 SambaCry",
@@ -191,9 +190,9 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2019-11043 php-fpm",
-        'fact("php_fpm.path_info_unchecked")',
-        {"php_fpm.path_info_unchecked": True},
-        {"php_fpm.path_info_unchecked": False},
+        'fact("nginx.php_unchecked_path_info")',
+        {"nginx.php_unchecked_path_info": True},
+        {"nginx.php_unchecked_path_info": False},
     ),
     (
         "CVE-2024-47176 cups-browsed",
@@ -264,14 +263,14 @@ def test_check_tells_a_vulnerable_server_from_a_safe_one(language, source, vulne
 
 
 def test_facts_there_are_have_the_shape_the_checks_were_written_for():
-    """Checks of eleven vulnerabilities can run with the catalog of 2026-12-21 (CHK-06)."""
+    """Checks of seventeen vulnerabilities can run with the catalog of 2026-12-21 (CHK-06)."""
     shapes = {}
-    for name in ("0017_first_fact_catalog", "0028_kernel_facts"):
+    for name in ("0017_first_fact_catalog", "0028_kernel_facts", "0030_program_settings"):
         path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
         spec = importlib.util.spec_from_file_location(f"written_{name}", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        # The first catalog has a list of choices where the second says whether it is a list.
+        # 0028 says whether an entry is a list where the others have its choices.
         shapes |= {entry[0]: (entry[3], entry[5] is True) for entry in module.ENTRIES}
     for name in TYPES.keys() & shapes.keys():
         assert shapes[name] == (TYPES[name].value, name in LISTS), name
@@ -280,5 +279,5 @@ def test_facts_there_are_have_the_shape_the_checks_were_written_for():
         for title, source, _, _ in CHECKS
         if set(re.findall(r'fact\("([^"]+)"\)', source)) <= shapes.keys()
     ]
-    assert sum(title.startswith("CVE-") for title in runnable) == 11
-    assert len(runnable) == 15
+    assert sum(title.startswith("CVE-") for title in runnable) == 17
+    assert len(runnable) == 21

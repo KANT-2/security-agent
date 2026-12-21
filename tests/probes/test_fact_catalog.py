@@ -1,4 +1,5 @@
 import importlib.util
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -353,3 +354,58 @@ def test_the_facts_for_known_vulnerabilities_are_accepted_as_chosen(
     assert entries["sshd.macs"].many
     assert entries["net.ipv4.tcp_sack"].subject == "net.ipv4.tcp_sack"
     assert not any(entry.parser for entry in entries.values())
+
+
+def test_the_facts_of_program_settings_are_accepted_as_chosen(
+    database, empty_database, postgres, monkeypatch
+):
+    """CHK-06 (2026-12-21): what Samba and nginx use. None is read as root."""
+    module = migration("0030_program_settings")
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    module.upgrade()
+    catalog = FactCatalog(database)
+    mine = FactSpec("nginx.http2", "tcp", "443", FactType.BOOLEAN, "open")
+    catalog.add(mine)
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in statements * 2:
+            owner.execute(statement)
+    entries = {entry.name: entry for entry in catalog.all()}
+    for entry in entries.values():
+        _validate(entry)
+    # An entry an administrator made stays as it is.
+    assert entries.pop("nginx.http2") == mine
+    assert {name: (entry.probe, entry.key, entry.type) for name, entry in entries.items()} == {
+        "samba.server_schannel": ("samba", "server_schannel", FactType.CHOICE),
+        "samba.nt_pipe_support": ("samba", "nt_pipe_support", FactType.BOOLEAN),
+        "samba.fruit_default_options": ("samba", "fruit_default_options", FactType.BOOLEAN),
+        "nginx.mp4": ("nginx", "mp4", FactType.BOOLEAN),
+        "nginx.http2_max_concurrent_streams": (
+            "nginx",
+            "http2_max_concurrent_streams",
+            FactType.NUMBER,
+        ),
+        "nginx.php_unchecked_path_info": ("nginx", "php_unchecked_path_info", FactType.BOOLEAN),
+    }
+    assert entries["samba.server_schannel"].choices == ("yes", "no", "auto")
+    assert not any(entry.root or entry.parser or entry.subject for entry in entries.values())
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        # Where it is read from is the probe's to say, never an entry's.
+        {"subject": "/srv/app/nginx.conf"},
+        {"parser": "nginx"},
+        {"key": "ssl_certificate_key"},
+        {"type": FactType.NUMBER},
+        {"many": True},
+        {"probe": "samba"},
+        {"probe": "samba", "key": "server_schannel", "type": FactType.CHOICE, "choices": ("on",)},
+    ],
+)
+def test_a_program_setting_is_one_its_probe_reads(changes):
+    entry = FactSpec("nginx.mp4", "nginx", "", FactType.BOOLEAN, "mp4", reason="r")
+    _validate(entry)
+    with pytest.raises(FactError):
+        _validate(replace(entry, **changes))
