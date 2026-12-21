@@ -315,4 +315,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [분류 답 정하기 API 설계](docs/design/classification-admin-api.md): 관리자가 분류의 답을 정하고 다시 묻게 하기
 - [조치 설계](docs/design/remediation.md): 취약점별 영향 분석, 다시 시작할 것과 재부팅 대기
 - [제품 안내 설계](docs/design/product-guides.md): 사용법 질문에 필요할 때만 읽는 안내 글
+- [연결 지도와 방화벽 계산 설계](docs/design/connection-map.md): 취약한 서버에서 어디까지 닿는지. 정한 것만 있고 코드는 없다
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내
