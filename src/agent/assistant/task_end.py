@@ -10,7 +10,8 @@ from agent.results import ServerReport
 class TaskEnd:
     """What a posthook knows about a task that ended, however it ended (#45).
 
-    `tools` are the tools the model asked for, in order, including ones that were rejected.
+    `tools` are the tools the model asked for, in order, including ones that were rejected or
+    never ran, such as a call in a reply that ended a task run (#142).
     `reports` are the verdicts the tools produced, made by code, never by the model (AGT-03).
     `failure` is set when the model refused or failed; `error` is the type name of any other
     error. The error message is never kept, as it may hold a secret.
