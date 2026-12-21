@@ -168,7 +168,7 @@ class Application:
         self.classifications = ClassificationStore(database)
         self.check_writings = CheckWritingStore(database)
         self.classification_runs = ClassificationRunLog(database)
-        reports = ReportStore(database)
+        self.reports = ReportStore(database)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
         self.result_deliveries = ResultDeliveryStore(database)
@@ -176,7 +176,7 @@ class Application:
         self.scheduled_scan = ScheduledScan(
             self.servers,
             self.scanner,
-            reports,
+            self.reports,
             self.notifications,
             self.suppressions,
             MainConversationDelivery(
@@ -195,7 +195,7 @@ class Application:
         tests = UpgradeTestStore(database)
         self.remediation = Remediation(
             self.servers,
-            ImpactAnalyzer(reports, self.snapshots, self.facts, self.suppressions, advisories),
+            ImpactAnalyzer(self.reports, self.snapshots, self.facts, self.suppressions, advisories),
             RunbookWriter(UpgradeAnalyzer(tester, tests)),
             advisories,
             # The agent reads kept simulations only, and starts no container (#137).

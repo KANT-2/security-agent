@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
+import { BellOff, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -38,6 +38,10 @@ interface Props {
   checksOpen?: boolean
   /** The checks page, for administrators only (SRV-04). */
   onChecks?: () => void
+  /** Whether the suppressions page is open. */
+  suppressionsOpen?: boolean
+  /** The suppressions page, for administrators only (AGT-04). */
+  onSuppressions?: () => void
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -135,6 +139,17 @@ export function Sidebar(props: Props) {
         <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
           <FileCheck size={17} aria-hidden="true" />
           {t('sidebar.checks')}
+        </button>
+      )}
+      {props.onSuppressions && (
+        <button
+          type="button"
+          className="new-chat"
+          aria-current={props.suppressionsOpen ? 'page' : undefined}
+          onClick={props.onSuppressions}
+        >
+          <BellOff size={17} aria-hidden="true" />
+          {t('sidebar.suppressions')}
         </button>
       )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>

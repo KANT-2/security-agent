@@ -1,5 +1,6 @@
 from collections.abc import Sequence
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 
@@ -7,6 +8,9 @@ from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
 from agent.servers import ServerError
 from agent.storage import Database
+
+# The longest a result can be hidden before someone has to decide on it again (2026-12-21).
+MAX_SUPPRESSION = timedelta(days=90)
 
 _COLUMNS = (
     "s.id, s.target_kind, s.target, s.reason,"
@@ -41,7 +45,13 @@ class SuppressionStore:
         *,
         actor: int,
     ) -> Suppression:
-        """Hide a result on the given servers, or on every server registered now if None."""
+        """Hide a result on the given servers, or on every server registered now if None.
+
+        Raises ValueError without a target, a reason, a server or an expiry within
+        MAX_SUPPRESSION from now.
+        """
+        if expires_at > datetime.now(UTC) + MAX_SUPPRESSION:
+            raise ValueError(f"A suppression lasts {MAX_SUPPRESSION.days} days at most")
         try:
             with self.database.transaction() as connection:
                 _check_admin(connection, actor)
@@ -74,12 +84,16 @@ class SuppressionStore:
             ) from None
 
     def revoke(self, suppression_id: int, *, actor: int) -> None:
-        """End a suppression before its expiry. It stays in the record, and so does who ended it."""
+        """End a suppression before its expiry. It stays in the record, and so does who ended it.
+
+        Raises LookupError if there is none by that id, or if it has ended.
+        """
         with self.database.transaction() as connection:
             _check_admin(connection, actor)
             row = connection.execute(
                 "INSERT INTO suppression_revocations (suppression_id, revoked_by)"
                 " SELECT id, %s FROM suppressions WHERE id = %s"
+                " AND expires_at > clock_timestamp()"
                 " ON CONFLICT (suppression_id) DO NOTHING RETURNING suppression_id",
                 (actor, suppression_id),
             ).fetchone()
@@ -90,6 +104,24 @@ class SuppressionStore:
         """Every suppression, newest first, ended ones included."""
         with self.database.transaction() as connection:
             return _read(connection, "true", ())
+
+    def in_force(self) -> list[Suppression]:
+        """The suppressions in force now, newest first, each with the servers it still covers.
+
+        A server that was unregistered since, or registered again, is left out, and so is a
+        suppression that covers none.
+        """
+        with self.database.transaction() as connection:
+            covered: dict[int, list[str]] = {}
+            for suppression_id, server in connection.execute(
+                "SELECT p.suppression_id, p.server FROM suppression_servers p"
+                " JOIN suppressions s ON s.id = p.suppression_id"
+                " JOIN servers g ON g.name = p.server AND g.registered_at <= s.created_at"
+                " WHERE s.expires_at > clock_timestamp() ORDER BY p.server"
+            ).fetchall():
+                covered.setdefault(suppression_id, []).append(server)
+            made = _read(connection, "v.revoked_at IS NULL AND s.id = ANY(%s)", (list(covered),))
+        return [replace(each, servers=tuple(covered[each.id])) for each in made]
 
     def active_for(self, server: str, at: datetime | None = None) -> list[Suppression]:
         """The suppressions in force on a server at a time, by default now.

@@ -130,6 +130,24 @@ class ReportStore:
             for *head, fix, fixed, location, malicious, at in rows
         ]
 
+    def vulnerable_checks(self) -> list[CheckResult]:
+        """The checks whose latest verdict on a registered server is vulnerable, by name.
+
+        Only since the server was registered, as for open_findings.
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                'SELECT c.server, c."check", c.detail, c.version FROM check_results c'
+                " JOIN servers v ON v.name = c.server"
+                " WHERE c.resolved_at IS NULL AND c.status = 'vulnerable'"
+                " AND c.last_seen >= v.registered_at"
+                ' ORDER BY c."check", c.server'
+            ).fetchall()
+        return [
+            CheckResult(server, check, Status.VULNERABLE, detail, version=version)
+            for server, check, detail, version in rows
+        ]
+
     def not_settled(self) -> list[Unknown]:
         """The registered servers whose lack of a finding does not mean they are clean (CHK-04).
 

@@ -1,12 +1,12 @@
 ---
 name: scan-results
-description: Where scheduled scan results and new-vulnerability classifications arrive, what alerts carry, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, and how an administrator sets up email, Slack and webhook channels.
+description: Where scheduled scan results and new-vulnerability classifications arrive, what alerts carry, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, how an administrator hides one result from the alerts until a date, and how an administrator sets up email, Slack and webhook channels.
 ---
 
 # Receiving scan results and alerts
 
 This guide says where the results of scheduled scans go and who decides it. You cannot turn
-receiving results on or off, change channels or run a scan for the schedule, and this guide
+receiving results on or off, hide a result, change channels or run a scan for the schedule, and this guide
 gives you no way to. Each user changes their own choice on the web screen, and an administrator
 sets the channels in the agent's settings file. Never ask for or repeat a webhook address, an
 email password or any other secret in the conversation: the administrator types them into the
@@ -72,6 +72,24 @@ check would tell more than matching versions, a check is written as a draft.
   **정기 점검 멈춤: 결과를 받는 곳이 없습니다**.
 - When turning results off would leave nobody to hear of them, **설정** asks first. Turning them
   back on, or the administrator adding a channel, starts the scans again.
+
+## Hide one result until a date (administrators)
+
+When a result cannot be fixed now or its risk is accepted, an administrator can keep it out of the
+results posted and the alerts for up to 90 days. Other users do not see the page.
+
+1. Open **억제** in the sidebar. **억제할 수 있는 결과** lists what scheduled scans found and is
+   still there, by vulnerability or check.
+2. Open **억제하기** on the result, pick the servers, and give the **사유** and the **기간(일)**.
+3. Press **억제**.
+
+- It changes only what is told. The server is still judged vulnerable, the result stays in the
+  record, and you still see it when you scan the server or read its results.
+- It covers only the servers picked, not servers registered later.
+- **억제 중인 결과** shows what is hidden now, with the reason, the end and who hid it.
+  **억제 취소** ends it early.
+- Once it ended, the next scheduled scan tells the result once more if the problem is still there.
+- Say what is wrong and how to fix it first. Hiding a result does not make the server safer.
 
 ## Alert channels (administrators)
 

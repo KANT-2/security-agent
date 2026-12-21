@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 /**
  * The open page: a conversation (none for a new one), the servers, the settings, the users, the
- * classifications or the checks.
+ * classifications, the checks or the suppressions.
  */
 export type Route =
   | { page: 'chat'; conversation: string | null }
@@ -11,6 +11,7 @@ export type Route =
   | { page: 'users' }
   | { page: 'classifications' }
   | { page: 'checks' }
+  | { page: 'suppressions' }
 
 const CONVERSATION = /^#\/c\/([\w-]+)$/
 const SERVERS = '#/servers'
@@ -18,6 +19,7 @@ const SETTINGS = '#/settings'
 const USERS = '#/users'
 const CLASSIFICATIONS = '#/classifications'
 const CHECKS = '#/checks'
+const SUPPRESSIONS = '#/suppressions'
 
 function read(): Route {
   const hash = window.location.hash
@@ -26,6 +28,7 @@ function read(): Route {
   if (hash === USERS) return { page: 'users' }
   if (hash === CLASSIFICATIONS) return { page: 'classifications' }
   if (hash === CHECKS) return { page: 'checks' }
+  if (hash === SUPPRESSIONS) return { page: 'suppressions' }
   return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
 }
 
@@ -35,14 +38,15 @@ function hashOf(route: Route): string {
   if (route.page === 'users') return USERS
   if (route.page === 'classifications') return CLASSIFICATIONS
   if (route.page === 'checks') return CHECKS
+  if (route.page === 'suppressions') return SUPPRESSIONS
   return route.conversation ? `#/c/${route.conversation}` : ''
 }
 
 /**
  * The open page, kept in the address so reloading and going back work: #/c/<id> for a
  * conversation, #/servers for the servers, #/settings for the settings, #/users for the users,
- * #/classifications for the classifications, #/checks for the checks, and nothing for a new
- * conversation.
+ * #/classifications for the classifications, #/checks for the checks, #/suppressions for the
+ * suppressions, and nothing for a new conversation.
  */
 export function useRoute(): [Route, (route: Route) => void] {
   const [current, setCurrent] = useState(read)

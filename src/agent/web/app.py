@@ -31,6 +31,7 @@ from agent.web.page_error import PageError
 from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
 from agent.web.settings_routes import settings_router
+from agent.web.suppression_routes import suppression_router
 from agent.web.user_routes import user_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
@@ -60,9 +61,10 @@ def create_app(
     in front that gives HTTPS.
 
     In `production` every API but signing in needs a signed-in user, and the administrator's APIs
-    an administrator: servers, check activation, reading as root and users. Each user sees only
-    their own conversations and settings. Without it, for developing on this computer, nobody
-    signs in and the page stands for the first administrator (VULN_AGENT_PRODUCTION=false).
+    an administrator: servers, check activation, reading as root, users and suppressions. Each
+    user sees only their own conversations and settings. Without it, for developing on this
+    computer, nobody signs in and the page stands for the first administrator
+    (VULN_AGENT_PRODUCTION=false).
 
     `frontend` is the built React app. It is served from the same address, so no cross-origin
     access is ever allowed. Only `hosts` may be named in requests: add a name only for a proxy you
@@ -113,6 +115,7 @@ def create_app(
     app.include_router(model_router(availability), dependencies=signed_in)
     app.include_router(user_router(application, access), dependencies=admin)
     app.include_router(classification_router(application, access), dependencies=admin)
+    app.include_router(suppression_router(application, access), dependencies=admin)
     if frontend is not None and frontend.is_dir():
         page = frontend / "index.html"
 
