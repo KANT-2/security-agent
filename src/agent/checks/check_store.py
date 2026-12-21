@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -15,6 +16,7 @@ from agent.checks.check import Check
 from agent.checks.check_error import CheckError
 from agent.checks.check_example import EXAMPLE_SERVER, CheckExample
 from agent.checks.check_trial import CheckTrial
+from agent.checks.waiting_draft import WaitingDraft
 from agent.packages import Inventory, Package
 from agent.results import CheckResult, Status, Unknown, UnknownReason
 from agent.snapshots import Snapshot
@@ -29,6 +31,12 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
 # A server's rows count only if made after it was registered under its name: older ones are left
 # from another server of that name (#38).
 _REGISTERED = "JOIN servers g ON g.name = s.server AND g.registered_at <= s.created_at"
+# Whether the version of `a` is neither active, and so approved before, nor tried by an
+# administrator on a server that is still registered. A run by code is not one (2026-12-21).
+_UNTRIED = (
+    "a.state <> 'active' AND NOT EXISTS (SELECT 1 FROM check_trials s"
+    f" {_REGISTERED} WHERE s.name = a.name AND s.version = a.version AND NOT s.by_code)"
+)
 
 
 class CheckStore:
@@ -37,8 +45,9 @@ class CheckStore:
     Versions are never changed. Only administrators activate, dismiss or deactivate them. On each
     server the newest active version of a check is the one used: activating a newer version
     replaces an older one where it applies, and the older one stays in use elsewhere. A draft is
-    activated only once an administrator saw its verdict on a server. A version by an administrator needs no activation and applies on every server, later ones included.
-    Every change of an activation is recorded with who made it (#57).
+    activated only once an administrator saw its verdict on a server. A version by an administrator
+    needs no activation and applies on every server, later ones included. Every change of an
+    activation is recorded with who made it (#57).
     """
 
     def __init__(self, database: Database) -> None:
@@ -161,6 +170,32 @@ class CheckStore:
                 f"SELECT {_COLUMNS} FROM checks c ORDER BY c.name, c.version"
             ).fetchall()
         return [_check(row) for row in rows]
+
+    def drafts(self) -> list[WaitingDraft]:
+        """The drafts an administrator has to decide on, newest first (SRV-04).
+
+        One with a newer version of the check is left out: a check that took several tries leaves
+        its earlier ones as drafts, and the newer version was decided on or waits in its place. A
+        version taken off every server is a draft again, and so is listed. For administrators
+        only, never for the model (AGT-04).
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"SELECT {_COLUMNS}, c.created_at, u.login, {_UNTRIED},"
+                " (SELECT array_agg(latest.status) FROM"
+                f" (SELECT DISTINCT ON (s.server) s.status FROM check_trials s {_REGISTERED}"
+                " WHERE s.name = c.name AND s.version = c.version"
+                " ORDER BY s.server, s.id DESC) latest)"
+                " FROM checks c JOIN check_activations a USING (name, version)"
+                " LEFT JOIN users u ON u.id = c.created_by"
+                " WHERE a.state = 'draft' AND NOT EXISTS"
+                " (SELECT 1 FROM checks n WHERE n.name = c.name AND n.version > c.version)"
+                " ORDER BY c.created_at DESC, c.name"
+            ).fetchall()
+        return [
+            WaitingDraft(_check(row), written_at, login, untried, Counter(map(Status, seen or ())))
+            for *row, written_at, login, untried, seen in rows
+        ]
 
     def activation(self, name: str, version: int) -> Activation:
         """Raises CheckError if there is no such version."""
@@ -417,12 +452,9 @@ def _model_version(connection: psycopg.Connection, name: str, version: int) -> N
 
 
 def _untried(connection: psycopg.Connection, name: str, version: int) -> bool:
-    """Whether a version is neither active, and so approved before, nor tried by an administrator
-    on a server that is still registered. A run by code is not one (2026-12-21)."""
+    """Whether a version cannot be activated yet, as _UNTRIED tells."""
     (untried,) = connection.execute(
-        "SELECT a.state <> 'active' AND NOT EXISTS (SELECT 1 FROM check_trials s"
-        f" {_REGISTERED} WHERE s.name = a.name AND s.version = a.version AND NOT s.by_code)"
-        " FROM check_activations a WHERE a.name = %s AND a.version = %s",
+        f"SELECT {_UNTRIED} FROM check_activations a WHERE a.name = %s AND a.version = %s",
         (name, version),
     ).fetchone()
     return untried

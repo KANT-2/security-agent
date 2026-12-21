@@ -14,10 +14,18 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.access import RootDecision, RootGrantStore, RootRequest
 from agent.application import Application
 from agent.assistant import MessageRole
-from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
+from agent.checks import (
+    Activation,
+    ActivationState,
+    Author,
+    Check,
+    CheckExample,
+    CheckStore,
+    CheckTrial,
+)
 from agent.models import PROVIDERS
 from agent.probes import FactCatalog, FactError, FactSpec, FactType
-from agent.results import Status
+from agent.results import CheckResult, Status
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
 from agent.storage import DatabaseError
@@ -455,6 +463,32 @@ def test_draft_is_tried_on_a_server_before_it_is_activated(
 
     unknown = client.post(f"{base}/try", json={"server": "10.0.0.9"})
     assert (unknown.status_code, unknown.json()) == (400, {"detail": "Unknown server '10.0.0.9'"})
+
+
+def test_drafts_wait_in_a_list_until_one_is_decided_on(application, empty_database):
+    """SRV-04, AGT-05: without its source and without saying on which servers, which come with the
+    check itself. Deciding takes it off the list."""
+    application.servers.add(Server("web1", "web1.internal", "scan", Path("/key"), "ssh-ed25519 A"))
+    example = CheckExample(Status.VULNERABLE, Snapshot("example", _now()))
+    draft = Check("auto-CVE-2026-1", "secret", Author.MODEL, advisories=("CVE-2026-1",))
+    saved = application.checks.save(draft, [example])
+    result = CheckResult("web1", saved.name, Status.VULNERABLE, version=1)
+    application.checks.save_trial(CheckTrial(result, collected_at=_now(), by_code=True))
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
+    [shown] = client.get("/api/checks/drafts").json()
+    assert datetime.fromisoformat(shown.pop("written_at")) <= _now()
+    assert shown == {
+        "name": "auto-CVE-2026-1",
+        "version": 1,
+        "advisories": ["CVE-2026-1"],
+        "written_by": None,
+        "needed": True,
+        "verdicts": {"vulnerable": 1},
+    }
+    assert client.post("/api/checks/auto-CVE-2026-1/1/dismiss").status_code == 200
+    assert client.get("/api/checks/drafts").json() == []
 
 
 def test_checks_of_all_servers_are_listed_for_a_new_server(application, checks):

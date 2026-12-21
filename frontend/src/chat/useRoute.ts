@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
 /**
- * The open page: a conversation (none for a new one), the servers, the settings, the users or the
- * classifications.
+ * The open page: a conversation (none for a new one), the servers, the settings, the users, the
+ * classifications or the drafts of checks.
  */
 export type Route =
   | { page: 'chat'; conversation: string | null }
@@ -10,12 +10,14 @@ export type Route =
   | { page: 'settings' }
   | { page: 'users' }
   | { page: 'classifications' }
+  | { page: 'drafts' }
 
 const CONVERSATION = /^#\/c\/([\w-]+)$/
 const SERVERS = '#/servers'
 const SETTINGS = '#/settings'
 const USERS = '#/users'
 const CLASSIFICATIONS = '#/classifications'
+const DRAFTS = '#/drafts'
 
 function read(): Route {
   const hash = window.location.hash
@@ -23,6 +25,7 @@ function read(): Route {
   if (hash === SETTINGS) return { page: 'settings' }
   if (hash === USERS) return { page: 'users' }
   if (hash === CLASSIFICATIONS) return { page: 'classifications' }
+  if (hash === DRAFTS) return { page: 'drafts' }
   return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
 }
 
@@ -31,13 +34,15 @@ function hashOf(route: Route): string {
   if (route.page === 'settings') return SETTINGS
   if (route.page === 'users') return USERS
   if (route.page === 'classifications') return CLASSIFICATIONS
+  if (route.page === 'drafts') return DRAFTS
   return route.conversation ? `#/c/${route.conversation}` : ''
 }
 
 /**
  * The open page, kept in the address so reloading and going back work: #/c/<id> for a
  * conversation, #/servers for the servers, #/settings for the settings, #/users for the users,
- * #/classifications for the classifications, and nothing for a new conversation.
+ * #/classifications for the classifications, #/drafts for the drafts of checks, and nothing for a
+ * new conversation.
  */
 export function useRoute(): [Route, (route: Route) => void] {
   const [current, setCurrent] = useState(read)

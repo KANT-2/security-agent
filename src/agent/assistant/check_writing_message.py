@@ -3,10 +3,11 @@ from agent.assistant.check_writing_outcome import CheckWritingOutcome
 from agent.assistant.check_writing_result import CheckWritingResult
 from agent.assistant.classification_message import WHY_LEFT, count_of, group_of, on_one_line
 
-# How an administrator gets from the message to the draft: there is no screen of drafts yet.
+# How an administrator gets from the message to the draft. The screen shows its verdicts, which the
+# message never does.
 _HOW = (
-    "They judge nothing until an administrator activates them. Ask the agent in the chat to"
-    " request the activation of one, or use vuln-agent check."
+    "They judge nothing until an administrator tries and activates them, on the web page's list of"
+    " drafts or with vuln-agent check."
 )
 
 _FAILURES = {

@@ -339,6 +339,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/checks/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Drafts
+         * @description The drafts that wait for an administrator's decision, newest first (SRV-04, AGT-05).
+         */
+        get: operations["list_drafts_api_checks_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/checks/{name}/{version}": {
         parameters: {
             query?: never;
@@ -1132,6 +1152,32 @@ export interface components {
              * Format: date-time
              */
             at: string;
+        };
+        /**
+         * DraftSummary
+         * @description One draft in the administrators' list (SRV-04). Its source and verdicts come with the
+         *     check itself, as before every activation.
+         */
+        DraftSummary: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+            /** Advisories */
+            advisories: string[];
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
+            /** Written By */
+            written_by: string | null;
+            /** Needed */
+            needed: boolean;
+            /** Verdicts */
+            verdicts: {
+                [key: string]: number;
+            };
         };
         /**
          * EnrollmentInfo
@@ -2369,6 +2415,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckSummary"][];
+                };
+            };
+        };
+    };
+    list_drafts_api_checks_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftSummary"][];
                 };
             };
         };

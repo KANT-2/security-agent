@@ -414,6 +414,52 @@ def test_run_by_code_is_kept_and_is_not_an_administrator_having_seen_it(store):
     assert _active(store, "db1") == [("ports", 1)]
 
 
+def test_drafts_that_wait_are_told_newest_first(database, store):
+    """SRV-04, AGT-05: who had each written, whether an administrator saw it, and what of it."""
+    kim = UserStore(database).create_admin("kim").id
+    asked = store.save(Check("ports", "v", Author.MODEL), EXAMPLES, actor=kim)
+    store.save_trial(_trial(asked, "web1", Status.VULNERABLE), actor=kim)
+    store.save_trial(_trial(asked, "web1", Status.OK), actor=kim)
+    store.save_trial(_trial(asked, "db1", Status.OK), actor=kim)
+    alone = Check("auto-CVE-2026-1", "v", Author.MODEL, advisories=("CVE-2026-1",))
+    alone = store.save(alone, EXAMPLES)
+    store.save_trial(_trial(alone, "db1", Status.VULNERABLE, by_code=True))
+    store.save(Check("house", "v", Author.ADMIN))
+    first, second = store.drafts()
+    assert (first.check, first.written_by, first.needs_trial) == (alone, None, True)
+    assert first.verdicts == {Status.VULNERABLE: 1}
+    assert (second.check, second.written_by, second.needs_trial) == (asked, "kim", False)
+    assert second.verdicts == {Status.OK: 2}, "the latest on each server"
+    assert first.written_at > second.written_at
+
+
+def test_only_the_newest_version_of_a_check_waits(store):
+    """One that took several tries leaves drafts nobody has to decide on any more."""
+    _save(store, source="one")
+    store.activate("ports", 1, "web1")
+    _save(store, source="two")
+    _save(store, source="three")
+
+    def waiting():
+        return [(draft.check.name, draft.check.version) for draft in store.drafts()]
+
+    assert waiting() == [("ports", 3)]
+    store.dismiss("ports", 3)
+    assert waiting() == [], "not the draft before it in its place"
+    _save(store, source="four")
+    store.activate("ports", 4)
+    assert waiting() == []
+    store.deactivate("ports", 4)
+    assert waiting() == [("ports", 4)], "on no server, it is a draft again"
+
+
+def test_verdicts_on_unregistered_servers_are_not_told_of_a_draft(store, servers):
+    _save(store)
+    servers.remove("db1")
+    [draft] = store.drafts()
+    assert draft.needs_trial and draft.verdicts == {}
+
+
 def test_vulnerabilities_that_have_a_check_are_named(store):
     """AGT-05: also those of an older version, and of one an administrator dismissed."""
     first = Check("ports", "v", Author.MODEL, advisories=("CVE-2026-1", "CVE-2026-2"))

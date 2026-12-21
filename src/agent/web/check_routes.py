@@ -9,6 +9,7 @@ from agent.web.activation_scope import ActivationScope
 from agent.web.check_detail import CheckDetail
 from agent.web.check_summary import CheckSummary
 from agent.web.check_trials import CheckTrials
+from agent.web.draft_summary import DraftSummary
 from agent.web.example_summary import ExampleSummary
 from agent.web.page_access import PageAccess
 from agent.web.replaced_version import ReplacedVersion
@@ -20,9 +21,10 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
 
     Every user may read checks, as a conversation shows the ones the model wrote. Trying one on a
     server, activating, dismissing and deactivating are the administrator's: administrators only,
-    recorded with who did it (WEB-01). Verdicts of a trial go to them alone, never into a
-    conversation (AGT-04). No tool of the model reaches them, and resuming a conversation
-    does not stand for them. Without `access` the page is in development.
+    recorded with who did it (WEB-01), and so is the list of drafts, which tells their verdicts.
+    Verdicts of a trial go to them alone, never into a conversation (AGT-04). No tool of the model
+    reaches them, and resuming a conversation does not stand for them. Without `access` the page
+    is in development.
     """
     router = APIRouter(prefix="/api/checks", tags=["checks"])
     checks = application.checks
@@ -51,6 +53,22 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
         one there with `activate`.
         """
         return [summary(check) for check in checks.activated_on_all_servers()]
+
+    @router.get("/drafts", dependencies=[Depends(page.admin)])
+    def list_drafts() -> list[DraftSummary]:
+        """The drafts that wait for an administrator's decision, newest first (SRV-04, AGT-05)."""
+        return [
+            DraftSummary(
+                name=draft.check.name,
+                version=draft.check.version,
+                advisories=list(draft.check.advisories),
+                written_at=draft.written_at,
+                written_by=draft.written_by,
+                needed=draft.needs_trial,
+                verdicts=dict(draft.verdicts),
+            )
+            for draft in checks.drafts()
+        ]
 
     @router.get("/{name}/{version}")
     def show_check(name: str, version: int) -> CheckDetail:

@@ -5,6 +5,7 @@
 
 import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
 import type { ToolOutcome } from '../api/events'
+import { answerDrafts, SOURCE } from './previewDrafts'
 
 type Event = [name: string, data: object, delay?: number]
 
@@ -68,33 +69,6 @@ let users = [
   { id: 3, login: 'lee', role: 'user', status: 'pending', created_at: '2026-12-19T09:00:00Z', approved_at: null, can_sign_in: true },
   { id: 4, login: 'park', role: 'user', status: 'approved', created_at: '2026-11-20T09:00:00Z', approved_at: '2026-11-20T10:00:00Z', can_sign_in: false },
 ]
-
-const PREVIOUS = `// Telnet must not listen.
-fact("port.23.open") == true`
-
-const SOURCE = `// Telnet must not listen, on its own port or the usual spare one.
-fact("port.23.open") == true
-  || fact("port.2323.open") == true`
-
-const DETAIL = {
-  name: 'telnet_open',
-  version: 2,
-  author: 'model',
-  activation: 'draft',
-  source: SOURCE,
-  replaces: { version: 1, source: PREVIOUS, advisories: [], servers: ['db1', 'web1'] },
-  advisories: [],
-  unusual_characters: [],
-  examples: [
-    { expected: 'vulnerable', facts: { 'port.23.open': true, 'port.2323.open': false }, packages: [] },
-    { expected: 'vulnerable', facts: { 'port.23.open': false, 'port.2323.open': true }, packages: [] },
-    { expected: 'ok', facts: { 'port.23.open': false, 'port.2323.open': false }, packages: [] },
-    { expected: 'unknown', facts: {}, packages: [] },
-  ],
-}
-
-/** What the administrator saw of the draft, the latest on each server. */
-let trials: { result: { server: string } }[] = []
 
 let decided = '결정하지 않았습니다'
 
@@ -381,31 +355,11 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
   if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
-  if (path === '/api/checks/telnet_open/2') return json(DETAIL)
-  if (path === '/api/checks/telnet_open/2/trials') return json({ needed: trials.length === 0, trials })
-  if (path === '/api/checks/telnet_open/2/try') {
-    // mail1 was never collected, so there is nothing to judge.
-    const server = String(body.server)
-    const never = server === 'mail1'
-    const status = never ? 'unknown' : server === 'web1' ? 'vulnerable' : 'ok'
-    const { check_results, collected_at } = report(server, [['telnet_open', 2, status]])
-    const unknown = never ? { subject: 'snapshot', reason: 'not collected', detail: '' } : null
-    const trial = {
-      result: { ...check_results[0], unknown },
-      applies: true,
-      collected_at: never ? null : collected_at,
-      tried_at: never ? null : new Date().toISOString(),
-    }
-    if (!never) trials = [...trials.filter((seen) => seen.result.server !== server), trial]
-    return json(trial)
-  }
-  if (path === '/api/checks/telnet_open/2/activate') {
-    decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
-    return json({ ...DETAIL, activation: 'active' })
-  }
-  if (path === '/api/checks/telnet_open/2/dismiss') {
-    decided = 'Dismiss되었습니다'
-    return json({ ...DETAIL, activation: 'dismissed' })
+  const draft = answerDrafts(path, body)
+  if (draft) {
+    if (path.endsWith('/activate')) decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
+    if (path.endsWith('/dismiss')) decided = 'Dismiss되었습니다'
+    return json(draft)
   }
   if (path.endsWith('/messages')) {
     const id = path.split('/')[3]

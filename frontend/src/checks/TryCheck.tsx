@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { type CheckTrial, type CheckTrials, postJson } from '../api/client'
 import { formatTime } from '../chat/resultText'
 import { Verdict } from '../chat/Verdict'
+import { DRAFTS } from './draftsKey'
 import { trialsKey } from './trialsKey'
 
 interface Props {
@@ -38,8 +39,10 @@ export function TryCheck({ check, version, servers, server, onChoose, seen }: Pr
     setFailed(null)
     try {
       const trial = await postJson<CheckTrial>(`/api/checks/${encodeURIComponent(check)}/${version}/try`, { server })
-      if (trial.tried_at) await queries.invalidateQueries({ queryKey: trialsKey(check, version) })
-      else setFailed(trial)
+      if (!trial.tried_at) return setFailed(trial)
+      await queries.invalidateQueries({ queryKey: trialsKey(check, version) })
+      // The list of drafts counts the verdicts too.
+      await queries.invalidateQueries({ queryKey: DRAFTS })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
