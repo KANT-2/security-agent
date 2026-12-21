@@ -352,3 +352,18 @@ def test_software_nothing_can_check_is_reported_apart(matcher):
     assert found.not_covered == (containers, docker)
     assert found.unknowns == ()
     assert found.status is Status.OK
+
+
+def test_a_package_that_cannot_be_kept_now_is_unknown_in_an_old_snapshot(matcher):
+    """SEC-06: snapshots from before collecting left such packages out are still judged."""
+    old = Package("Packagist", "guzzlehttp/guzzle", "7.4.3" + "+" * 100_000 + "\n", "/srv/app")
+    kept = Package("Packagist", "guzzlehttp/guzzle", "7.4.3", "/srv/shop")
+    report = matcher.match("web1", Inventory((old, kept)))
+    assert {finding.location for finding in report.findings} == {"/srv/shop"}
+    assert report.unknowns == (
+        Unknown(
+            "Packagist guzzlehttp/guzzle",
+            UnknownReason.INCOMPLETE,
+            "its name, version or place cannot be used",
+        ),
+    )

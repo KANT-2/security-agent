@@ -502,14 +502,26 @@ class _Handler(asyncssh.SSHServer):
 
 
 @pytest.fixture
-def lab(tmp_path):
-    """An SSH server for the test, answering the os-release command as Debian 12."""
-    host_key = asyncssh.generate_private_key("ssh-ed25519")
-    lab = SshLab(tmp_path, host_key, tmp_path / "unused", [])
-    key, lab.key_path = lab.new_key("scan")
-    lab.authorized.append(key)
-    lab.answers[str(os_release())] = (0, "6.1.0-21-amd64\n" + DEBIAN)
-    return lab
+def new_lab():
+    """Make an SSH server for the test with its key in a folder, answering the os-release command
+    as Debian 12."""
+
+    def make(folder: Path) -> SshLab:
+        folder.mkdir(exist_ok=True)
+        host_key = asyncssh.generate_private_key("ssh-ed25519")
+        lab = SshLab(folder, host_key, folder / "unused", [])
+        key, lab.key_path = lab.new_key("scan")
+        lab.authorized.append(key)
+        lab.answers[str(os_release())] = (0, "6.1.0-21-amd64\n" + DEBIAN)
+        return lab
+
+    return make
+
+
+@pytest.fixture
+def lab(tmp_path, new_lab):
+    """One such server, for tests that need no more."""
+    return new_lab(tmp_path)
 
 
 @dataclass

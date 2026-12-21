@@ -1,9 +1,10 @@
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Self
 
 from agent.access.commands import server_state
+from agent.access.epoch_time import epoch_time
 from agent.access.ssh_session import SshSession
 from agent.results import UnknownError, UnknownReason
 
@@ -49,20 +50,13 @@ class ServerState:
         try:
             (now,) = values["now"]
             (boot,) = values["boot"]
-            read_at = _time(now)
-            changed = [_time(value) for value in values.get("packages", [])]
+            read_at = epoch_time(now)
+            changed = [epoch_time(value) for value in values.get("packages", [])]
         except (KeyError, ValueError):
             raise _unreadable() from None
         if not BOOT_ID.fullmatch(boot):
             raise _unreadable()
         return cls(read_at, boot, max(changed, default=None))
-
-
-def _time(seconds: str) -> datetime:
-    """A time in whole seconds since the epoch. int() alone would also take signs and spaces."""
-    if not seconds.isdigit():
-        raise ValueError(seconds)
-    return datetime.fromtimestamp(int(seconds), UTC)
 
 
 def _unreadable() -> UnknownError:

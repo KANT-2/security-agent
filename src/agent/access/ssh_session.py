@@ -4,6 +4,7 @@ from typing import Self
 
 import asyncssh
 
+from agent.access.command_output import CommandOutput
 from agent.access.command_result import CommandResult
 from agent.access.read_command import ReadCommand
 from agent.results import UnknownError, UnknownReason
@@ -38,16 +39,20 @@ class SshSession:
         await self.close()
 
     async def run(self, command: ReadCommand) -> CommandResult:
-        """Run a command within its time limit.
+        """Run a command within its time limit and the limit of what it may print.
 
         Accept only the stored host key, log in only with the registered key file, and never use
         passwords or ssh-agent (SRV-02). Raises UnknownError if the connection fails, the host key
-        differs or the time limit is reached.
+        differs or a limit is reached.
         """
         connection = await self._connect()
+        output = CommandOutput(command.most_output)
         try:
             async with asyncio.timeout(command.timeout_seconds):
-                result = await connection.run(str(command), check=False, errors="replace")
+                channel, _ = await connection.create_session(
+                    lambda: output, str(command), encoding=None
+                )
+                await output.closed
         except TimeoutError:
             # Dropping the connection stops the command on the server too.
             await self._drop()
@@ -60,8 +65,15 @@ class SshSession:
             raise self._unknown(
                 UnknownReason.CONNECTION_FAILED, "the connection was lost"
             ) from None
-        exit_code = result.returncode if result.returncode is not None else -1
-        return CommandResult(exit_code, _text(result.stdout), _text(result.stderr))
+        if output.exceeded:
+            # Dropping the connection stops the command on the server too.
+            await self._drop()
+            raise self._unknown(
+                UnknownReason.COLLECTION_FAILED,
+                f"the command printed more than {command.most_output // 1024**2} MiB",
+            )
+        exit_code = channel.get_returncode()
+        return CommandResult(exit_code if exit_code is not None else -1, *output.taken())
 
     def key_fingerprint(self) -> str:
         """The SHA256 fingerprint of the registered key, as sshd writes it in its log.
@@ -176,9 +188,3 @@ def connection_problem(error: Exception) -> str:
     if isinstance(error, OSError):
         return "the server could not be reached"
     return "the SSH handshake failed"
-
-
-def _text(output: str | bytes | None) -> str:
-    if output is None:
-        return ""
-    return output.decode(errors="replace") if isinstance(output, bytes) else output

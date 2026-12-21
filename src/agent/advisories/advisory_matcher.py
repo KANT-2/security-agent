@@ -34,6 +34,12 @@ class AdvisoryMatcher:
                 missing[name] = absent
             if name in missing:
                 continue
+            if not package.plain:
+                # Only in snapshots from before collecting left such packages out (SEC-06).
+                detail = "its name, version or place cannot be used"
+                subject = f"{name} {package.name}"
+                unknowns.append(Unknown(subject, UnknownReason.INCOMPLETE, detail))
+                continue
             ecosystem = get_ecosystem(name)
             advisories = self.store.find(name, ecosystem.normalize(package.name))
             try:

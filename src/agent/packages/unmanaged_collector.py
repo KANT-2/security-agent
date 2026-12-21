@@ -36,7 +36,7 @@ class UnmanagedCollector(PackageCollector):
             detail = f"the listing exited with {result.exit_code}"
             raise UnknownError(self.label, UnknownReason.COLLECTION_FAILED, detail)
         found: dict[str, set[str]] = defaultdict(set)
-        for line in result.stdout.splitlines():
+        for line in result.stdout.split("\n"):
             kind, _, name = line.partition("\t")
             if kind in _SUBJECTS and (shown := _shown(kind, name)):
                 found[kind].add(shown)

@@ -1,11 +1,13 @@
 from collections.abc import Iterable, Sequence
 
 from agent.notify import Notification
-from agent.results import Finding, FixStatus, ServerReport, Status, Unknown
+from agent.results import Finding, FixStatus, ServerReport, Status, Unknown, one_line
 
 # The most lines one part of an alert lists. The rest is counted, so the first scan of many
 # servers still makes a message that mail and Slack show whole.
 MOST_LINES = 50
+# The most characters of one line, so a server cannot fill the message with one long name (SEC-06).
+LONGEST_LINE = 1_000
 
 
 def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
@@ -14,7 +16,8 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     Malicious packages come first (VUL-05). Mention servers that could not be checked (OPS-01).
     The reports hold only what is new (ReportStore.only_new). A check that is now OK is not told:
     what was fixed leaves the list (VUL-06). Everything comes from code, never from a model
-    (AGT-03), and no address is in it: servers are named by their registered names (SEC-04).
+    (AGT-03), and no address is in it: servers are named by their registered names (SEC-04). Each
+    result is one line, whatever a server named its packages and files (SEC-06).
     """
     reports = sorted(new_reports, key=lambda report: report.server)
     findings = [finding for report in reports for finding in report.findings]
@@ -105,7 +108,7 @@ def _unknown(server: str, unknown: Unknown, what: str = "") -> str:
 
 
 def _listed(lines: Sequence[str]) -> str:
-    shown = [f"- {line}" for line in lines[:MOST_LINES]]
+    shown = [f"- {one_line(line, LONGEST_LINE)}" for line in lines[:MOST_LINES]]
     if len(lines) > MOST_LINES:
         shown.append(f"- and {len(lines) - MOST_LINES} more")
     return "\n".join(shown)

@@ -10,6 +10,7 @@ from agent.packages import Inventory, Package
 from agent.results import CheckResult, Status, UnknownReason
 from agent.servers import ServerError
 from agent.snapshots import ServerChange, ServerChangeKind, Snapshot
+from agent.storage import DatabaseError
 
 COLLECTED_AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 
@@ -149,3 +150,73 @@ def test_refresh_rejects_an_unknown_server_before_any_connection(scanner):
         asyncio.run(scanner.refresh(["web1", "nope"]))
     scanner.collector.changed_since.assert_not_called()
     scanner.collector.collect.assert_not_called()
+
+
+BROKEN = OverflowError("web1 said 99999999999999999999")
+
+
+def failed(report):
+    """What the report of a server that broke the scan says. Never the message of the error."""
+    return [(u.subject, u.reason, u.detail) for u in report.unknowns]
+
+
+@pytest.mark.parametrize("work", ["scan", "refresh"])
+def test_a_server_that_cannot_be_collected_is_unknown_and_the_others_are_scanned(scanner, work):
+    """OPS-01, SEC-06: an error nobody expected ends one server, not the scan."""
+
+    def collect(server, scheduled):
+        if server.name == "web1":
+            raise BROKEN
+        return Snapshot(server.name, COLLECTED_AT)
+
+    scanner.collector.collect.side_effect = collect
+    web1, db1 = asyncio.run(getattr(scanner, work)(["web1", "db1"]))
+    assert failed(web1) == [("snapshot", UnknownReason.COLLECTION_FAILED, "OverflowError")]
+    assert (web1.status, db1.unknowns) == (Status.UNKNOWN, ())
+    # That it failed is kept, as for a server that cannot be reached.
+    saved = [call.args[0] for call in scanner.snapshots.save.call_args_list]
+    assert sorted(snapshot.server for snapshot in saved) == ["db1", "web1"]
+
+
+@pytest.mark.parametrize("work", ["scan", "refresh"])
+def test_a_snapshot_the_database_refuses_makes_only_its_server_unknown(scanner, work):
+    def save(snapshot):
+        if snapshot.server == "web1" and not snapshot.inventory.unknowns:
+            raise BROKEN
+
+    scanner.snapshots.save.side_effect = save
+    web1, db1 = asyncio.run(getattr(scanner, work)(["web1", "db1"]))
+    assert failed(web1) == [("snapshot", UnknownReason.COLLECTION_FAILED, "OverflowError")]
+    assert db1.unknowns == ()
+
+
+@pytest.mark.parametrize("work", ["scan", "refresh", "reevaluate"])
+def test_a_snapshot_that_cannot_be_judged_makes_only_its_server_unknown(scanner, work):
+    judge = scanner.evaluator.matcher.match.side_effect
+
+    def match(server, inventory):
+        if server == "web1":
+            raise BROKEN
+        return judge(server, inventory)
+
+    scanner.evaluator.matcher.match.side_effect = match
+    scanner.snapshots.latest.side_effect = lambda name: Snapshot(name, COLLECTED_AT)
+    scanner.collector.changed_since.return_value = None
+    web1, db1 = asyncio.run(getattr(scanner, work)(["web1", "db1"]))
+    assert failed(web1) == [("verdicts", UnknownReason.CHECK_FAILED, "OverflowError")]
+    assert (web1.collected_at, db1.unknowns) == (COLLECTED_AT, ())
+
+
+def test_a_server_whose_change_cannot_be_told_is_collected_again(scanner):
+    """CHK-06: what cannot be confirmed is not trusted, whatever the reason."""
+    scanner.snapshots.latest.side_effect = lambda name: Snapshot(name, COLLECTED_AT)
+    scanner.collector.changed_since.side_effect = BROKEN
+    asyncio.run(scanner.refresh(["web1"]))
+    scanner.collector.collect.assert_called_once()
+
+
+def test_a_database_that_is_down_ends_the_scan(scanner):
+    """Nothing could be kept or told, so it is a failure of the scan and not of a server."""
+    scanner.snapshots.save.side_effect = DatabaseError("Could not connect to the database")
+    with pytest.raises(DatabaseError):
+        asyncio.run(scanner.scan(["web1", "db1"]))

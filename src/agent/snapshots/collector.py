@@ -15,11 +15,19 @@ from agent.access import (
 )
 from agent.packages import Inventory, Package, collectors_for
 from agent.probes import FactCatalog, FactSpec, Value, get_probe
-from agent.results import Unknown, UnknownError, UnknownReason
+from agent.results import Unknown, UnknownError, UnknownReason, is_plain
 from agent.servers import Server
 from agent.snapshots.server_change import ServerChange
 from agent.snapshots.server_change_kind import ServerChangeKind
 from agent.snapshots.snapshot import Snapshot
+
+# The most packages kept of one server. Large servers have tens of thousands; past it, someone may
+# be filling the database and every later comparison with made-up ones (SEC-06).
+MOST_PACKAGES = 200_000
+# The most bytes of a kernel's release, as uname -r gives it.
+LONGEST_KERNEL = 256
+# The most bytes of a text in a fact, which is one value and not a file. Checks read no longer one.
+LONGEST_TEXT = 4_096
 
 
 class Collector:
@@ -128,6 +136,12 @@ class Collector:
         return requests
 
     async def _packages(self, target: Target, system: OperatingSystem) -> Inventory:
+        """List the packages with each collector: one that fails is unknown, the others go on.
+
+        This is the one place where packages enter a snapshot. Names, versions and places come from
+        the server, so only plain ones are kept; the others are counted as unknown, never passed
+        over in silence (SEC-06, CHK-04).
+        """
         packages: list[Package] = []
         unknowns: list[Unknown] = []
         # None until a collector reads the installed kernels (#59).
@@ -141,10 +155,23 @@ class Collector:
                 failed = UnknownReason.COLLECTION_FAILED
                 unknowns.append(Unknown(type(collector).__name__, failed, type(error).__name__))
             else:
-                packages.extend(found.packages)
+                plain = [package for package in found.packages if package.plain]
+                room = MOST_PACKAGES - len(packages)
+                packages.extend(plain[:room])
                 unknowns.extend(found.unknowns)
+                named = [k for k in found.kernels or () if is_plain(k, LONGEST_KERNEL)]
+                incomplete = UnknownReason.INCOMPLETE
+                left_out = len(found.packages) - len(plain) + len(found.kernels or ()) - len(named)
+                if left_out:
+                    detail = (
+                        f"{left_out} packages have a name, version or place that cannot be used"
+                    )
+                    unknowns.append(Unknown(collector.label, incomplete, detail))
+                if len(plain) > room:
+                    detail = f"the server has more than {MOST_PACKAGES} packages"
+                    unknowns.append(Unknown(collector.label, incomplete, detail))
                 if found.kernels is not None:
-                    kernels = (kernels or set()) | set(found.kernels)
+                    kernels = (kernels or set()) | set(named)
         installed = tuple(sorted(kernels)) if kernels is not None else None
         return Inventory(tuple(packages), tuple(unknowns), installed)
 
@@ -154,7 +181,8 @@ class Collector:
         """Read each fact on its own: one that fails is missing, and the others are still read.
 
         Values of another shape than the catalog promises are dropped, so text a parser should have
-        reduced never reaches the snapshot (CHK-06). Details name the error type, never a value.
+        reduced never reaches the snapshot (CHK-06). So is text that is not one printable line of a
+        limited length (SEC-06). Details name the error type, never a value.
         """
         # One at a time, to keep the load on the server low (SEC-03).
         facts: dict[str, Value] = {}
@@ -168,7 +196,7 @@ class Collector:
             except Exception as error:  # noqa: BLE001 - one fact must not end the snapshot.
                 missing[spec.name] = Unknown(spec.name, failed, type(error).__name__)
             else:
-                if spec.accepts(value):
+                if spec.accepts(value) and _plain(value):
                     facts[spec.name] = value
                 else:
                     missing[spec.name] = Unknown(spec.name, failed, f"not a {spec.type} value")
@@ -184,3 +212,8 @@ async def _state(session: SshSession) -> ServerState | None:
         return await ServerState.read(session)
     except UnknownError:
         return None
+
+
+def _plain(value: Value) -> bool:
+    values = value if isinstance(value, tuple) else (value,)
+    return all(is_plain(each, LONGEST_TEXT) for each in values if isinstance(each, str))

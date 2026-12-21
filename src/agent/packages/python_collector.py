@@ -1,9 +1,10 @@
+import asyncio
 import posixpath
 import re
 
 from packaging.version import InvalidVersion, Version
 
-from agent.access import OperatingSystem, Target, commands
+from agent.access import CommandResult, OperatingSystem, Target, commands
 from agent.packages.inventory import Inventory
 from agent.packages.library_search import LibrarySearch
 from agent.packages.package import Package
@@ -16,6 +17,9 @@ _DISTRIBUTION_PLACES = re.compile(r"/usr/lib(64)?/python3[^/]*/.*")
 # What pip and uv write to INSTALLER. A package they installed among the distribution's is not
 # the distribution's.
 _INSTALLERS = frozenset({"pip", "uv"})
+# How many hyphens of a folder's name may start its version. Installers write the hyphens of a name
+# as underscores, so a real folder has a few at most, and trying each of many takes long (SEC-06).
+_MOST_HYPHENS = 20
 
 
 class PythonCollector(PackageCollector):
@@ -30,6 +34,11 @@ class PythonCollector(PackageCollector):
         """
         roots = target.server.library_roots
         result = await target.session.run(commands.find_python_packages(roots))
+        # In a thread: a large server's output takes seconds to read, and the web page answers
+        # meanwhile.
+        return await asyncio.to_thread(self._inventory, roots, result)
+
+    def _inventory(self, roots: tuple[str, ...], result: CommandResult) -> Inventory:
         search = LibrarySearch.parse(result.stdout)
         if result.exit_code not in (0, 124) and not search.searched:
             detail = f"the search exited with {result.exit_code}"
@@ -58,7 +67,7 @@ def _package(path: str) -> Package | None:
     stem = re.sub(r"-py\d+(\.\d+)*(-.+)?$", "", stem)
     # Names may hold hyphens when the folder was not written by the standard: the version is the
     # first part after a hyphen that is one.
-    parts = stem.split("-")
+    parts = stem.split("-", _MOST_HYPHENS)
     for split in range(1, len(parts)):
         version = "-".join(parts[split:])
         try:

@@ -1,7 +1,8 @@
+import asyncio
 import posixpath
 import re
 
-from agent.access import OperatingSystem, Target, commands
+from agent.access import CommandResult, OperatingSystem, Target, commands
 from agent.packages.inventory import Inventory
 from agent.packages.library_search import LibrarySearch
 from agent.packages.package import Package
@@ -37,6 +38,11 @@ class RubyCollector(PackageCollector):
         """
         roots = target.server.library_roots
         result = await target.session.run(commands.find_ruby_packages(roots))
+        # In a thread: a large server's output takes seconds to read, and the web page answers
+        # meanwhile.
+        return await asyncio.to_thread(self._inventory, roots, result)
+
+    def _inventory(self, roots: tuple[str, ...], result: CommandResult) -> Inventory:
         search = LibrarySearch.parse(result.stdout)
         if result.exit_code not in (0, 124) and not search.searched:
             detail = f"the search exited with {result.exit_code}"

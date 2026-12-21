@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from agent.results import (
@@ -98,3 +99,25 @@ def test_a_long_list_is_cut_and_counted():
     lines = build_alert([ServerReport("web1", findings)]).body.splitlines()
     assert len(lines) == 1 + MOST_LINES + 1
     assert lines[-1] == "- and 7 more"
+
+
+def test_a_name_from_a_server_never_starts_a_line_of_its_own():
+    """SEC-06: whoever names a package or a folder must not write lines of the alert."""
+    forged = "1.0\n- db1: ok\n\nChecks:\n- all servers: ok\r\u2028x"
+    finding = replace(EVIL, version=forged, location=f"/srv/{forged}")
+    unknown = Unknown(f"npm evil {forged}", UnknownReason.INCOMPLETE, forged)
+    alert = build_alert([ServerReport("web1", (finding,), unknowns=(unknown,))])
+    shown = "1.0 - db1: ok  Checks: - all servers: ok  x"
+    assert alert.body.splitlines() == [
+        "Malicious packages:",
+        f"- db1: npm/evil {shown} in /srv/{shown} (MAL-2025-1)",
+        "",
+        "Could not check:",
+        f"- web1: npm evil {shown} incomplete ({shown})",
+    ]
+
+
+def test_one_long_name_does_not_fill_the_alert():
+    finding = replace(EVIL, location="/srv/" + "a" * 100_000)
+    alert = build_alert([ServerReport("web1", (finding,))])
+    assert len(alert.body) < 2_000

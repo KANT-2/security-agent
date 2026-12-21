@@ -6,6 +6,7 @@ from agent.packages.inventory import Inventory
 
 class PackageCollector(ABC):
     name: str
+    # How reports call what it lists.
     label: str
     # Empty for collectors that work on every distribution.
     distro_ids: frozenset[str] = frozenset()

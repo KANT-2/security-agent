@@ -306,6 +306,7 @@ def test_a_scan_runs_to_the_end_without_any_model_key(
     Making a model fails here, so nothing on the way can lean on one (AGT-03).
     """
     _without_any_model(monkeypatch)
+    _with_settings_only(monkeypatch, tmp_path)
     # Built only now, in the environment without keys.
     app = Application(tmp_path, database)
     monkeypatch.setattr(cli, "Application", lambda data, database: app)
@@ -384,6 +385,7 @@ def test_a_scheduled_scan_tells_its_results_without_any_model_key(
     tells the match in the main conversation and the channels. Making a model fails here, so
     nothing on the way, the vulnerability classification included, can lean on one (AGT-03)."""
     _without_any_model(monkeypatch)
+    _with_settings_only(monkeypatch, tmp_path)
     app = Application(tmp_path, database)
     monkeypatch.setattr(cli, "Application", lambda data, database: app)
     monkeypatch.setattr(scheduled_scan, "send_all", AsyncMock(return_value=[Delivery("email")]))
@@ -403,6 +405,15 @@ def test_a_scheduled_scan_tells_its_results_without_any_model_key(
     assert result.summary == ""
     assert result.note == "no model is set for automatic tasks (VULN_AGENT_TASK_MODEL)"
     assert posted.provider is None
+
+
+def _with_settings_only(monkeypatch, tmp_path):
+    """The two settings every command needs, so the test does not lean on a .env of the computer.
+
+    Nothing connects to this address: the application is given the test's database.
+    """
+    monkeypatch.setenv("VULN_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
 
 
 def _without_any_model(monkeypatch):

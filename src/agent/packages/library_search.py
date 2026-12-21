@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from agent.access import commands
@@ -10,6 +11,10 @@ _DENIED = re.compile(r"find: '?(/.*?)'?: Permission denied")
 _HARMLESS = ("No such file or directory", "File system loop detected")
 # How many directories an unknown names before it only counts the rest.
 _SHOWN = 10
+# The most characters of a path and of one name in it, as Linux allows them. A search prints longer
+# ones only on a server that lies.
+_LONGEST_PATH = 4_096
+_LONGEST_NAME = 255
 # The time limit of the whole search, in minutes, for reports.
 _MINUTES = commands.LIBRARY_SEARCH_SECONDS // 60
 
@@ -21,31 +26,45 @@ class LibrarySearch:
 
     - `found`: lines that name something found.
     - `files`: (path, contents) of each file the search printed. Contents must not outlive the
-      collector that reads keys from them (CHK-06).
+      collector that reads keys from them (CHK-06). They are bytes, as one emoji in a string makes
+      each of its characters take four.
     - `searched`: roots that were searched to the end.
     - `denied`: directories find could not read.
     - `failed`: other errors of find.
     - `network`: network drives that were left out.
+    - `skipped`: how many directories and files were left out for their names, which nothing here can
+      keep or show (SEC-06).
     """
 
     found: tuple[str, ...] = ()
-    files: tuple[tuple[str, str], ...] = ()
+    files: tuple[tuple[str, bytes], ...] = ()
     searched: frozenset[str] = frozenset()
     denied: tuple[str, ...] = ()
     failed: tuple[str, ...] = ()
     network: tuple[str, ...] = ()
+    skipped: int = 0
 
     @classmethod
     def parse(cls, stdout: str) -> "LibrarySearch":
         # Files stand between two record separators, so the parts alternate: lines, file, lines.
-        parts = stdout.split("\x1e")
         files = []
-        for part in parts[1::2]:
+        between = []
+        skipped = 0
+        for index, part in enumerate(_parts(stdout)):
+            if index % 2 == 0:
+                between.append(part)
+                continue
             path, _, contents = part.partition("\n")
-            files.append((path, contents))
+            if _usable(path):
+                files.append((path, contents.encode(errors="replace")))
+            else:
+                skipped += 1
         found, denied, failed, network, searched = [], [], [], [], set()
-        for line in "\n".join(parts[::2]).splitlines():
-            if line.startswith("#searched\t"):
+        # Not splitlines(): it also breaks lines at characters that names may hold, such as U+2028.
+        for line in "\n".join(between).split("\n"):
+            if line == "#skipped":
+                skipped += 1
+            elif line.startswith("#searched\t"):
                 searched.add(line.partition("\t")[2])
             elif line.startswith("#network\t"):
                 network.append(_printable(line.partition("\t")[2]))
@@ -55,7 +74,10 @@ class LibrarySearch:
                 if not line.endswith(_HARMLESS):
                     failed.append(_printable(line.removeprefix("find: "))[:120])
             elif line.startswith("/"):
-                found.append(line)
+                if _usable(line.partition("\t")[0]):
+                    found.append(line)
+                else:
+                    skipped += 1
         return cls(
             tuple(found),
             tuple(files),
@@ -63,6 +85,7 @@ class LibrarySearch:
             tuple(sorted(set(denied))),
             tuple(failed),
             tuple(sorted(set(network))),
+            skipped,
         )
 
     def unknowns(self, label: str, roots: tuple[str, ...], exit_code: int) -> tuple[Unknown, ...]:
@@ -70,7 +93,8 @@ class LibrarySearch:
 
         Roots the search did not finish, and directories it could not read, are INCOMPLETE and
         PERMISSION_DENIED (CHK-04). Libraries may be in those directories, so they stay unknown, and
-        the detail says why. Network drives were left out on purpose (CHK-07).
+        the detail says why. So do those left out for their names. Network drives were left out on
+        purpose (CHK-07).
         """
         unknowns = []
         if exit_code == 124:
@@ -86,6 +110,12 @@ class LibrarySearch:
                 " so libraries there are not checked"
             )
             unknowns.append(Unknown(label, UnknownReason.PERMISSION_DENIED, detail))
+        if self.skipped:
+            detail = (
+                f"{self.skipped} directories or files have names that cannot be read safely,"
+                " so libraries there are not checked"
+            )
+            unknowns.append(Unknown(label, UnknownReason.INCOMPLETE, detail))
         if self.failed:
             detail = f"find failed: {self.failed[0]}"
             unknowns.append(Unknown(label, UnknownReason.INCOMPLETE, detail))
@@ -93,6 +123,24 @@ class LibrarySearch:
             subject = f"{label} on network drives"
             unknowns.append(Unknown(subject, UnknownReason.NOT_COVERED, _listed(self.network)))
         return tuple(unknowns)
+
+
+def _parts(stdout: str) -> Iterator[str]:
+    """What stands between the record separators, one at a time to hold one copy of it at most."""
+    start = 0
+    while (end := stdout.find("\x1e", start)) >= 0:
+        yield stdout[start:end]
+        start = end + 1
+    yield stdout[start:]
+
+
+def _usable(path: str) -> bool:
+    """Whether a path can be kept and shown: printable, and no longer than a path can be."""
+    return (
+        len(path) <= _LONGEST_PATH
+        and path.isprintable()
+        and all(len(name) <= _LONGEST_NAME for name in path.split("/"))
+    )
 
 
 def _listed(paths: tuple[str, ...]) -> str:

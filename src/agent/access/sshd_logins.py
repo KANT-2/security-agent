@@ -1,10 +1,11 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Self
 
 from agent.access.commands import sshd_logins
+from agent.access.epoch_time import epoch_time
 from agent.access.root_reader import RootReader
 from agent.access.root_request import RootRequest
 from agent.results import UnknownError, UnknownReason
@@ -56,15 +57,18 @@ class SshdLogins:
             if not line.strip():
                 continue
             seconds, _, key = line.partition("\t")
-            if since is None and seconds == "since" and key.isdigit():
-                since = datetime.fromtimestamp(int(key), UTC)
-            elif since is not None and seconds.isdigit() and KEY.fullmatch(key):
-                logins.append((datetime.fromtimestamp(int(seconds), UTC), key))
-            else:
+            try:
+                if since is None and seconds == "since":
+                    since = epoch_time(key)
+                elif since is not None and KEY.fullmatch(key):
+                    logins.append((epoch_time(seconds), key))
+                else:
+                    raise ValueError("Not a line of the command")
+            except ValueError:
                 # The line is not repeated: it is text from the server.
                 raise UnknownError(
                     FACT, UnknownReason.COLLECTION_FAILED, "the output could not be read"
-                )
+                ) from None
         if since is None:
             raise UnknownError(FACT, UnknownReason.COLLECTION_FAILED, "the output was empty")
         return cls(since, tuple(logins))

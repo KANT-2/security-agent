@@ -45,6 +45,7 @@ def _canonical(version: str) -> list[int | str]:
 
 
 def _trimmed(segments: list[int | str]) -> list[int | str]:
-    while segments and segments[-1] == 0:
-        segments = segments[:-1]
-    return segments
+    end = len(segments)
+    while end and segments[end - 1] == 0:
+        end -= 1
+    return segments[:end]
