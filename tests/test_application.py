@@ -25,6 +25,14 @@ def test_scanning_needs_no_model(tmp_path, database):
     assert app.scanner.evaluator.checks is app.checks
 
 
+def test_classifying_reads_the_data_the_servers_were_matched_against(tmp_path, database):
+    """AGT-05, #108: NVD's records too, or what NVD found would silently not be asked about."""
+    app = Application(tmp_path, database)
+    job = app.classification_job()
+    assert (job.advisories, job.nvd) == (app.advisories, app.nvd)
+    assert job.writer is not None and job.writer.checks is app.checks
+
+
 def test_a_scan_saves_osv_data_while_nvd_data_is_written(tmp_path, database, monkeypatch):
     """#108: the first NVD write takes minutes, longer than a write of the OSV data waits."""
     for module in (advisory_store, nvd_store):

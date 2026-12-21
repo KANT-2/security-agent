@@ -12,7 +12,14 @@ from unittest.mock import Mock, create_autospec
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from agent.advisories import Advisory, AdvisoryMatcher, AdvisoryUpdater
+from agent.advisories import (
+    Advisory,
+    AdvisoryMatcher,
+    AdvisoryStore,
+    AdvisoryUpdater,
+    NvdMatcher,
+    nvd_advisory,
+)
 from agent.assistant import (
     CheckWriter,
     CheckWritingOutcome,
@@ -163,6 +170,18 @@ def test_a_vulnerability_with_a_check_is_not_written_again(desk):
     again = desk.write([CUPS], *written("CVE-2026-1"))
     assert desk.add_model.sent == [] and again.attempts == () and again.not_asked == ()
     assert [check.version for check in desk.checks.all()] == [1]
+
+
+def test_a_vulnerability_nvd_found_gets_a_check(desk, nvd_store, tmp_path):
+    """#108: no OSV data names it, but NVD's does, so the draft is saved. A distribution's record
+    of the same CVE then has its check."""
+    nvd = nvd_store(("CVE-2026-1", "2026-12-20T00:00:00.000", "Depends on the mp4 module."))
+    matcher = AdvisoryMatcher(AdvisoryStore(tmp_path / "advisories.db"), NvdMatcher(nvd))
+    desk.matcher.not_named.side_effect = matcher.not_named
+    found = nvd_advisory(nvd.get("CVE-2026-1"), "nginx")
+    result = desk.write([found, CUPS], *written("CVE-2026-1"))
+    assert outcomes(result) == [("CVE-2026-1", CheckWritingOutcome.WRITTEN)]
+    assert [check.name for check in desk.checks.all()] == ["auto-CVE-2026-1"]
 
 
 def test_two_records_of_one_vulnerability_get_one_check(desk):

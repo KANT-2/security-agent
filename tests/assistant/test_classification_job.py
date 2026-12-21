@@ -9,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
-from agent.advisories import Advisory, AdvisoryStore, KevClient, KevStore
+from agent.advisories import NVD, Advisory, AdvisoryStore, KevClient, KevStore, nvd_advisory
 from agent.assistant import (
     AttemptHistory,
     CheckWriter,
@@ -195,6 +195,26 @@ def test_the_message_is_what_code_wrote(parts, add_model):
     )
     assert "10.0.0" not in done.message, "registered names only (SEC-04)"
     assert "Depends on a module" not in done.message, "not the model's reason"
+
+
+def test_what_nvd_found_is_classified_and_written_about_too(parts, add_model, writer, nvd_store):
+    """#108: new by NVD's publication date, and in KEV by its CVE id."""
+    nvd = nvd_store(
+        ("CVE-2026-50", "2026-12-20T00:00:00.000", "A new flaw in mp4."),
+        ("CVE-2021-44228", "2021-12-10T00:00:00.000", "Old, in KEV."),
+        ("CVE-2020-51", "2020-01-01T00:00:00.000", "Old."),
+    )
+    found = [
+        Finding("web1", each, NVD, "nginx", "1.24.0-1", FixStatus.UPSTREAM)
+        for each in ("CVE-2026-50", "CVE-2021-44228", "CVE-2020-51")
+    ]
+    parts["scanner"].reevaluate.return_value = [ServerReport("web1", tuple(found))]
+    done = run(job({**parts, "nvd": nvd}, add_model("a", answer(), answer("no_further_check"))))
+    event = done.classified.event
+    assert [a.id for a in event.new] == ["CVE-2026-50"]
+    assert [a.id for a in event.kev] == ["CVE-2021-44228"]
+    assert "- CVE-2026-50: web1 (NVD nginx 1.24.0-1)" in done.message
+    writer.write.assert_awaited_once_with((nvd_advisory(nvd.get("CVE-2026-50"), "nginx"),))
 
 
 def test_the_limit_leaves_the_rest_for_the_next_run(parts, add_model):
