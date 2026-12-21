@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.assistant import Assistant, Guide, GuideBook, Redactor, build_tools
 from agent.assistant.prompt_builder import PromptBuilder
+from agent.assistant.system_prompt import TOOL_RULES
 from agent.assistant.tools import guide_tool
 from agent.checks import CheckStore
 from agent.cli import build_parser
@@ -72,6 +73,17 @@ def test_the_guides_in_the_repository_load():
     guide = book.get("server-registration")
     assert guide is not None
     assert "no CSV import or bulk registration menu" in guide.body
+
+
+def test_the_rule_names_only_guides_there_are_and_keeps_none_from_being_read():
+    """#168: it said not to read a guide for scan results, which one of them is about."""
+    rule = TOOL_RULES["read_guide"]
+    named = set(re.findall(r"read ([a-z]+(?:-[a-z]+)+)", rule))
+    assert named == {"server-registration", "live-server-usage", "scan-results"}
+    assert named <= set(GuideBook.load().descriptions())
+    # What a scan found is answered from its report; where results arrive, from the guide.
+    never = rule.partition("Do not call it")[2].partition(".")[0]
+    assert "what a scan found" in never and "scan results" not in never
 
 
 def test_prompt_lists_the_guides_without_their_bodies():
