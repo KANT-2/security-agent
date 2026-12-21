@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 
 from agent.application import Application
 from agent.assistant import (
@@ -23,6 +23,7 @@ from agent.web.classification_summary import ClassificationSummary
 from agent.web.decision_form import DecisionForm
 from agent.web.decision_summary import DecisionSummary
 from agent.web.page_access import PageAccess
+from agent.web.page_error import PageError
 
 NO_ADMIN = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
 NOT_AN_ADMIN = "Only an approved administrator can do this"
@@ -49,7 +50,7 @@ def classification_router(application: Application, access: PageAccess | None = 
 
     def actor(user: Annotated[User | None, Depends(page.admin)]) -> int:
         if user is None:
-            raise HTTPException(403, NO_ADMIN)
+            raise PageError(403, NO_ADMIN, code="no_admin")
         return user.id
 
     Actor = Annotated[int, Depends(actor)]
@@ -74,11 +75,15 @@ def classification_router(application: Application, access: PageAccess | None = 
         request = request_of(advisory_id, places)
         fingerprint = request.fingerprint if request else None
         if decision is not None:
+            # As the classifier tells it in the result message (12/18 decision 19).
+            kept = decision.data_fingerprint
+            changed = kept is not None and request is not None and kept != request.data_fingerprint
             shown = ClassificationSummary(
                 **base,
                 status=ClassificationStatus.DECIDED,
                 triage=decision.triage,
                 decided_by=decision.actor,
+                data_changed=changed,
             )
             return shown, fingerprint
         if request is None:
@@ -138,7 +143,7 @@ def classification_router(application: Application, access: PageAccess | None = 
         cleaned, event = seen(advisory_id)
         decision = store.decision(cleaned)
         if event is None and decision is None:
-            raise HTTPException(404, NOT_SEEN)
+            raise PageError(404, NOT_SEEN, code="classification_missing")
         shown, fingerprint = summary(cleaned, event, decision)
         attempts = [
             AttemptSummary(
@@ -169,9 +174,9 @@ def classification_router(application: Application, access: PageAccess | None = 
         result message tells when it changes (2026-12-20)."""
         cleaned, event = seen(advisory_id)
         if event is None:
-            raise HTTPException(404, NOT_IN_AN_EVENT)
+            raise PageError(404, NOT_IN_AN_EVENT, code="classification_no_event")
         if event.category(cleaned) == "malicious" or is_malicious(cleaned):
-            raise HTTPException(400, MALICIOUS)
+            raise PageError(400, MALICIOUS, code="classification_by_code")
         request = request_of(cleaned, event.affected_by(cleaned))
         try:
             decision = store.decide(
@@ -182,7 +187,7 @@ def classification_router(application: Application, access: PageAccess | None = 
                 data_fingerprint=request.data_fingerprint if request else None,
             )
         except PermissionError:
-            raise HTTPException(403, NOT_AN_ADMIN) from None
+            raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
         return DecisionSummary(triage=decision.triage, decided_by=decision.actor, at=decision.at)
 
     @router.post("/{advisory_id}/ask-again", status_code=204)
@@ -191,13 +196,13 @@ def classification_router(application: Application, access: PageAccess | None = 
         administrator set (12/18 decisions 14 and 15)."""
         cleaned, event = seen(advisory_id)
         if event is None and store.decision(cleaned) is None:
-            raise HTTPException(404, NOT_SEEN)
+            raise PageError(404, NOT_SEEN, code="classification_missing")
         if (event is not None and event.category(cleaned) == "malicious") or is_malicious(cleaned):
-            raise HTTPException(400, MALICIOUS)
+            raise PageError(400, MALICIOUS, code="classification_by_code")
         try:
             store.ask_again(cleaned, admin)
         except PermissionError:
-            raise HTTPException(403, NOT_AN_ADMIN) from None
+            raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
         return Response(status_code=204)
 
     return router

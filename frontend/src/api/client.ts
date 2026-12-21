@@ -28,6 +28,13 @@ export type EnrollmentInfo = components['schemas']['EnrollmentInfo']
 export type RecoveryCodes = components['schemas']['RecoveryCodes']
 export type UserSummary = components['schemas']['UserSummary']
 export type SetupCodeInfo = components['schemas']['SetupCodeInfo']
+export type ClassificationSummary = components['schemas']['ClassificationSummary']
+export type ClassificationDetail = components['schemas']['ClassificationDetail']
+export type ClassificationStatus = components['schemas']['ClassificationStatus']
+export type AttemptSummary = components['schemas']['AttemptSummary']
+export type AttemptKind = components['schemas']['AttemptKind']
+export type DecisionSummary = components['schemas']['DecisionSummary']
+export type Triage = components['schemas']['Triage']
 
 // The server refuses changes without this header, which other sites cannot send (CSRF).
 const GUARD = { 'X-Vuln-Agent': '1' }

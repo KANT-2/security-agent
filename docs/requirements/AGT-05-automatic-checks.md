@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 확정 |
 | 구현 단계 | 6 |
-| 구현 상황 | 일부. 1~3단계와 6단계가 동작한다: 관리자가 `vuln-agent classify`를 돌리면 취약점 자료와 CISA KEV 목록을 갱신하고, 최신 스냅숏을 접속 없이 다시 판정하고, 새 취약점과 KEV에 든 것을 골라 이벤트로 남기고(#63), 정기 작업용 모델로 분류하고(#64~#66), 코드가 쓴 결과 메시지를 결과를 받는 사용자 모두의 기본 대화와 고른 알림 채널로 보낸다(#67, WEB-02). 분류는 작업 에이전트(`TaskAgent`, #78)로 돌고 모델 호출마다 `model_calls`에 남는다. 관리자는 분류 상태를 보고 답을 정하거나 다시 묻게 하는 API(`/api/classifications`)를 쓴다. 화면은 없다(#29). 점검 작성(4~5단계)은 점검 언어(CHK-03)가 먼저 필요해 아직이다. 인수 기준 5번(모델로 나간 요청에 서버 이름, 주소, 스냅숏 값이 없다)은 분류 요청에 대해서만 시험으로 확인했다(`test_classify_posts_one_result_from_one_model_run_to_every_recipient`, `test_nothing_about_the_servers_reaches_the_model`). 점검 작성 요청이 없어 체크하지 않았다 |
+| 구현 상황 | 일부. 1~3단계와 6단계가 동작한다: 관리자가 `vuln-agent classify`를 돌리면 취약점 자료와 CISA KEV 목록을 갱신하고, 최신 스냅숏을 접속 없이 다시 판정하고, 새 취약점과 KEV에 든 것을 골라 이벤트로 남기고(#63), 정기 작업용 모델로 분류하고(#64~#66), 코드가 쓴 결과 메시지를 결과를 받는 사용자 모두의 기본 대화와 고른 알림 채널로 보낸다(#67, WEB-02). 분류는 작업 에이전트(`TaskAgent`, #78)로 돌고 모델 호출마다 `model_calls`에 남는다. 관리자는 웹 화면의 **분류**(#166)에서 분류 상태와 시도를 보고 답을 정하거나 다시 묻게 한다. 화면은 관리자 API(`/api/classifications`)로만 저장한다. 점검 작성(4~5단계)은 점검 언어(CHK-03)가 먼저 필요해 아직이다. 인수 기준 5번(모델로 나간 요청에 서버 이름, 주소, 스냅숏 값이 없다)은 분류 요청에 대해서만 시험으로 확인했다(`test_classify_posts_one_result_from_one_model_run_to_every_recipient`, `test_nothing_about_the_servers_reaches_the_model`). 점검 작성 요청이 없어 체크하지 않았다 |
 
 ## 요구사항
 

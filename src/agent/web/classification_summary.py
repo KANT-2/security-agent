@@ -24,3 +24,9 @@ class ClassificationSummary(BaseModel):
     failure: AttemptKind | None = None
     error_type: str | None = None
     failures_in_a_row: int | None = None
+    # An administrator's answer whose vulnerability data changed since it was set (12/18
+    # decision 19), as the result message tells. False when the answer was set before the
+    # data's fingerprint was kept, when the record is no longer in the vulnerability data, or
+    # when no kept event holds the vulnerability (`category` None): the record is looked up
+    # through the packages of the event that holds it.
+    data_changed: bool = False

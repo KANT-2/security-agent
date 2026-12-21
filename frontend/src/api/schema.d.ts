@@ -939,6 +939,11 @@ export interface components {
             error_type?: string | null;
             /** Failures In A Row */
             failures_in_a_row?: number | null;
+            /**
+             * Data Changed
+             * @default false
+             */
+            data_changed: boolean;
             decision?: components["schemas"]["DecisionSummary"] | null;
             /** Attempts */
             attempts?: components["schemas"]["AttemptSummary"][];
@@ -978,6 +983,11 @@ export interface components {
             error_type?: string | null;
             /** Failures In A Row */
             failures_in_a_row?: number | null;
+            /**
+             * Data Changed
+             * @default false
+             */
+            data_changed: boolean;
         };
         /**
          * ConnectionTest

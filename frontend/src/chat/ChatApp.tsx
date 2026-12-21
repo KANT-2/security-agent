@@ -3,6 +3,7 @@ import { PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
+import { ClassificationsPage } from '../classifications/ClassificationsPage'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
 import { UsersPage } from '../users/UsersPage'
@@ -22,7 +23,10 @@ const WIDE = '(min-width: 52rem)'
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
   user?: PageUser | null
-  /** Whether the page shows the servers and users pages and the administrator's decisions. */
+  /**
+   * Whether the page shows the servers, users and classifications pages and the administrator's
+   * decisions.
+   */
   admin?: boolean
   /** Signing out, in production only. */
   onSignOut?: () => Promise<void>
@@ -36,7 +40,10 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   const [sidebar, setSidebar] = useState(() => window.matchMedia?.(WIDE).matches ?? true)
   const [asked, go] = useRoute()
   // The administrator's pages are only shown to administrators; the server refuses them anyway.
-  const route = !admin && (asked.page === 'servers' || asked.page === 'users') ? { page: 'chat' as const, conversation: null } : asked
+  const route =
+    !admin && (asked.page === 'servers' || asked.page === 'users' || asked.page === 'classifications')
+      ? { page: 'chat' as const, conversation: null }
+      : asked
   const current = route.page === 'chat' ? route.conversation : null
   const open = (id: string | null) => go({ page: 'chat', conversation: id })
   const models = useQuery({
@@ -104,6 +111,11 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
+  function showClassifications() {
+    go({ page: 'classifications' })
+    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
+  }
+
   function choose(next: ModelChoice) {
     setStored(next)
     saveChoice(next)
@@ -133,8 +145,10 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             serversOpen={route.page === 'servers'}
             settingsOpen={route.page === 'settings'}
             usersOpen={route.page === 'users'}
+            classificationsOpen={route.page === 'classifications'}
             onSettings={showSettings}
             onUsers={admin ? showUsers : undefined}
+            onClassifications={admin ? showClassifications : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
             failed={listed.isError ? listed.error.message : null}
@@ -171,6 +185,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             <SettingsPage />
           ) : route.page === 'users' ? (
             <UsersPage me={user?.login ?? null} />
+          ) : route.page === 'classifications' ? (
+            <ClassificationsPage />
           ) : thread ? (
             <ThreadView
               key={thread.id}

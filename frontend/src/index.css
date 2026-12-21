@@ -2182,3 +2182,206 @@ textarea {
   margin-top: 0;
   font-size: var(--step--1);
 }
+
+/* Classifications: how new vulnerabilities were classified, and the administrator's answers (AGT-05). */
+.classification-legend {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.classification-legend > div {
+  display: contents;
+}
+
+.classification-legend dt {
+  font-weight: 600;
+}
+
+.classification-legend dd {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.classification-order {
+  margin-bottom: 0.6rem;
+}
+
+.classification-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.classification-status,
+.classification-changed {
+  padding: 0 0.5rem;
+  border-radius: 0.4rem;
+  font-size: var(--step--1);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.classification-status {
+  border: 1px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.classification-status-decided {
+  border-color: var(--form);
+  color: var(--form);
+}
+
+/* Needs a person: no more attempts until the question changes or it is asked again. */
+.classification-status-needs_person {
+  border-color: var(--unsure);
+  color: var(--unsure);
+}
+
+.classification-changed {
+  background: var(--unsure-tint);
+  color: var(--unsure);
+}
+
+.classification-changed-note {
+  margin-top: 0.35rem;
+}
+
+.classification-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+  margin: 0.4rem 0 0;
+  font-size: var(--step--1);
+}
+
+.classification-facts > div {
+  display: flex;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.classification-facts dt {
+  color: var(--ink-soft);
+}
+
+.classification-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.classification-subtitle {
+  margin: 0.9rem 0 0.25rem;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.classification-attempts {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.classification-attempt {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.classification-attempt-head {
+  font-weight: 500;
+}
+
+.classification-attempt-error {
+  margin-top: 0.15rem;
+  color: var(--ink-soft);
+}
+
+/* What a model or a provider wrote: apart from what code made, and exactly as written (SEC-06). */
+.classification-outside {
+  margin-top: 0.4rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--rule);
+}
+
+.classification-outside-label {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.classification-outside-text {
+  max-height: 16rem;
+  margin: 0.15rem 0 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.35rem;
+  background: var(--paper);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.classification-controls {
+  margin-top: 0.4rem;
+}
+
+.classification-options {
+  margin: 0.35rem 0 0;
+}
+
+.classification-note {
+  margin-top: 0.75rem;
+}
+
+.classification-note textarea {
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.55rem;
+  background: var(--surface);
+  resize: vertical;
+}
+
+.classification-note textarea:focus-visible {
+  outline: none;
+  border-color: var(--form);
+  box-shadow: 0 0 0 3px var(--form-tint);
+}
+
+.classification-note textarea:disabled {
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.classification-controls .form-actions {
+  margin-top: 0.6rem;
+}
+
+.classification-outcome {
+  display: flex;
+  margin-top: 0.6rem;
+}
+
+.classification-notice {
+  display: flex;
+  margin: 0 0 0.8rem;
+}
+
+.classification-notice:empty {
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .classification-legend {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+
+  .classification-legend dd {
+    margin-bottom: 0.35rem;
+  }
+}

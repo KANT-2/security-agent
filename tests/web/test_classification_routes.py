@@ -5,6 +5,7 @@ through a conversation, and nothing here calls a model (SRV-04, AGT-04).
 """
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import create_autospec
 
@@ -54,6 +55,12 @@ def place(advisory, server, version="1.0", location=None):
 
 def fingerprint(advisory):
     return ClassificationRequest.about(advisory).fingerprint
+
+
+def change(application, record, **changes):
+    """The vulnerability data as a later download brings it: the record replaced or withdrawn."""
+    changed = replace(record, **changes)
+    asyncio.run(application.advisories.merge(record.ecosystem, _each([changed]), datetime.now(UTC)))
 
 
 @pytest.fixture
@@ -124,7 +131,7 @@ def test_the_list_shows_where_each_vulnerability_stands(client, recorded):
     those only an administrator's answer stands for, each with its state (#66)."""
     listed = client.get("/api/classifications").json()
     blank = {"triage": None, "decided_by": None, "failure": None, "error_type": None}
-    blank["failures_in_a_row"] = None
+    blank |= {"failures_in_a_row": None, "data_changed": False}
     assert listed == [
         {
             **blank,
@@ -249,6 +256,67 @@ def test_an_administrator_sets_the_answer_with_the_data_it_was_set_on(
     assert listed["CVE-2026-2"]["status"] == "decided"
 
 
+def test_an_answer_on_data_that_did_not_change_is_not_marked(client, recorded):
+    """12/18 decision 19: only a change to the record's data since the answer is told."""
+    client.post("/api/classifications/CVE-2026-2/decision", json={"triage": "check_needed"})
+    listed = {item["advisory_id"]: item for item in client.get("/api/classifications").json()}
+    assert (listed["CVE-2026-2"]["status"], listed["CVE-2026-2"]["data_changed"]) == (
+        "decided",
+        False,
+    )
+    assert client.get("/api/classifications/CVE-2026-2").json()["data_changed"] is False
+
+
+def test_an_answer_is_marked_once_its_data_changed(client, recorded, application):
+    """12/18 decision 19: the description changed since the administrator set the answer, as the
+    result message tells. The answer still stands: it is not asked again (#65)."""
+    client.post("/api/classifications/CVE-2026-2/decision", json={"triage": "check_needed"})
+    change(application, STUCK, summary="Only with the mp4 or hls module")
+    listed = {item["advisory_id"]: item for item in client.get("/api/classifications").json()}
+    assert listed["CVE-2026-2"]["status"] == "decided"
+    assert listed["CVE-2026-2"]["triage"] == "check_needed"
+    assert listed["CVE-2026-2"]["data_changed"] is True
+    assert client.get("/api/classifications/CVE-2026-2").json()["data_changed"] is True
+    others = [item for item in listed.values() if item["advisory_id"] != "CVE-2026-2"]
+    assert not any(item["data_changed"] for item in others)
+
+
+def test_an_answer_set_before_its_data_was_kept_is_never_marked(client, recorded, application):
+    """An answer set without the data's fingerprint cannot tell a change, so it is not marked."""
+    assert application.classifications.decision(DECIDED.id).data_fingerprint is None
+    change(application, DECIDED, summary="Command injection through the environment")
+    listed = {item["advisory_id"]: item for item in client.get("/api/classifications").json()}
+    assert (listed["CVE-2020-1"]["status"], listed["CVE-2020-1"]["data_changed"]) == (
+        "decided",
+        False,
+    )
+    assert client.get("/api/classifications/CVE-2020-1").json()["data_changed"] is False
+
+
+def test_an_answer_whose_record_is_gone_is_not_marked(client, recorded, application):
+    """With no record in the vulnerability data, nothing tells what it says now."""
+    client.post("/api/classifications/CVE-2026-2/decision", json={"triage": "check_needed"})
+    change(application, STUCK, withdrawn=True)
+    shown = client.get("/api/classifications/CVE-2026-2").json()
+    assert (shown["status"], shown["data_changed"]) == ("decided", False)
+
+
+def test_an_answer_no_kept_event_holds_is_not_marked(client, recorded, application, admin):
+    """A record is looked up through the packages of the event that holds it. With no kept event
+    holding the vulnerability, its record is not looked up, so a change cannot be told."""
+    lone = Advisory("CVE-2017-1", "Debian:12", "tar", summary="Path traversal")
+    change(application, lone)
+    kept = ClassificationRequest.about(lone).data_fingerprint
+    application.classifications.decide(
+        lone.id, Triage.CHECK_NEEDED, actor=admin.id, data_fingerprint=kept
+    )
+    change(application, lone, summary="Path traversal through symlinks")
+    assert ClassificationRequest.about(replace(lone, summary="x")).data_fingerprint != kept
+    listed = {item["advisory_id"]: item for item in client.get("/api/classifications").json()}
+    shown = listed[lone.id]
+    assert (shown["category"], shown["status"], shown["data_changed"]) == (None, "decided", False)
+
+
 @pytest.mark.parametrize(
     "path, body, status",
     [
@@ -267,6 +335,26 @@ def test_an_answer_that_cannot_be_set_is_refused(client, recorded, application, 
     assert response.status_code == status
     assert application.classifications.decision(STUCK.id) == before
     assert application.classifications.decision("MAL-2026-1") is None
+
+
+def test_a_refusal_names_what_happened_for_the_page(client, recorded):
+    """WEB-01: the page tells each refusal in its own words, by its code (#169)."""
+    answer = {"triage": "check_needed"}
+    refused = [
+        (client.get("/api/classifications/GHSA-none"), "classification_missing"),
+        (client.post("/api/classifications/GHSA-none/ask-again"), "classification_missing"),
+        (
+            client.post("/api/classifications/CVE-2018-1/decision", json=answer),
+            "classification_no_event",
+        ),
+        (
+            client.post("/api/classifications/MAL-2026-1/decision", json=answer),
+            "classification_by_code",
+        ),
+        (client.post("/api/classifications/MAL-2026-1/ask-again"), "classification_by_code"),
+    ]
+    for response, code in refused:
+        assert response.json()["code"] == code
 
 
 def test_asking_again_withdraws_the_answer(client, recorded, application):
@@ -296,6 +384,7 @@ def test_without_an_administrator_nothing_is_decided_but_the_list_is_read(applic
         response = client.post(f"/api/classifications/CVE-2026-1/{path}", json=body)
         assert response.status_code == 403
         assert "vuln-agent user create-admin" in response.json()["detail"]
+        assert response.json()["code"] == "no_admin"
 
 
 def test_a_page_user_who_is_not_an_administrator_is_refused(
@@ -308,7 +397,10 @@ def test_a_page_user_who_is_not_an_administrator_is_refused(
     for path, body in (("decision", {"triage": "check_needed"}), ("ask-again", None)):
         response = client.post(f"/api/classifications/CVE-2026-2/{path}", json=body)
         assert response.status_code == 403
-        assert response.json() == {"detail": "Only an approved administrator can do this"}
+        assert response.json() == {
+            "detail": "Only an approved administrator can do this",
+            "code": "admin_only",
+        }
     with application.database.transaction() as connection:
         assert connection.execute("SELECT count(*) FROM classification_reasks").fetchone() == (0,)
 

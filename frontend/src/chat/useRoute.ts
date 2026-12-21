@@ -1,22 +1,28 @@
 import { useEffect, useState } from 'react'
 
-/** The open page: a conversation (none for a new one), the servers, the settings or the users. */
+/**
+ * The open page: a conversation (none for a new one), the servers, the settings, the users or the
+ * classifications.
+ */
 export type Route =
   | { page: 'chat'; conversation: string | null }
   | { page: 'servers' }
   | { page: 'settings' }
   | { page: 'users' }
+  | { page: 'classifications' }
 
 const CONVERSATION = /^#\/c\/([\w-]+)$/
 const SERVERS = '#/servers'
 const SETTINGS = '#/settings'
 const USERS = '#/users'
+const CLASSIFICATIONS = '#/classifications'
 
 function read(): Route {
   const hash = window.location.hash
   if (hash === SERVERS) return { page: 'servers' }
   if (hash === SETTINGS) return { page: 'settings' }
   if (hash === USERS) return { page: 'users' }
+  if (hash === CLASSIFICATIONS) return { page: 'classifications' }
   return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
 }
 
@@ -24,13 +30,14 @@ function hashOf(route: Route): string {
   if (route.page === 'servers') return SERVERS
   if (route.page === 'settings') return SETTINGS
   if (route.page === 'users') return USERS
+  if (route.page === 'classifications') return CLASSIFICATIONS
   return route.conversation ? `#/c/${route.conversation}` : ''
 }
 
 /**
  * The open page, kept in the address so reloading and going back work: #/c/<id> for a
  * conversation, #/servers for the servers, #/settings for the settings, #/users for the users,
- * and nothing for a new conversation.
+ * #/classifications for the classifications, and nothing for a new conversation.
  */
 export function useRoute(): [Route, (route: Route) => void] {
   const [current, setCurrent] = useState(read)
