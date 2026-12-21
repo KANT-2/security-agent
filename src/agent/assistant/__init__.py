@@ -3,6 +3,13 @@
 from agent.assistant.assistant import Assistant
 from agent.assistant.attempt_history import AttemptHistory
 from agent.assistant.attempt_kind import AttemptKind
+from agent.assistant.check_writer import WRITE_CHECK_TASK, CheckWriter
+from agent.assistant.check_writing_attempt import CheckWritingAttempt
+from agent.assistant.check_writing_message import check_writing_message
+from agent.assistant.check_writing_outcome import CheckWritingOutcome
+from agent.assistant.check_writing_request import CheckWritingRequest
+from agent.assistant.check_writing_result import CheckWritingResult
+from agent.assistant.check_writing_store import CheckWritingStore
 from agent.assistant.classification_answer import ClassificationAnswer
 from agent.assistant.classification_attempt import ClassificationAttempt
 from agent.assistant.classification_decision import ClassificationDecision
@@ -18,7 +25,9 @@ from agent.assistant.classification_round import (
 )
 from agent.assistant.classification_round_result import ClassificationRoundResult
 from agent.assistant.classification_run import ClassificationRun
+from agent.assistant.classification_run_log import ClassificationRunLog
 from agent.assistant.classification_store import ClassificationStore, is_malicious
+from agent.assistant.classification_timer import CLASSIFY_LOCK, ClassificationTimer
 from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.classifier import Classifier
 from agent.assistant.conversation_busy_error import ConversationBusyError
@@ -65,14 +74,23 @@ from agent.assistant.transcript_part import TranscriptPart
 from agent.assistant.triage import Triage
 from agent.assistant.turn import Turn
 from agent.assistant.unclassified import Unclassified
+from agent.assistant.writing_tools import writing_tools
 
 __all__ = [
+    "CLASSIFY_LOCK",
     "CLASSIFY_TASK",
     "FAILURES_BEFORE_PERSON",
     "TASK_TOOLS",
+    "WRITE_CHECK_TASK",
     "Assistant",
     "AttemptHistory",
     "AttemptKind",
+    "CheckWriter",
+    "CheckWritingAttempt",
+    "CheckWritingOutcome",
+    "CheckWritingRequest",
+    "CheckWritingResult",
+    "CheckWritingStore",
     "ClassificationAnswer",
     "ClassificationAttempt",
     "ClassificationDecision",
@@ -81,7 +99,9 @@ __all__ = [
     "ClassificationRound",
     "ClassificationRoundResult",
     "ClassificationRun",
+    "ClassificationRunLog",
     "ClassificationStore",
+    "ClassificationTimer",
     "ClassifiedEvent",
     "Classifier",
     "ConversationBusyError",
@@ -127,10 +147,12 @@ __all__ = [
     "Turn",
     "Unclassified",
     "build_tools",
+    "check_writing_message",
     "classification_message",
     "configure_tracing",
     "failures_in_a_row",
     "is_malicious",
     "latest_failure",
     "remediation_tools",
+    "writing_tools",
 ]

@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,7 @@ class AdvisoryUpdater:
         self.client = client
         self.store = store
         self.nvd = nvd
+        self._running = asyncio.Lock()
 
     async def update(self, ecosystems: Iterable[str]) -> None:
         """Bring the given ecosystems up to date. Raises AdvisoryError if any of them fails.
@@ -37,7 +39,15 @@ class AdvisoryUpdater:
         `ecosystems` are releases as packages name them, such as Debian:12. Releases of one
         ecosystem share one download. One that fails leaves its earlier data, and the others are
         still updated. NVD among them brings NVD's records up to date as well (#108).
+
+        One update runs at a time in a process. The store's file stays locked while records are
+        downloaded into it, and a second one would stop the event loop waiting for that lock, and
+        with it the first: the scheduled scan and the classification run in one process (AGT-05).
         """
+        async with self._running:
+            await self._update_all(ecosystems)
+
+    async def _update_all(self, ecosystems: Iterable[str]) -> None:
         releases: dict[str, set[str]] = defaultdict(set)
         names = set(ecosystems)
         for name in names - {NVD}:

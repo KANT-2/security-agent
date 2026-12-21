@@ -5,8 +5,8 @@ from agent.assistant.pre_hook import PreHook
 from agent.assistant.run_log_hook import RunLogHook
 from agent.models import ModelTask
 
-# Prehooks for the automatic jobs (a duplicate stop and a cost cap) are added with those jobs
-# (AGT-05, #32, #33).
+# The automatic jobs (AGT-05) need none here: they give their cost cap to the TaskAgent, one for
+# each run (TaskBudget), and know which vulnerabilities are done before they ask.
 PRE_HOOKS: dict[ModelTask, tuple[PreHook, ...]] = {}
 
 # Every task is recorded: conversation turns and the runs of TaskAgent (#78).

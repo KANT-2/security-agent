@@ -74,9 +74,9 @@ def task_timeout() -> float | None:
 def new_since() -> date:
     """The date after which a published vulnerability is new, from VULN_AGENT_NEW_SINCE (AGT-05).
 
-    `vuln-agent classify` asks the model about vulnerabilities that OSV says were published
-    after it, and those in CISA's KEV list (2026-12-20). There is no default: without it the
-    command does not run.
+    The model is asked about vulnerabilities that OSV says were published after it, and those in
+    CISA's KEV list (2026-12-20). There is no default: without it neither `vuln-agent classify`
+    nor the automatic classification runs.
     """
     value = os.getenv("VULN_AGENT_NEW_SINCE", "").strip()
     if not value:
@@ -91,50 +91,45 @@ def new_since() -> date:
 
 
 def classify_limit() -> int:
-    """How many vulnerabilities one run of `vuln-agent classify` asks the model about, 20 unless
+    """How many vulnerabilities one classification asks the model about, 20 unless
     VULN_AGENT_CLASSIFY_LIMIT says otherwise (AGT-05). The rest wait for the next run, new ones
     before those only in KEV.
     """
-    value = os.getenv("VULN_AGENT_CLASSIFY_LIMIT", "")
-    if not value:
-        return 20
-    try:
-        limit = int(value)
-    except ValueError:
-        raise ValueError("VULN_AGENT_CLASSIFY_LIMIT must be a whole number") from None
-    if limit < 1:
-        raise ValueError("VULN_AGENT_CLASSIFY_LIMIT must be at least 1")
-    return limit
+    return _at_least_one("VULN_AGENT_CLASSIFY_LIMIT", 20, "a whole number")
+
+
+def classify_hours() -> float:
+    """Hours between automatic classifications, with the checks written after them, 24 unless
+    VULN_AGENT_CLASSIFY_HOURS says otherwise (AGT-05, 2026-12-21)."""
+    return _hours("VULN_AGENT_CLASSIFY_HOURS", 24.0)
+
+
+def check_limit() -> int:
+    """How many checks one classification has the model write, 5 unless VULN_AGENT_CHECK_LIMIT
+    says otherwise (AGT-05, 2026-12-21): about what an administrator can review in a day. The
+    rest wait for the next run.
+    """
+    return _at_least_one("VULN_AGENT_CHECK_LIMIT", 5, "a whole number")
+
+
+def classify_tokens() -> int:
+    """Tokens one classification may use, the checks written after it included, 300,000 unless
+    VULN_AGENT_CLASSIFY_TOKENS says otherwise (AGT-05, 2026-12-21). What is being asked when they
+    are used up still finishes, and the rest waits for the next run.
+    """
+    return _at_least_one("VULN_AGENT_CLASSIFY_TOKENS", 300_000, "a whole number of tokens")
 
 
 def scan_hours() -> float:
     """Hours between scheduled scans, 3 unless VULN_AGENT_SCAN_HOURS says otherwise (OPS-01)."""
-    value = os.getenv("VULN_AGENT_SCAN_HOURS", "")
-    if not value:
-        return 3.0
-    try:
-        hours = float(value)
-    except ValueError:
-        raise ValueError("VULN_AGENT_SCAN_HOURS must be a number of hours") from None
-    if not hours > 0:
-        raise ValueError("VULN_AGENT_SCAN_HOURS must be more than 0 hours")
-    return hours
+    return _hours("VULN_AGENT_SCAN_HOURS", 3.0)
 
 
 def summary_tokens() -> int:
     """Tokens the summary of one scheduled scan's results may use, 20,000 unless
     VULN_AGENT_SUMMARY_TOKENS says otherwise (WEB-02). The call that goes over still finishes.
     """
-    value = os.getenv("VULN_AGENT_SUMMARY_TOKENS", "")
-    if not value:
-        return 20_000
-    try:
-        tokens = int(value)
-    except ValueError:
-        raise ValueError("VULN_AGENT_SUMMARY_TOKENS must be a whole number of tokens") from None
-    if tokens < 1:
-        raise ValueError("VULN_AGENT_SUMMARY_TOKENS must be at least 1")
-    return tokens
+    return _at_least_one("VULN_AGENT_SUMMARY_TOKENS", 20_000, "a whole number of tokens")
 
 
 def scan_channels() -> list[str]:
@@ -170,6 +165,32 @@ def upgrade_test_runtime() -> str | None:
     if runtime not in (None, "docker", "podman"):
         raise ValueError("VULN_AGENT_UPGRADE_TEST_RUNTIME must be docker or podman")
     return runtime
+
+
+def _hours(name: str, default: float) -> float:
+    value = os.getenv(name, "")
+    if not value:
+        return default
+    try:
+        hours = float(value)
+    except ValueError:
+        raise ValueError(f"{name} must be a number of hours") from None
+    if not (hours > 0 and hours < float("inf")):
+        raise ValueError(f"{name} must be more than 0 hours")
+    return hours
+
+
+def _at_least_one(name: str, default: int, what: str) -> int:
+    value = os.getenv(name, "")
+    if not value:
+        return default
+    try:
+        number = int(value)
+    except ValueError:
+        raise ValueError(f"{name} must be {what}") from None
+    if number < 1:
+        raise ValueError(f"{name} must be at least 1")
+    return number
 
 
 def _required(name: str, what: str) -> str:

@@ -64,7 +64,7 @@ function Summary({ result }: { result: PostedResult }) {
 }
 
 /**
- * What `vuln-agent classify` posted (AGT-05). Code wrote all of it, but the IDs and package
+ * What classifying new vulnerabilities posted (AGT-05). Code wrote all of it, but the IDs and package
  * names come from outside, so it is shown exactly as it is: no Markdown, no HTML (SEC-06).
  */
 function ClassificationCard({ text, time }: { text: string; time: string | null }) {

@@ -18,7 +18,7 @@ from agent import cli
 from agent.access import HostKey, OperatingSystem, commands, render_sudo_rules
 from agent.advisories import AdvisoryError, OsvClient
 from agent.application import Application
-from agent.assistant import PostedResult
+from agent.assistant import CLASSIFY_LOCK, PostedResult
 from agent.assistant.task_agent import ANSWER_TOOL
 from agent.checks import (
     Activation,
@@ -470,7 +470,7 @@ def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
 ):
     """AGT-05 steps 1-3 and 6 (#67): the new vulnerability is asked once, and the message code
     wrote goes to every user who receives results (WEB-02), not one model run each."""
-    call = {"name": ANSWER_TOOL, "args": {"triage": "check_needed"}, "id": "1"}
+    call = {"name": ANSWER_TOOL, "args": {"triage": "no_further_check"}, "id": "1"}
     monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", AIMessage("", tool_calls=[call])))
     monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
     admin = app.users.create_admin("admin").id
@@ -493,7 +493,7 @@ def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
     capsys.readouterr()
     assert run("classify") == 0
     out = capsys.readouterr().out
-    assert "Check needed (1):" in out
+    assert "No further check needed (1)" in out
     assert "DEBIAN-CVE-2024-6387: web1 (Debian:12 openssh 1:9.2p1-2+deb12u2)" in out
     assert "The result was posted in the main conversations of 3 users." in out
     assert len(add_model.sent) == 1, "one model run for every recipient"
@@ -503,7 +503,7 @@ def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
         results.append(PostedResult.from_json(posted.content))
         assert posted.provider is None, "no model wrote the message"
     assert len(set(results)) == 1
-    assert "Check needed (1):" in results[0].classification
+    assert "No further check needed (1)" in results[0].classification
     sent = str([m.content for m in add_model.sent[0]])
     assert "DEBIAN-CVE-2024-6387" in sent
     for hidden in ("web1", "127.0.0.1", "1:9.2p1-2+deb12u2"):
@@ -513,6 +513,86 @@ def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
         events = connection.execute("SELECT count(*) FROM advisory_events").fetchone()
     assert rows == [("classify", "answer")], "the task agent keeps its call (#124 (c))"
     assert events == (1,)
+
+
+def test_a_check_is_written_told_and_waits_for_an_administrator(
+    app, run, lab, osv, monkeypatch, add_model, capsys, kev, interpreter
+):
+    """AGT-05, #52, from the vulnerability to a scheduled scan that uses the check. Nobody asks for
+    it: the timer of the web process starts it."""
+
+    def call(name, **args):
+        return AIMessage("", tool_calls=[{"name": name, "args": args, "id": name}])
+
+    source = '!fact("telnet.open")'
+    replies = (
+        call(ANSWER_TOOL, triage="check_needed", reason="Depends on telnet"),
+        call("list_facts"),
+        call(
+            "write_check",
+            source=source,
+            vulnerable_example={"facts": {"telnet.open": False}},
+            safe_example={"facts": {"telnet.open": True}},
+            advisories=["DEBIAN-CVE-2024-6387"],
+        ),
+        call(ANSWER_TOOL, outcome="written", reason="Telnet decides"),
+    )
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", *replies))
+    admin = app.users.create_admin("admin").id
+    app.facts.add(FactSpec("telnet.open", "tcp", "9", FactType.BOOLEAN, key="open"))
+    _vulnerable_openssh(app, lab, osv)
+    published = "2026-12-10T00:00:00Z"
+    package = ("Debian:12", "openssh", "1:9.2p1-2+deb12u3")
+    osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", *package, published=published))
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scan", "web1") == 0
+    timer = app.classification_timer(date(2026, 12, 1), [], 24.0)
+    asyncio.run(timer.run_if_due())
+
+    # A draft, told in the chat without its verdict.
+    name = "auto-DEBIAN-CVE-2024-6387"
+    [posted] = app.main_conversations.results(app.main_conversations.of(admin))
+    told = PostedResult.from_json(posted.content).classification
+    assert f"Checks written (1), as drafts:\n- {name} version 1, for DEBIAN-CVE-2024-6387" in told
+    assert "vulnerable" not in told.lower().replace("vulnerabilit", "")
+    # The administrator sees what code made of the server, and no request to a model held it.
+    capsys.readouterr()
+    assert run("check", "show", name, "1") == 0
+    assert "  web1: vulnerable on the snapshot of " in capsys.readouterr().out
+    sent = "\n".join(str(message.content) for asked in add_model.sent for message in asked)
+    for hidden in ("web1", "127.0.0.1", "1:9.2p1-2+deb12u2"):
+        assert hidden not in sent
+    with app.database.transaction() as connection:
+        calls = connection.execute("SELECT task FROM model_calls ORDER BY at").fetchall()
+        [(uses,)] = connection.execute("SELECT count(*) FROM classification_runs").fetchall()
+    assert calls == [("classify",)] + [("write_check",)] * 3 and uses == 2
+
+    def judged():
+        [report] = asyncio.run(app.scheduled_scan.run(["console"], collect=False))
+        return [(result.check, str(result.status)) for result in report.check_results]
+
+    # It judges nothing before an administrator tried and activated it (SRV-04).
+    assert judged() == []
+    assert run("check", "activate", name, "1", "--all") == 1
+    assert run("check", "try", name, "1", "--server", "web1") == 0
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")
+    assert run("check", "activate", name, "1", "--all") == 0
+    assert judged() == [(name, "vulnerable")]
+
+
+def test_classify_does_not_run_beside_the_timer(app, run, monkeypatch, capsys, kev):
+    """AGT-05: both would ask about the same vulnerabilities. The timer then waits its interval."""
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
+    app.users.create_admin("admin")
+    with app.database.try_lock(CLASSIFY_LOCK):
+        assert run("classify") == 1
+    assert "being classified right now" in capsys.readouterr().err
+    assert app.classification_runs.latest() is None
+    assert run("classify") == 0
+    assert app.classification_runs.latest().ended_at is not None
+    wait = asyncio.run(app.classification_timer(date(2026, 12, 1), [], 24.0).run_if_due())
+    assert 23 * 3600 < wait <= 24 * 3600
 
 
 def test_classify_needs_the_date_after_which_vulnerabilities_are_new(app, run, capsys, kev):
@@ -775,6 +855,48 @@ def test_web_interface_runs_the_scheduled_scan_while_it_serves(app, run, monkeyp
     assert "every 0.5 hours. They tell: console." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("unset", [None, "VULN_AGENT_TASK_MODEL", "VULN_AGENT_NEW_SINCE"])
+def test_web_interface_classifies_every_day_once_a_model_and_a_date_are_set(
+    app, run, monkeypatch, capsys, unset
+):
+    """AGT-05, 2026-12-21: until then it does not run, and the start says what to set."""
+    values = {"VULN_AGENT_TASK_MODEL": "anthropic:x", "VULN_AGENT_NEW_SINCE": "2026-12-01"}
+    for name, value in values.items():
+        if name != unset:
+            monkeypatch.setenv(name, value)
+    monkeypatch.setenv("VULN_AGENT_SCAN_NOTIFY", "console")
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
+    app.scan_timer = Mock(return_value=Mock(run_forever=AsyncMock()))
+    app.classification_timer = Mock(return_value=Mock(run_forever=AsyncMock()))
+    assert run("web") == 0
+    out = capsys.readouterr().out
+    app.scan_timer.assert_called_once()
+    if unset:
+        app.classification_timer.assert_not_called()
+        assert f"New vulnerabilities are not classified automatically: set {unset}." in out
+    else:
+        app.classification_timer.assert_called_once_with(date(2026, 12, 1), ["console"], 24.0)
+        assert "published after 2026-12-01 are classified every 24 hours" in out
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("VULN_AGENT_CLASSIFY_HOURS", "0"),
+        ("VULN_AGENT_CLASSIFY_LIMIT", "0"),
+        ("VULN_AGENT_CHECK_LIMIT", "many"),
+        ("VULN_AGENT_CLASSIFY_TOKENS", "0"),
+    ],
+)
+def test_web_interface_refuses_limits_it_cannot_use(app, run, monkeypatch, capsys, name, value):
+    monkeypatch.setenv(name, value)
+    serve = AsyncMock()
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web") == 1
+    serve.assert_not_awaited()
+    assert name in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("channels", "said"),
     [("pager", "unknown channel: pager"), ("email", "Set SMTP_HOST")],
@@ -906,10 +1028,14 @@ def test_verdicts_seen_are_shown_before_activating(run, capsys, checks):
     """SRV-04, CHK-03: with the snapshot's time, and that it would not run there."""
     assert run("check", "show", "ports", "2") == 0
     assert (
-        "\nVerdicts on servers, as administrators tried it:\n"
+        "\nVerdicts on servers:\n"
         "  db1: vulnerable on the snapshot of 2026-12-21 05:06 UTC but matching finds none of its"
         " vulnerabilities there, so it would not run\n"
     ) in capsys.readouterr().out
+    # One code ran does not count, and says so (AGT-05).
+    checks.trials.return_value = [replace(SEEN, applies=True, by_code=True)]
+    assert run("check", "show", "ports", "2") == 0
+    assert "05:06 UTC (run by code when it was written)\n" in capsys.readouterr().out
     checks.trials.return_value = []
     assert run("check", "show", "ports", "2") == 0
     assert capsys.readouterr().out.endswith("\nNot tried on any server\n")

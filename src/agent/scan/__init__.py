@@ -11,6 +11,7 @@ from agent.scan.affected_package import AffectedPackage
 from agent.scan.alert import build_alert, told_reports
 from agent.scan.chat_delivery import ChatDelivery
 from agent.scan.evaluator import Evaluator
+from agent.scan.job_timer import JobTimer
 from agent.scan.no_recipient_error import NoRecipientError
 from agent.scan.open_finding import OpenFinding
 from agent.scan.recorded_advisory_event import RecordedAdvisoryEvent
@@ -31,6 +32,7 @@ __all__ = [
     "AffectedPackage",
     "ChatDelivery",
     "Evaluator",
+    "JobTimer",
     "NoRecipientError",
     "OpenFinding",
     "RecordedAdvisoryEvent",

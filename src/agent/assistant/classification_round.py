@@ -120,6 +120,7 @@ class ClassificationRound:
                     tuple(needs_person),
                     tuple(rest.advisory_id for rest in [*asking[index:], *later]),
                     unasked,
+                    asked=index,
                 )
             attempt = _attempt(request, result)
             self.history.add(attempt)
@@ -147,6 +148,7 @@ class ClassificationRound:
                     tuple(needs_person),
                     tuple(rest.advisory_id for rest in [*left, *later]),
                     RoundStop.ERRORS_IN_A_ROW,
+                    asked=index + 1,
                 )
         return ClassificationRoundResult(
             tuple(classified),
@@ -154,6 +156,7 @@ class ClassificationRound:
             tuple(needs_person),
             tuple(rest.advisory_id for rest in later),
             RoundStop.LIMIT if later else None,
+            asked=len(asking),
         )
 
 

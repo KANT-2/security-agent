@@ -6,9 +6,11 @@ from agent.results import CheckResult, UnknownReason
 
 @dataclass(frozen=True)
 class CheckTrial:
-    """What an administrator saw of a version on the latest snapshot of a server (SRV-04).
+    """What a version made of the latest snapshot of a server, for administrators (SRV-04).
 
-    One is needed before a version the model wrote is activated. Only administrators see them: a
+    An administrator has to run one before a version the model wrote is activated. `by_code` marks
+    one that code ran for a check written automatically (AGT-05), which does not count as an
+    administrator having seen it (2026-12-21). Only administrators see them: a
     model that saw verdicts of its drafts could spell out a snapshot's values (AGT-04).
 
     `applies` tells whether the check would run on the server once active: not if it is about
@@ -21,6 +23,7 @@ class CheckTrial:
     applies: bool = True
     collected_at: datetime | None = None
     tried_at: datetime | None = None
+    by_code: bool = False
 
     @property
     def ran(self) -> bool:

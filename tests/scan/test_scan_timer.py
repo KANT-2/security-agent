@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, create_autospec
 import pytest
 
 from agent.scan import ScanRunLog, ScanTimer, ScheduledScan
-from agent.scan import scan_timer as module
-from agent.scan.scan_timer import RETRY_SECONDS
+from agent.scan import job_timer as module
+from agent.scan.job_timer import RETRY_SECONDS
 from agent.storage import DatabaseError
 
 HOURS = 3

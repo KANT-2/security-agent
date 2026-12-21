@@ -400,6 +400,30 @@ def test_latest_verdict_on_each_server_is_told_as_it_was_seen(store, database):
     assert rows == [(admin,), (None,), (None,)]
 
 
+def test_run_by_code_is_kept_and_is_not_an_administrator_having_seen_it(store):
+    """AGT-05, SRV-04 (2026-12-21): the draft still has to be tried before it is activated."""
+    check = store.save(Check("ports", "v", Author.MODEL), EXAMPLES)
+    store.save_trial(_trial(check, "db1", by_code=True))
+    [trial] = store.trials("ports", 1)
+    assert trial.by_code and store.needs_trial("ports", 1)
+    with pytest.raises(CheckError):
+        store.activate("ports", 1, "db1")
+    store.save_trial(_trial(check, "web1"))
+    assert [trial.by_code for trial in store.trials("ports", 1)] == [True, False]
+    store.activate("ports", 1, "db1")
+    assert _active(store, "db1") == [("ports", 1)]
+
+
+def test_vulnerabilities_that_have_a_check_are_named(store):
+    """AGT-05: also those of an older version, and of one an administrator dismissed."""
+    first = Check("ports", "v", Author.MODEL, advisories=("CVE-2026-1", "CVE-2026-2"))
+    store.save(first, EXAMPLES)
+    store.save(replace(first, advisories=("CVE-2026-1",)), EXAMPLES)
+    store.dismiss("ports", 2)
+    assert store.named(["CVE-2026-1", "CVE-2026-2", "CVE-2026-3"]) == {"CVE-2026-1", "CVE-2026-2"}
+    assert store.named([]) == frozenset()
+
+
 def test_verdict_seen_on_a_server_that_was_unregistered_does_not_count(store, servers):
     """One registered later under its name is another server (#38)."""
     _save(store)

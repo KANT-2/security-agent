@@ -298,7 +298,7 @@ it('asks again only after the administrator confirms (AGT-05)', async () => {
   await user.click(within(row).getByRole('button', { name: '다시 묻게 하기' }))
   expect(confirm).toHaveBeenCalledWith(
     'CVE-2026-1001을(를) 다시 묻게 할까요? 관리자가 정한 답이 있으면 거두고, 지난 시도는 가립니다. ' +
-      '그 뒤 vuln-agent classify 실행이 이 취약점을 다시 새 취약점이나 KEV로 고르면 묻습니다. ' +
+      '그 뒤 분류를 돌릴 때 이 취약점을 다시 새 취약점이나 KEV로 고르면 묻습니다. ' +
       '분류 모델을 쓸 수 없으면(설정이나 키가 없을 때) 묻지 않고, 쓸 수 있을 때까지 코드가 "대조로 충분"으로 답합니다. ' +
       '가장 최근 분류 실행에 없던 취약점이면 이 목록에서 빠집니다.',
   )
@@ -308,7 +308,7 @@ it('asks again only after the administrator confirms (AGT-05)', async () => {
   confirm.mockReturnValue(true)
   await user.click(within(row).getByRole('button', { name: '다시 묻게 하기' }))
   await waitFor(() =>
-    expect(screen.getByRole('status')).toHaveTextContent('CVE-2026-1001을(를) 다시 묻게 했습니다. 그 뒤 vuln-agent classify 실행이 이 취약점을 다시 고르면 묻습니다.'),
+    expect(screen.getByRole('status')).toHaveTextContent('CVE-2026-1001을(를) 다시 묻게 했습니다. 그 뒤 분류를 돌릴 때 이 취약점을 다시 고르면 묻습니다.'),
   )
   expect(calls(fetch, 'POST', path)).toHaveLength(1)
   expect(new Headers(calls(fetch, 'POST', path)[0][1]?.headers).get('X-Vuln-Agent')).toBe('1')
@@ -490,6 +490,6 @@ it('says why the list cannot be read (AGT-05)', async () => {
 it('says when there is nothing to show yet (AGT-05)', async () => {
   serve([])
   show(<ClassificationsPage />)
-  expect(await screen.findByText(/보일 취약점이 없습니다/)).toHaveTextContent('vuln-agent classify')
+  expect(await screen.findByText(/보일 취약점이 없습니다/)).toHaveTextContent('아직 분류를 돌리지 않았거나')
   expect(document.querySelector('.server-list')).toBeNull()
 })

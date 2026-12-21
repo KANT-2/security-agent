@@ -962,9 +962,11 @@ export interface components {
         };
         /**
          * CheckTrial
-         * @description What an administrator saw of a version on the latest snapshot of a server (SRV-04).
+         * @description What a version made of the latest snapshot of a server, for administrators (SRV-04).
          *
-         *     One is needed before a version the model wrote is activated. Only administrators see them: a
+         *     An administrator has to run one before a version the model wrote is activated. `by_code` marks
+         *     one that code ran for a check written automatically (AGT-05), which does not count as an
+         *     administrator having seen it (2026-12-21). Only administrators see them: a
          *     model that saw verdicts of its drafts could spell out a snapshot's values (AGT-04).
          *
          *     `applies` tells whether the check would run on the server once active: not if it is about
@@ -983,12 +985,18 @@ export interface components {
             collected_at?: string | null;
             /** Tried At */
             tried_at?: string | null;
+            /**
+             * By Code
+             * @default false
+             */
+            by_code: boolean;
         };
         /**
          * CheckTrials
-         * @description What administrators saw of a version, the latest on each server (SRV-04).
+         * @description The verdicts of a version, the latest on each server (SRV-04).
          *
-         *     `needed` tells that nobody has yet and it cannot be activated before.
+         *     `needed` tells that no administrator has tried it yet and it cannot be activated before. One
+         *     that code ran does not count (AGT-05).
          */
         CheckTrials: {
             /** Needed */

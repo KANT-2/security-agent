@@ -1,8 +1,9 @@
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession
@@ -19,11 +20,17 @@ from agent.advisories import (
     OsvClient,
 )
 from agent.assistant import (
+    CLASSIFY_LOCK,
     TASK_TOOLS,
     Assistant,
+    CheckWriter,
+    CheckWritingStore,
     ClassificationJob,
     ClassificationRound,
+    ClassificationRun,
+    ClassificationRunLog,
     ClassificationStore,
+    ClassificationTimer,
     Classifier,
     ConversationRecorder,
     Conversations,
@@ -40,6 +47,7 @@ from agent.assistant import (
     ToolCallLog,
     build_tools,
     remediation_tools,
+    writing_tools,
 )
 from agent.checks import (
     CheckLanguage,
@@ -71,7 +79,15 @@ from agent.scan import (
     SuppressionStore,
 )
 from agent.servers import Server, ServerError, ServerStore, check_key_file
-from agent.settings import summary_tokens, task_model, task_timeout, upgrade_test_runtime
+from agent.settings import (
+    check_limit,
+    classify_limit,
+    classify_tokens,
+    summary_tokens,
+    task_model,
+    task_timeout,
+    upgrade_test_runtime,
+)
 from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import (
@@ -150,6 +166,8 @@ class Application:
         self.kev = KevStore(data / "kev.json")
         self.advisory_events = AdvisoryEventStore(database)
         self.classifications = ClassificationStore(database)
+        self.check_writings = CheckWritingStore(database)
+        self.classification_runs = ClassificationRunLog(database)
         reports = ReportStore(database)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
@@ -187,14 +205,27 @@ class Application:
         )
 
     def classification_job(self, max_asked: int | None = None) -> ClassificationJob:
-        """The job `vuln-agent classify` runs (AGT-05), asking at most `max_asked` at a time.
+        """The job that classifies new vulnerabilities and has checks written (AGT-05), asking
+        about at most `max_asked` at a time. Make one for each run: its calls of the model share
+        one token budget (2026-12-21).
 
         It uses the model for automatic tasks (VULN_AGENT_TASK_MODEL) through the task agent,
         never another one (MDL-04). Without it nothing is asked, and the result says so. Its
         result goes where the scheduled scan's does: to every user who receives results, and to
         the channels the administrator names (WEB-02).
         """
-        asking = ClassificationRound(self.task_agent(), self.classifications, max_asked=max_asked)
+        budget = TaskBudget(classify_tokens())
+        asking = ClassificationRound(
+            self.task_agent(budget), self.classifications, max_asked=max_asked
+        )
+        writer = CheckWriter(
+            self._task_agent(writing_tools(self.facts, self.checks, self.scanner), budget),
+            self.facts,
+            self.checks,
+            self.check_writings,
+            self.scanner,
+            max_asked=check_limit(),
+        )
         return ClassificationJob(
             self.servers,
             self.scanner,
@@ -206,6 +237,41 @@ class Application:
             self.main_conversations,
             self.result_recipients,
             self.notifications,
+            writer,
+        )
+
+    async def classify(
+        self, since: date, channels: Sequence[str] = (), max_asked: int | None = None
+    ) -> ClassificationRun:
+        """Run that job once now, for `vuln-agent classify`. The timer then waits its interval.
+
+        Raises ValueError while another process runs it: both would ask about the same.
+        """
+        job = self.classification_job(max_asked)
+        with self.database.try_lock(CLASSIFY_LOCK) as taken:
+            if not taken:
+                raise ValueError("New vulnerabilities are being classified right now: try later")
+            self.database.ensure_partitions()
+            self.classification_runs.started()
+            try:
+                run = await job.run(since, channels)
+            except Exception as error:
+                self.classification_runs.failed(type(error).__name__)
+                raise
+            self.classification_runs.finished()
+        return run
+
+    def classification_timer(
+        self, since: date, channels: Sequence[str], hours: float
+    ) -> ClassificationTimer:
+        """The timer that runs that job every `hours` in the web process (AGT-05)."""
+        return ClassificationTimer(
+            self.database,
+            lambda: self.classification_job(classify_limit()),
+            self.classification_runs,
+            since,
+            channels,
+            timedelta(hours=hours),
         )
 
     def scan_timer(self, channels: Sequence[str], hours: float) -> ScanTimer:
@@ -352,13 +418,16 @@ class Application:
         model call is kept in model_calls (#124 (c)).
         """
         tools = build_tools(self.servers, self.facts, self.checks, self.scanner)
+        return self._task_agent([tool for tool in tools if tool.name in TASK_TOOLS], budget)
+
+    def _task_agent(self, tools: list[BaseTool], budget: TaskBudget | None) -> TaskAgent:
         try:
             timeout, setup_error = task_timeout(), None
         except ValueError as error:
             timeout, setup_error = None, str(error)
         return TaskAgent(
             task_model(),
-            [tool for tool in tools if tool.name in TASK_TOOLS],
+            tools,
             Redactor(self.servers),
             timeout=timeout,
             budget=budget,

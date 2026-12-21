@@ -1,4 +1,5 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 
 from agent.advisories import Advisory
 from agent.assistant.classification_attempt import ClassificationAttempt
@@ -32,6 +33,11 @@ class ClassifiedEvent:
     decided: tuple[ClassificationDecision, ...] = ()
     data_changed: tuple[str, ...] = ()
     without_model: tuple[str, ...] = ()
+
+    def of_this_round(self) -> Self:
+        """Without what code, an administrator or an earlier round answered, for a result told
+        every day (2026-12-21)."""
+        return replace(self, by_code=(), earlier=(), decided=(), data_changed=(), without_model=())
 
     def answered(self, triage: Triage) -> tuple[str, ...]:
         """The advisory IDs with this answer: from code for MAL- records, an administrator, an

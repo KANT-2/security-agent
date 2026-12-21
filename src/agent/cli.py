@@ -22,11 +22,15 @@ from agent.remediation import RemediationError, format_impact
 from agent.results import UnknownError, format_report
 from agent.servers import Server, ServerError, check_key_file
 from agent.settings import (
+    check_limit,
+    classify_hours,
     classify_limit,
+    classify_tokens,
     data_dir,
     database_app_role,
     database_owner_url,
     database_url,
+    first_missing,
     new_since,
     production,
     scan_channels,
@@ -189,7 +193,8 @@ async def scheduled_scan(app: Application, args: argparse.Namespace) -> None:
 
 
 async def classify(app: Application, args: argparse.Namespace) -> None:
-    """Classify the new vulnerabilities and tell the result (AGT-05). Run by an administrator.
+    """Classify the new vulnerabilities, have checks written and tell the result (AGT-05). An
+    administrator runs it when they do not want to wait for the one the web process runs.
 
     Without VULN_AGENT_NEW_SINCE nothing runs. Without VULN_AGENT_TASK_MODEL it still runs, asks
     no model and says so: code answers "matching is enough" for the vulnerabilities found until a
@@ -203,7 +208,7 @@ async def classify(app: Application, args: argparse.Namespace) -> None:
             ' enough" for the vulnerabilities found until it is set to the model for automatic'
             " tasks. No other model is used (MDL-04)."
         )
-    run = await app.classification_job(limit).run(since, args.notify or [])
+    run = await app.classify(since, args.notify or [], limit)
     print(_shown_lines(run.message))
     tells = []
     if run.posted:
@@ -224,6 +229,13 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
     channels = scan_channels()
     hours = scan_hours()
     summary_tokens()
+    # New vulnerabilities are classified in it too, and checks written, once a model and a date
+    # are set (AGT-05). They tell their results where the scans do.
+    classifying = classify_hours()
+    for each in (classify_limit, check_limit, classify_tokens):
+        each()
+    unset = first_missing("VULN_AGENT_TASK_MODEL", "VULN_AGENT_NEW_SINCE")
+    since = new_since() if unset is None else None
     for name in channels:
         if name not in CHANNELS:
             raise ValueError(f"VULN_AGENT_SCAN_NOTIFY names an unknown channel: {name}")
@@ -269,14 +281,26 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
                 "Scheduled scans have nobody to tell: they wait until a user receives their"
                 " results in the main conversation or VULN_AGENT_SCAN_NOTIFY names a channel."
             )
+        if since is None:
+            print(f"New vulnerabilities are not classified automatically: set {unset}.")
+        else:
+            print(
+                f"New vulnerabilities published after {since} are classified every"
+                f" {classifying:g} hours, and checks are written as drafts for those that need one."
+            )
         print(f"Open http://127.0.0.1:{args.port} on this computer.")
-        scans = asyncio.create_task(app.scan_timer(channels, hours).run_forever())
+        timers = [asyncio.create_task(app.scan_timer(channels, hours).run_forever())]
+        if since is not None:
+            timer = app.classification_timer(since, channels, classifying)
+            timers.append(asyncio.create_task(timer.run_forever()))
         try:
             await server.serve()
         finally:
-            scans.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await scans
+            for running in timers:
+                running.cancel()
+            for running in timers:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await running
 
 
 def _main_conversations(users: int) -> str:
@@ -399,7 +423,7 @@ def _print_check(app: Application, name: str, version: int) -> None:
         ]
         print(f"  {example.expected}: {', '.join(facts + packages) or 'nothing'}")
     if trials := app.checks.trials(name, version):
-        print("Verdicts on servers, as administrators tried it:")
+        print("Verdicts on servers:")
         for trial in trials:
             print(f"  {_describe_trial(trial)}")
     else:
@@ -417,6 +441,9 @@ def _describe_trial(trial: CheckTrial) -> str:
         parts.append(f"on the snapshot of {trial.collected_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC")
     if not trial.applies:
         parts.append("but matching finds none of its vulnerabilities there, so it would not run")
+    if trial.by_code:
+        # It does not count: an administrator still has to try it (2026-12-21).
+        parts.append("(run by code when it was written)")
     return _shown(" ".join(parts))
 
 
@@ -553,8 +580,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     classifying = commands.add_parser(
         "classify",
-        help="ask the model which new vulnerabilities need a check, and post the result in the"
-        " chat's main conversation (AGT-05)",
+        help="ask the model which new vulnerabilities need a check, have it write those as drafts,"
+        " and post the result in the chat's main conversation (AGT-05)",
     )
     classifying.add_argument(
         "--notify",
