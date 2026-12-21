@@ -1,6 +1,6 @@
 ---
 name: scan-results
-description: Where scheduled scan results arrive, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, and how an administrator sets up email, Slack and webhook channels.
+description: Where scheduled scan results and new-vulnerability classifications arrive, what alerts carry, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, and how an administrator sets up email, Slack and webhook channels.
 ---
 
 # Receiving scan results and alerts
@@ -19,8 +19,10 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 - `vuln-agent web` runs a scheduled scan every 3 hours unless the administrator set another
   interval. It needs no model.
-- Each scan posts what it newly found, and its failures, in the **에이전트** conversation at the
-  top of the sidebar. Findings already posted are not posted again.
+- Each scan posts what it newly found in the **에이전트** conversation at the top of the
+  sidebar: malicious packages, new vulnerabilities, checks that found a server vulnerable, and
+  what could newly not be checked. A scan that failed is posted too. What was already posted is
+  not posted again, and what was fixed is not told.
 - Results reach every approved user who receives them, and anyone can reply in the same
   conversation to ask what a result means or what to do.
 - A result posted while the browser was closed is there the next time the page opens. An open
@@ -31,6 +33,20 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
   number of servers, the next and the last scan. It says
   **이 대화로 결과를 받지 않음** when this user turned results off.
 
+## New vulnerabilities classified
+
+Apart from the scheduled scan, new vulnerabilities on the servers are classified and, where a
+check would tell more than matching versions, a check is written as a draft.
+
+- `vuln-agent web` does it every 24 hours unless the administrator set another interval, but only
+  once the administrator set both the model for automatic tasks and the date after which a
+  vulnerability counts as new. Without them it does not run.
+- Its result is posted in the same **에이전트** conversation, to the same users. A run that had
+  nothing new to ask posts nothing. A run that failed is posted too.
+- The message is written by code. A written check is only a draft: it does not run in scheduled
+  scans until an administrator activates it, and its verdict on the servers is shown to
+  administrators only.
+
 ## Turn receiving results on or off
 
 1. Open **설정** in the sidebar.
@@ -39,6 +55,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 - Every approved user receives results until they turn this off.
 - It changes only whether this user receives results. It does not stop scans or channel alerts
   for anyone else.
+- It covers the results of classifying new vulnerabilities too: turned off, those are not posted
+  either.
 - Results found while it was off are not posted when it is turned back on.
 - Only the user changes it, on this page. You cannot change it for them.
 
@@ -59,9 +77,10 @@ its settings file (`.env`). There is no screen for them.
 1. Fill in the settings of each channel to use: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
    `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_TO` for email (encrypted connections only),
    `SLACK_WEBHOOK_URL` for Slack and `NOTIFY_WEBHOOK_URL` for a webhook.
-2. Name the channels for scheduled scans in `VULN_AGENT_SCAN_NOTIFY`, separated by commas, such
-   as `email,slack`. The names are `email`, `slack`, `webhook` and `console`. Empty means results
-   go only to the **에이전트** conversation.
+2. Name the channels in `VULN_AGENT_SCAN_NOTIFY`, separated by commas, such as `email,slack`.
+   The names are `email`, `slack`, `webhook` and `console`. The scheduled scan and the daily
+   classification both tell these channels. Empty means results go only to the **에이전트**
+   conversation.
 3. `VULN_AGENT_SCAN_HOURS` sets the hours between scans. Empty means 3.
 4. Restart `vuln-agent web`. It reads these settings when it starts, and does not start if a
    named channel is missing a setting.
@@ -69,7 +88,10 @@ its settings file (`.env`). There is no screen for them.
 - The webhook addresses and the email password are secrets. Keep them in the settings file only.
 - **설정** shows each user the channels in use, and that scans go on through them whatever the
   user chooses.
-- Alerts carry new vulnerabilities and failures. Software that was not checked is listed in the
-  report, not in alerts.
+- A scan's alert carries what the scan posts: malicious packages, new vulnerabilities, checks that
+  found a server vulnerable, what could newly not be checked, and failures. Software that was not
+  checked at all is listed in the report, not in alerts.
 - To run a scheduled scan now, an administrator runs `vuln-agent scheduled-scan`, adding
   `--notify email` for each channel to tell.
+- To classify new vulnerabilities now, an administrator runs `vuln-agent classify`. It tells only
+  the channels given with `--notify`, such as `vuln-agent classify --notify email`.
