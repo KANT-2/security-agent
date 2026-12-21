@@ -1,15 +1,15 @@
 """Keep the packages of other repositories than the distribution's in snapshots (#108).
 
-Revision ID: 0023
-Revises: 0022
+Revision ID: 0024
+Revises: 0023
 """
 
 from alembic import context, op
 
 from agent.storage import grant_log, partition_monthly
 
-revision = "0023"
-down_revision = "0022"
+revision = "0024"
+down_revision = "0023"
 branch_labels = None
 depends_on = None
 
