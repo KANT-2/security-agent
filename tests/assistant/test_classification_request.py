@@ -226,3 +226,19 @@ def test_the_answer_counts_as_its_json_schema(monkeypatch):
     assert again == plain
     assert noted != plain
     assert described != plain
+
+
+def test_hiding_characters_from_the_model_keeps_the_fingerprint_of_a_usual_record():
+    """#171: the value from before hidden characters were replaced, so no record is asked again."""
+    expected = "96943a44b6febacf23d7e544b8b09aa2595354db6dc80779e0c68c507a9f1572"
+    assert ClassificationRequest.about(RECORD).fingerprint == expected
+
+
+def test_a_record_with_hidden_characters_is_sent_with_them_marked():
+    """#171: the model sees where something was hidden, never the hidden text itself."""
+    hidden = with_changes(summary="Heap overflow\u202e\U000e0049\U000e0067\u200b in ssh")
+    request = ClassificationRequest.about(hidden)
+    assert "\u202e" in request.data, "the record itself is kept as it came"
+    shown = task_input(request.data)
+    assert "\u202e" not in shown and "\U000e0049" not in shown and "\u200b" not in shown
+    assert "\ufffd\ufffd\ufffd\ufffd" in shown

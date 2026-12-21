@@ -12,6 +12,7 @@ from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
 from agent.assistant.refusal import refusal_reason
 from agent.assistant.runbook_prompt import RUNBOOK_PROMPT
+from agent.assistant.visible_text import visible_text
 from agent.models import ModelTask, create_task_model
 from agent.remediation import Runbook
 
@@ -39,7 +40,9 @@ class RunbookExplainer:
             return runbook.explained(note=NO_MODEL)
         messages = [
             SystemMessage(RUNBOOK_PROMPT),
-            HumanMessage(f"<data>\n{escape(_data(runbook, summary), quote=False)}\n</data>"),
+            HumanMessage(
+                f"<data>\n{escape(visible_text(_data(runbook, summary)), quote=False)}\n</data>"
+            ),
         ]
         at, started = datetime.now(UTC), monotonic()
         reply: AIMessage | None = None
