@@ -1,11 +1,12 @@
 import psycopg
 
-from agent.access import SERVICE_NAME, commands
+from agent.access import KERNEL_SETTING, SERVICE_NAME, commands
 from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
 from agent.probes.fact_type import FactType
 from agent.probes.file_probe import FILE_ATTRIBUTES, FILE_KINDS
 from agent.probes.http_probe import HEADER, HEADER_SHAPES, HTTP_SUBJECT, SECRET_HEADERS
+from agent.probes.kernel_probe import KERNEL_KEYS
 from agent.probes.registry import get_probe
 from agent.probes.service_probe import SERVICE_STATES
 from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
@@ -168,6 +169,8 @@ def _validate(spec: FactSpec) -> None:
         _validate_http(spec)
     if spec.probe == "sshd":
         _validate_sshd(spec)
+    if spec.probe == "kernel":
+        _validate_kernel(spec)
 
 
 def _validate_http(spec: FactSpec) -> None:
@@ -196,6 +199,19 @@ def _validate_sshd(spec: FactSpec) -> None:
         )
     if spec.type not in SSHD_SHAPES:
         raise FactError(f"An sshd setting is read as one of {', '.join(map(str, SSHD_SHAPES))}")
+
+
+def _validate_kernel(spec: FactSpec) -> None:
+    """A state the kernel probe reads. Only a setting has a subject, its name."""
+    if spec.key not in KERNEL_KEYS:
+        raise FactError(f"The key of a kernel fact is one of {', '.join(KERNEL_KEYS)}")
+    kind, many = KERNEL_KEYS[spec.key]
+    if (spec.type, spec.many) != (kind, many):
+        raise FactError(f"The {spec.key} of a kernel is {'many' if many else 'one'} {kind}")
+    if spec.key != "setting" and spec.subject:
+        raise FactError(f"The {spec.key} of a kernel has no subject")
+    if spec.key == "setting" and not KERNEL_SETTING.fullmatch(spec.subject):
+        raise FactError("A kernel setting is named as sysctl names it, such as net.ipv4.tcp_sack")
 
 
 def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:

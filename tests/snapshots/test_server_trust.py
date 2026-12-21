@@ -9,7 +9,8 @@ from unittest.mock import create_autospec
 import pytest
 
 from agent.access import RootGrantStore, RootRequest, ServerState, commands
-from agent.probes import FactCatalog
+from agent.probes import FactCatalog, FactSpec, FactType
+from agent.results import Unknown, UnknownReason
 from agent.snapshots import Collector, ServerChange, ServerChangeKind, Snapshot
 
 # The server's clock when the snapshot was taken, its boot and its package database then.
@@ -143,6 +144,24 @@ def test_without_a_permanent_grant_the_snapshot_is_not_trusted(unchanged, collec
     assert change == ServerChange(
         ServerChangeKind.NOT_CONFIRMED, "sshd logins: root required, not allowed"
     )
+
+
+def test_a_fact_accepted_since_means_collecting_again(unchanged, collector):
+    """A server where nothing changes would otherwise never be read for it. One that could not be
+    read is known: asking again would give the same answer."""
+    old, new = (FactSpec(name, "tcp", "23", FactType.BOOLEAN, "open") for name in ("a.x", "a.y"))
+    gone = Unknown("a.x", UnknownReason.ROOT_REQUIRED)
+    before = Snapshot("web1", NOW, missing={"a.x": gone}, state=STATE)
+    collector.catalog.all.return_value = [old]
+    assert changed(unchanged, collector, before) is None
+    unchanged.commands.clear()
+    collector.catalog.all.return_value = [old, new]
+    change = changed(unchanged, collector, before)
+    assert change == ServerChange(ServerChangeKind.NEW_FACTS, "a.y")
+    # The server is not asked: the answer is in the catalog.
+    assert unchanged.commands == []
+    after = Snapshot("web1", NOW, facts={"a.y": False}, missing={"a.x": gone}, state=STATE)
+    assert changed(unchanged, collector, after) is None
 
 
 def test_a_snapshot_without_its_state_is_not_trusted(unchanged, collector):

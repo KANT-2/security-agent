@@ -6,6 +6,7 @@ import stat
 import sys
 import time
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import create_autospec
 
 import asyncssh
@@ -360,6 +361,14 @@ exit 1
 """
 
 
+def _user_namespaces_allowed():
+    limits = ("user/max_user_namespaces", "kernel/unprivileged_userns_clone")
+    paths = [Path("/proc/sys") / limit for limit in limits]
+    return Path("/proc/self/ns/user").exists() and all(
+        int(path.read_text()) for path in paths if path.exists()
+    )
+
+
 def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_path):
     """CHK-01: over SSH, file attributes, sshd's settings and whether services run.
 
@@ -369,7 +378,10 @@ def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_pa
     root = tmp_path / "server"
     server_tree(root)
     etc = root / "etc"
-    openssh.settings("PermitRootLogin no\nMaxAuthTries 3\nX11Forwarding yes\n")
+    openssh.settings(
+        "PermitRootLogin no\nMaxAuthTries 3\nX11Forwarding yes\nLoginGraceTime 2m\n"
+        "Ciphers aes256-ctr,aes128-ctr\n"
+    )
     sudo = SUDO_WITH_RULE.replace("@SSHD@", openssh.sshd)
     sudo = sudo.replace("@CONFIG@", str(openssh.folder / "settings_config"))
     for name, script in (("sudo", sudo), ("systemctl", SYSTEMCTL)):
@@ -380,7 +392,13 @@ def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_pa
         ("sshd.max_auth_tries", FactType.NUMBER, "maxauthtries"),
         ("sshd.x11_forwarding", FactType.BOOLEAN, "x11forwarding"),
         ("sshd.password_authentication", FactType.BOOLEAN, "passwordauthentication"),
+        ("sshd.login_grace_time", FactType.NUMBER, "logingracetime"),
     ]
+    ciphers = FactSpec(
+        "sshd.ciphers", "sshd", "", FactType.TEXT, "ciphers", many=True, reason="r", root=True
+    )
+    sack = FactSpec("tcp_sack", "kernel", "net.ipv4.tcp_sack", FactType.NUMBER, "setting")
+    userns = FactSpec("userns", "kernel", "", FactType.BOOLEAN, "unprivileged_userns")
     facts = [
         FactSpec("app.mode", "file", str(etc / "app.conf"), FactType.NUMBER, key="mode"),
         FactSpec("app.owner", "file", str(etc / "app.conf"), FactType.TEXT, key="owner"),
@@ -396,6 +414,9 @@ def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_pa
             else FactSpec(name, "sshd", "", kind, key=key, root=True)
             for name, kind, key in sshd
         ),
+        ciphers,
+        sack,
+        userns,
     ]
     catalog = create_autospec(FactCatalog, instance=True)
     catalog.all.return_value = facts
@@ -421,6 +442,12 @@ def test_files_settings_and_services_are_read_on_the_test_server(openssh, tmp_pa
         "sshd.max_auth_tries": 3,
         "sshd.x11_forwarding": True,
         "sshd.password_authentication": False,
+        # sshd gives the time in seconds, whatever unit the settings have.
+        "sshd.login_grace_time": 120,
+        "sshd.ciphers": ("aes256-ctr", "aes128-ctr"),
+        # This computer's kernel, as the test server is on it.
+        "tcp_sack": int(Path("/proc/sys/net/ipv4/tcp_sack").read_text()),
+        "userns": _user_namespaces_allowed(),
     }
     calls = (openssh.bin / "sudo-calls").read_text().splitlines()
     assert set(calls) == {"-n -l /usr/sbin/sshd -T", "-n /usr/sbin/sshd -T"}

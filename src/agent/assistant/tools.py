@@ -20,7 +20,7 @@ from agent.checks import (
     CheckStore,
     advisory_ids,
 )
-from agent.probes import SSHD_ALIASES, FactCatalog, FactError, FactSpec, FactType
+from agent.probes import KERNEL_MEANINGS, SSHD_ALIASES, FactCatalog, FactError, FactSpec, FactType
 from agent.remediation import Remediation, RemediationError, format_impact
 from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
@@ -378,6 +378,8 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
         described["choices"] = [c for c in spec.choices if replaced.get(c) not in spec.choices]
     if spec.octal:
         described["meaning"] = "permission bits as a number: 0o640 is 416"
+    if spec.probe == "kernel" and spec.key in KERNEL_MEANINGS:
+        described["meaning"] = KERNEL_MEANINGS[spec.key]
     return described
 
 

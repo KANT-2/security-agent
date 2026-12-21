@@ -10,5 +10,7 @@ class ServerChangeKind(StrEnum):
     PACKAGES_CHANGED = "packages changed"
     # The server started again: the running kernel may be another.
     REBOOTED = "rebooted"
+    # The fact catalog has an entry the snapshot does not know, accepted since it was taken.
+    NEW_FACTS = "new facts"
     # What would tell could not be read, so nothing says the server stayed the same (CHK-04).
     NOT_CONFIRMED = "not confirmed"

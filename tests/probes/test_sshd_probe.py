@@ -155,6 +155,20 @@ def test_several_values_are_read_only_as_many():
     assert read((0, output, ""), many) == ("0.0.0.0:22", "[::]:22")
 
 
+def test_the_names_of_a_list_are_read_apart():
+    """sshd -T prints ciphers and MACs on one line, with commas."""
+    output = "ciphers chacha20-poly1305@openssh.com,aes256-ctr\nbanner a,b\nmacs \n"
+    ciphers, macs, banner = (
+        FactSpec("x", "sshd", "", FactType.TEXT, key, many=True, reason="r", root=True)
+        for key in ("ciphers", "macs", "banner")
+    )
+    assert read((0, output, ""), ciphers) == ("chacha20-poly1305@openssh.com", "aes256-ctr")
+    # A comma in another setting is part of its value.
+    assert read((0, output, ""), banner) == ("a,b",)
+    # sshd always has some MACs, so none is not an answer (CHK-04).
+    assert read((0, output, ""), macs).detail == "sshd gives an empty list"
+
+
 @pytest.mark.parametrize("printed", ["prohibit-password", "without-password"])
 def test_two_names_of_one_setting_are_one_value(printed):
     """CHK-06: OpenSSH up to 10.0 prints the old name, whichever one the settings have."""
