@@ -3,7 +3,7 @@ import { PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
-import { DraftsPage } from '../checks/DraftsPage'
+import { ChecksPage } from '../checks/ChecksPage'
 import { ClassificationsPage } from '../classifications/ClassificationsPage'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
@@ -20,13 +20,13 @@ import { type Route, useRoute } from './useRoute'
 import { Welcome } from './Welcome'
 
 const WIDE = '(min-width: 52rem)'
-const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'drafts']
+const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'checks']
 
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
   user?: PageUser | null
   /**
-   * Whether the page shows the servers, users, classifications and drafts pages and the
+   * Whether the page shows the servers, users, classifications and checks pages and the
    * administrator's decisions.
    */
   admin?: boolean
@@ -118,8 +118,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
-  function showDrafts() {
-    go({ page: 'drafts' })
+  function showChecks() {
+    go({ page: 'checks' })
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
@@ -153,11 +153,11 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             settingsOpen={route.page === 'settings'}
             usersOpen={route.page === 'users'}
             classificationsOpen={route.page === 'classifications'}
-            draftsOpen={route.page === 'drafts'}
+            checksOpen={route.page === 'checks'}
             onSettings={showSettings}
             onUsers={admin ? showUsers : undefined}
             onClassifications={admin ? showClassifications : undefined}
-            onDrafts={admin ? showDrafts : undefined}
+            onChecks={admin ? showChecks : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
             failed={listed.isError ? listed.error.message : null}
@@ -196,8 +196,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             <UsersPage me={user?.login ?? null} />
           ) : route.page === 'classifications' ? (
             <ClassificationsPage />
-          ) : route.page === 'drafts' ? (
-            <DraftsPage />
+          ) : route.page === 'checks' ? (
+            <ChecksPage />
           ) : thread ? (
             <ThreadView
               key={thread.id}

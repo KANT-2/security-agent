@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { type CheckTrial, type CheckTrials, postJson } from '../api/client'
 import { formatTime } from '../chat/resultText'
 import { Verdict } from '../chat/Verdict'
-import { DRAFTS } from './draftsKey'
+import { DRAFTS } from './checkLists'
 import { trialsKey } from './trialsKey'
 
 interface Props {

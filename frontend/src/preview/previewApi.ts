@@ -5,7 +5,7 @@
 
 import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
 import type { ToolOutcome } from '../api/events'
-import { answerDrafts, SOURCE } from './previewDrafts'
+import { answerChecks, SOURCE } from './previewChecks'
 
 type Event = [name: string, data: object, delay?: number]
 
@@ -355,11 +355,11 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
   if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
-  const draft = answerDrafts(path, body)
-  if (draft) {
+  const check = answerChecks(path, body, servers.map((each) => each.name))
+  if (check) {
     if (path.endsWith('/activate')) decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
     if (path.endsWith('/dismiss')) decided = 'Dismiss되었습니다'
-    return json(draft)
+    return json(check)
   }
   if (path.endsWith('/messages')) {
     const id = path.split('/')[3]

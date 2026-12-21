@@ -261,6 +261,7 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("POST", "/api/servers/web1/root/f"),
         ("POST", "/api/servers/web1/sshd-settings"),
         ("GET", "/api/checks/drafts"),
+        ("GET", "/api/checks/in-use"),
         ("GET", "/api/checks/ports/1/trials"),
         ("POST", "/api/checks/ports/1/try"),
         ("POST", "/api/checks/ports/1/activate"),

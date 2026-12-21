@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type CheckDetail, type DraftSummary, getJson } from '../api/client'
 import { ActivationCard } from '../chat/ActivationCard'
 import type { Decision } from '../chat/conversation'
 import { formatTime } from '../chat/resultText'
+import { AdvisoryIds } from './AdvisoryIds'
+import { CHECK_LISTS } from './checkLists'
 import { decideCheck } from './decideCheck'
-import { DRAFTS } from './draftsKey'
 import { tally } from './tally'
 
 /**
@@ -19,7 +20,7 @@ export function DraftRow({ draft, onDecided }: { draft: DraftSummary; onDecided:
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
-  const { name, version, advisories } = draft
+  const { name, version } = draft
   const detail = useQuery({
     queryKey: ['check', name, version],
     queryFn: () => getJson<CheckDetail>(`/api/checks/${encodeURIComponent(name)}/${version}`),
@@ -30,18 +31,18 @@ export function DraftRow({ draft, onDecided }: { draft: DraftSummary; onDecided:
     await decideCheck(name, version, decision)
     onDecided(
       decision.kind === 'server'
-        ? t('drafts.decided.server', { name, version, server: decision.server })
-        : t(`drafts.decided.${decision.kind}`, { name, version }),
+        ? t('checks.applied.server', { name, version, server: decision.server })
+        : t(decision.kind === 'all' ? 'checks.applied.all' : 'drafts.dismissed', { name, version }),
     )
-    await client.invalidateQueries({ queryKey: DRAFTS })
+    await client.invalidateQueries({ queryKey: CHECK_LISTS })
   }
 
   return (
-    <li className="server-row" aria-label={t('drafts.row', { name, version })}>
+    <li className="server-row" aria-label={t('checks.row', { name, version })}>
       <div className="server-head">
         <div className="server-id">
           <code className="server-name">{name}</code>
-          <span className="server-target">{t('drafts.version', { version })}</span>
+          <span className="server-target">{t('checks.version', { version })}</span>
         </div>
         <span className={`classification-status ${draft.needed ? '' : 'classification-status-decided'}`}>
           {draft.needed ? t('drafts.untried') : t('drafts.tried')}
@@ -49,16 +50,9 @@ export function DraftRow({ draft, onDecided }: { draft: DraftSummary; onDecided:
       </div>
       <dl className="classification-facts">
         <div>
-          <dt>{t('drafts.advisories')}</dt>
+          <dt>{t('checks.advisories')}</dt>
           <dd>
-            {advisories.length === 0
-              ? t('drafts.noAdvisories')
-              : advisories.map((id, i) => (
-                  <Fragment key={id}>
-                    {i > 0 && ', '}
-                    <code>{id}</code>
-                  </Fragment>
-                ))}
+            <AdvisoryIds ids={draft.advisories} />
           </dd>
         </div>
         <div>
@@ -87,10 +81,10 @@ export function DraftRow({ draft, onDecided }: { draft: DraftSummary; onDecided:
           />
         ) : detail.isError ? (
           <p role="alert" className="ask-error">
-            {t('drafts.detailFailed', { reason: detail.error.message })}
+            {t('checks.detailFailed', { reason: detail.error.message })}
           </p>
         ) : (
-          <p className="server-key-lead">{t('drafts.detailLoading')}</p>
+          <p className="server-key-lead">{t('checks.detailLoading')}</p>
         )}
       </details>
     </li>
