@@ -4,6 +4,9 @@ import re
 
 _UPSTREAM = re.compile(r"\d+(?:\.\d+)*")
 _PARTS = re.compile(r"[.\-]")
+# What a version before the release adds, such as ~rc1 or beta1. Codenames such as precise and the
+# ~ce~3 of old docker-ce packages are not among them.
+_PRE_RELEASE = re.compile(r"(?<![a-z])(?:alpha|beta|rc|pre|dev)(?![a-z])", re.IGNORECASE)
 
 
 def upstream_version(version: str) -> str:
@@ -11,13 +14,14 @@ def upstream_version(version: str) -> str:
 
     The epoch and the packaging revision after the last `-` go, and so does what a repository
     appends to the upstream version, such as +maria~deb12. Raises ValueError if no version is
-    left.
+    left, and for a version before the release, such as 17~rc1: taken as 17, it would pass for
+    one with the fixes of 17 (CHK-04).
     """
     without_epoch = version.split(":", 1)[1] if re.match(r"\d+:", version) else version
     upstream = without_epoch.rsplit("-", 1)[0]
     found = _UPSTREAM.match(upstream)
-    if found is None:
-        raise ValueError("not an upstream version")
+    if found is None or _PRE_RELEASE.search(upstream, found.end()):
+        raise ValueError("not a released upstream version")
     return found[0]
 
 

@@ -161,7 +161,8 @@ class Collector:
                 packages.extend(plain[:room])
                 unknowns.extend(found.unknowns)
                 kept = [package for package in found.outside if package.plain]
-                outside.extend(kept)
+                outside_room = MOST_PACKAGES - len(outside)
+                outside.extend(kept[:outside_room])
                 named = [k for k in found.kernels or () if is_plain(k, LONGEST_KERNEL)]
                 incomplete = UnknownReason.INCOMPLETE
                 left_out = len(found.packages) - len(plain) + len(found.kernels or ()) - len(named)
@@ -171,7 +172,7 @@ class Collector:
                         f"{left_out} packages have a name, version or place that cannot be used"
                     )
                     unknowns.append(Unknown(collector.label, incomplete, detail))
-                if len(plain) > room:
+                if len(plain) > room or len(kept) > outside_room:
                     detail = f"the server has more than {MOST_PACKAGES} packages"
                     unknowns.append(Unknown(collector.label, incomplete, detail))
                 if found.kernels is not None:

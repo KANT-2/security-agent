@@ -21,8 +21,10 @@ from agent.advisories import (
 )
 from agent.advisories.nvd_feed_file import NvdFeedFile
 from agent.advisories.nvd_matcher import (
+    MOST_PACKAGES,
     NOT_DOWNLOADED,
     OTHER_PRODUCT,
+    TOO_MANY,
     UNCOMPARABLE,
     UNCOMPARABLE_RANGE,
 )
@@ -241,6 +243,71 @@ def test_another_products_vulnerability_in_the_same_record_is_not_about_the_pack
     assert (report.findings, report.unknowns) == ((), ())
 
 
+@pytest.mark.parametrize("vulnerable", [True, False])
+@pytest.mark.parametrize("nodes", [1, 2])
+def test_record_that_needs_another_product_is_open_even_if_that_is_vulnerable_too(
+    nvd, vulnerable, nodes
+):
+    """CHK-04: only both together are affected, and the other product is not checked."""
+    package = _match(end_excluding="1.26.2")
+    other = _match("cpe:2.3:a:php:php:*:*:*:*:*:*:*:*", vulnerable=vulnerable)
+    needs_both = _one(package, other, operator="AND") if nodes == 1 else _running_on(package, other)
+    report = _report(nvd(_cve("CVE-2026-0001", needs_both)), NGINX)
+    assert report.findings == ()
+    assert [u.detail for u in report.unknowns] == [f"{OTHER_PRODUCT}: CVE-2026-0001"]
+
+
+def test_another_product_beside_a_range_that_cannot_be_compared_is_not_the_reason(nvd):
+    record = _cve(
+        "CVE-2026-0001",
+        _one(_match("cpe:2.3:a:php:php:*:*:*:*:*:*:*:*"), _match(end_excluding="1.26.rc1")),
+    )
+    [unknown] = _report(nvd(record), NGINX).unknowns
+    assert unknown.detail == f"{UNCOMPARABLE_RANGE}: CVE-2026-0001"
+
+
+def test_record_of_a_version_before_the_release_is_not_about_the_release(nvd):
+    """NVD lists 1.26.1:rc1 for a flaw the release does not have. `-` is the release itself."""
+    store = nvd(
+        _cve("CVE-2026-0001", _one(_match("cpe:2.3:a:f5:nginx:1.26.1:rc1:*:*:*:*:*:*"))),
+        _cve("CVE-2026-0002", _one(_match("cpe:2.3:a:f5:nginx:1.26.1:-:*:*:*:*:*:*"))),
+    )
+    report = _report(store, NGINX)
+    assert [f.advisory_id for f in report.findings] == ["CVE-2026-0002"]
+    assert report.unknowns == ()
+
+
+@pytest.mark.parametrize("version", ["*", "1.26.1"])
+def test_build_for_another_operating_system_is_not_about_a_linux_server(nvd, version):
+    windows = _match(f"cpe:2.3:a:f5:nginx:{version}:*:*:*:*:windows:*:*")
+    linux = _match(f"cpe:2.3:a:f5:nginx:{version}:*:*:*:*:linux:*:*")
+    report = _report(
+        nvd(_cve("CVE-2026-0001", _one(windows)), _cve("CVE-2026-0002", _one(linux))), NGINX
+    )
+    assert [f.advisory_id for f in report.findings] == ["CVE-2026-0002"]
+    assert report.unknowns == ()
+
+
+def test_installed_version_before_the_release_is_unknown(nvd):
+    """CHK-04: 1.26.2~rc1 taken as 1.26.2 would pass for the version with the fix."""
+    store = nvd(_cve("CVE-2026-0001", _one(_match(end_excluding="1.26.2"))))
+    early = OutsidePackage("dpkg", "nginx", "1.26.2~rc1-1~bookworm", "nginx")
+    report = _report(store, early)
+    assert report.findings == ()
+    assert [u.detail for u in report.unknowns] == [UNCOMPARABLE]
+
+
+def test_a_server_that_names_a_program_over_and_over_does_not_hold_up_the_scan(nvd):
+    """SEC-06: each version is compared with every record, so only so many are."""
+    store = nvd(_cve("CVE-2026-0001", _one(_match(end_excluding="2.0"))))
+    named = [
+        OutsidePackage("dpkg", "nginx", f"1.0.{n}-1", "nginx") for n in range(MOST_PACKAGES + 1)
+    ]
+    report = _report(store, *named)
+    assert len(report.findings) == len(report.nvd_checked) == MOST_PACKAGES
+    assert report.unknowns == (Unknown("NVD packages", UnknownReason.INCOMPLETE, TOO_MANY),)
+
+
 def test_range_that_cannot_be_compared_is_unknown(nvd):
     store = nvd(_cve("CVE-2026-0001", _one(_match(end_excluding="1.26.rc1"))))
     report = _report(store, NGINX)
@@ -383,10 +450,22 @@ def test_every_row_names_products_and_origins():
         ("6:7.4.1-1rl1~bookworm1", "7.4.1"),
         ("3:29.9.3-1.el9", "29.9.3"),
         ("16.0-1PGDG.rhel9", "16.0"),
+        # Not versions before the release: a codename, and docker-ce's versions up to 19.03.
+        ("1:10.4.8+maria~precise", "10.4.8"),
+        ("18.06.1~ce~3-0~debian", "18.06.1"),
+        ("5:19.03.15~3-0~debian-buster", "19.03.15"),
     ],
 )
 def test_upstream_version_drops_the_epoch_and_what_the_repository_adds(version, upstream):
     assert upstream_version(version) == upstream
+
+
+@pytest.mark.parametrize(
+    "version", ["17~rc1-1.pgdg120+1", "5:28.0.0~rc.1-1~debian.12~bookworm", "17beta1-1PGDG.rhel9"]
+)
+def test_version_before_the_release_has_no_upstream_version_to_compare(version):
+    with pytest.raises(ValueError):
+        upstream_version(version)
 
 
 @pytest.mark.parametrize(

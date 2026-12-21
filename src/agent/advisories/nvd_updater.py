@@ -25,6 +25,8 @@ class NvdUpdater:
     modified file, unless the data is older than the modified file covers or was kept in an
     earlier format: then the year files again. A file whose .meta SHA-256 is the one written
     before is not downloaded. Raises AdvisoryError if anything fails; the earlier data is kept.
+    Updates run one at a time: a scan that starts during the first download waits for it, and
+    then finds nothing to download.
     """
 
     def __init__(
@@ -36,9 +38,14 @@ class NvdUpdater:
         self.client = client
         self.store = store
         self.now = now
+        self._running = asyncio.Lock()
 
     async def update(self) -> list[str]:
         """Bring the data up to date. Returns the names of the feeds that were downloaded."""
+        async with self._running:
+            return await self._update()
+
+    async def _update(self) -> list[str]:
         started = self.now()
         state = self.store.state()
         wipe = state is not None and state[1] != FORMAT

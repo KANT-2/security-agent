@@ -118,6 +118,19 @@ def test_first_update_downloads_every_year_and_the_changes(store):
     assert store.state() == (NOW, FORMAT)
 
 
+def test_an_update_during_another_waits_and_downloads_nothing_again(store):
+    """Two scans can start on the first day: the files are 266MB, and one write locks the data."""
+    nvd = FakeNvd(**_years(**{"2024": [_cve("CVE-2024-0001")]}), modified=[])
+    updater = _updater(nvd, store)
+
+    async def both():
+        return await asyncio.gather(updater.update(), updater.update())
+
+    first, second = asyncio.run(both())
+    assert (len(first), second) == (26, [])
+    assert len(nvd.downloads()) == 26
+
+
 def test_requests_name_only_the_feed(store):
     nvd = FakeNvd(**_years(), modified=[])
     _update(nvd, store)
@@ -236,6 +249,10 @@ def test_data_of_an_earlier_format_is_downloaded_again_from_nothing(store):
         (
             "cpe:2.3:a:f5:nginx_open_source:1.25.0:*:*:*:*:*:*:*",
             Cpe("a", "f5", "nginx_open_source", "1.25.0"),
+        ),
+        (
+            "cpe:2.3:a:docker:docker:17.03.0:rc1:*:*:community:windows:*:*",
+            Cpe("a", "docker", "docker", "17.03.0", "rc1", "windows"),
         ),
         ("cpe:2.3:a:vendor\\:x:pro\\\\duct:2:*", Cpe("a", "vendor\\:x", "pro\\\\duct", "2")),
         (LINUX, Cpe("o", "linux", "linux_kernel", "-")),
