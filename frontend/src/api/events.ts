@@ -7,8 +7,6 @@ export interface ActivationRequest {
   check: string
   version: number
   source: string
-  /** The server the draft was tried on. */
-  server: string
 }
 
 export interface QuestionOption {

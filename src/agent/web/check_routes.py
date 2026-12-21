@@ -3,22 +3,25 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from agent.application import Application
-from agent.checks import Check, UnusualCharacter
+from agent.checks import Check, CheckTrial, UnusualCharacter
 from agent.users import User
 from agent.web.activation_scope import ActivationScope
 from agent.web.check_detail import CheckDetail
 from agent.web.check_summary import CheckSummary
+from agent.web.check_trials import CheckTrials
 from agent.web.example_summary import ExampleSummary
 from agent.web.page_access import PageAccess
 from agent.web.replaced_version import ReplacedVersion
+from agent.web.server_choice import ServerChoice
 
 
 def check_router(application: Application, access: PageAccess | None = None) -> APIRouter:
     """Checks and their activation (SRV-04).
 
-    Every user may read checks, as a conversation shows the ones the model wrote. Activating,
-    dismissing and deactivating are the administrator's decisions: administrators only, recorded
-    with who made them (WEB-01). No tool of the model reaches them, and resuming a conversation
+    Every user may read checks, as a conversation shows the ones the model wrote. Trying one on a
+    server, activating, dismissing and deactivating are the administrator's: administrators only,
+    recorded with who did it (WEB-01). Verdicts of a trial go to them alone, never into a
+    conversation (AGT-04). No tool of the model reaches them, and resuming a conversation
     does not stand for them. Without `access` the page is in development.
     """
     router = APIRouter(prefix="/api/checks", tags=["checks"])
@@ -81,6 +84,20 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
             unusual_characters=UnusualCharacter.find_in(check.source),
             examples=examples,
         )
+
+    @router.get("/{name}/{version}/trials", dependencies=[Depends(page.admin)])
+    def show_trials(name: str, version: int) -> CheckTrials:
+        return CheckTrials(
+            needed=checks.needs_trial(name, version), trials=checks.trials(name, version)
+        )
+
+    @router.post("/{name}/{version}/try")
+    def try_check(name: str, version: int, choice: ServerChoice, admin: Actor) -> CheckTrial:
+        """Run it on the latest snapshot of a server, without connecting (SRV-04).
+
+        `tried_at` is null if it could not run: that does not count as having seen it.
+        """
+        return application.try_check(name, version, choice.server, actor=admin)
 
     @router.post("/{name}/{version}/activate")
     def activate_check(

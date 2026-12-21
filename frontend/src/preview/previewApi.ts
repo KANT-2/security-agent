@@ -93,6 +93,9 @@ const DETAIL = {
   ],
 }
 
+/** What the administrator saw of the draft, the latest on each server. */
+let trials: { result: { server: string } }[] = []
+
 let decided = '결정하지 않았습니다'
 
 // A made-up public line, as the agent shows for a key it made (#115). mail1 stands for a server
@@ -379,6 +382,23 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
   if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
   if (path === '/api/checks/telnet_open/2') return json(DETAIL)
+  if (path === '/api/checks/telnet_open/2/trials') return json({ needed: trials.length === 0, trials })
+  if (path === '/api/checks/telnet_open/2/try') {
+    // mail1 was never collected, so there is nothing to judge.
+    const server = String(body.server)
+    const never = server === 'mail1'
+    const status = never ? 'unknown' : server === 'web1' ? 'vulnerable' : 'ok'
+    const { check_results, collected_at } = report(server, [['telnet_open', 2, status]])
+    const unknown = never ? { subject: 'snapshot', reason: 'not collected', detail: '' } : null
+    const trial = {
+      result: { ...check_results[0], unknown },
+      applies: true,
+      collected_at: never ? null : collected_at,
+      tried_at: never ? null : new Date().toISOString(),
+    }
+    if (!never) trials = [...trials.filter((seen) => seen.result.server !== server), trial]
+    return json(trial)
+  }
   if (path === '/api/checks/telnet_open/2/activate') {
     decided = body.server ? `${body.server}에 적용되었습니다` : '모든 서버에 적용되었습니다'
     return json({ ...DETAIL, activation: 'active' })
@@ -471,7 +491,7 @@ function firstTurn(): Event[] {
       'activation_request',
       {
         requests: [
-          { id: crypto.randomUUID(), type: 'activation', check: 'telnet_open', version: 2, source: SOURCE, server: 'web1' },
+          { id: crypto.randomUUID(), type: 'activation', check: 'telnet_open', version: 2, source: SOURCE },
           {
             id: crypto.randomUUID(),
             type: 'question',

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,14 +13,16 @@ from agent.checks import (
     CheckError,
     CheckExample,
     CheckStore,
+    CheckTrial,
 )
 from agent.packages import Inventory, Package
-from agent.results import Status
+from agent.results import CheckResult, Status, Unknown, UnknownReason
 from agent.servers import Server, ServerStore
 from agent.snapshots import Snapshot
 from agent.users import UserStore
 
 ACTIVE = ActivationState.ACTIVE
+COLLECTED_AT = datetime(2026, 12, 21, 5, 6, tzinfo=UTC)
 EXAMPLES = (
     CheckExample(
         Status.VULNERABLE,
@@ -51,7 +54,16 @@ def store(database, servers):
 
 
 def _save(store, name="ports", author=Author.MODEL, source="v"):
-    return store.save(Check(name, source, author), EXAMPLES if author is Author.MODEL else ())
+    """Save a version. One by the model is tried on a server too, so that it can be activated."""
+    saved = store.save(Check(name, source, author), EXAMPLES if author is Author.MODEL else ())
+    if author is Author.MODEL:
+        store.save_trial(_trial(saved))
+    return saved
+
+
+def _trial(check, server="db1", status=Status.OK, unknown=None, **fields):
+    result = CheckResult(server, check.name, status, "", unknown, check.version)
+    return CheckTrial(result, collected_at=COLLECTED_AT, **fields)
 
 
 def _active(store, server):
@@ -224,6 +236,9 @@ def test_unknown_versions_are_refused(store):
         lambda: store.activation("nope", 1),
         lambda: store.activate("nope", 1),
         lambda: store.dismiss("nope", 1),
+        lambda: store.trials("nope", 1),
+        lambda: store.needs_trial("nope", 1),
+        lambda: store.save_trial(_trial(Check("nope", "v", Author.MODEL, 1))),
     ):
         with pytest.raises(CheckError, match="No such version"):
             call()
@@ -236,6 +251,8 @@ def test_unknown_versions_are_refused(store):
         "DELETE FROM checks",
         "UPDATE check_examples SET expected = 'ok'",
         "DELETE FROM check_activation_events",
+        "UPDATE check_trials SET status = 'ok'",
+        "DELETE FROM check_trials",
         "DELETE FROM check_activations",
         "UPDATE check_activations SET version = 2",
         "UPDATE check_activations SET name = 'other'",
@@ -307,6 +324,7 @@ def test_vulnerabilities_stay_with_the_version_that_names_them(store):
     """CHK-03: each way of reading a check has them, each once and in order."""
     model = Check("grace", "v1", Author.MODEL, advisories=("CVE-2", "CVE-1", "CVE-2"))
     saved = store.save(model, EXAMPLES)
+    store.save_trial(_trial(saved))
     store.activate("grace", 1)
     store.save(Check("grace", "v2", Author.MODEL), EXAMPLES)
 
@@ -332,3 +350,75 @@ def test_a_check_names_as_many_vulnerabilities_as_a_person_can_read(store):
     assert len(store.save(Check("a", "v", Author.ADMIN, advisories=ids[1:])).advisories) == 50
     with pytest.raises(CheckError, match="at most 50"):
         store.save(Check("a", "v", Author.ADMIN, advisories=ids))
+
+
+def test_draft_nobody_saw_the_verdict_of_is_not_activated(store):
+    """SRV-04: on one server or all, and after a dismissal. Each version needs its own."""
+    first = store.save(Check("ports", "one", Author.MODEL), EXAMPLES)
+    store.dismiss("ports", 1)
+    for server in (None, "web1"):
+        with pytest.raises(CheckError, match="has seen its verdict") as refused:
+            store.activate("ports", 1, server)
+        assert refused.value.code == "check_not_tried"
+    assert store.needs_trial("ports", 1) and store.trials("ports", 1) == []
+
+    # One server is enough for the others, and unknown is a verdict too.
+    unread = Unknown("sshd.port", UnknownReason.ROOT_REQUIRED, "/etc/ssh/sshd_config")
+    store.save_trial(_trial(first, "db1", Status.UNKNOWN, unread))
+    assert not store.needs_trial("ports", 1)
+    store.activate("ports", 1, "web1")
+    assert _active(store, "web1") == [("ports", 1)]
+
+    store.save(Check("ports", "two", Author.MODEL), EXAMPLES)
+    with pytest.raises(CheckError, match="has seen its verdict"):
+        store.activate("ports", 2, "web1")
+
+
+@pytest.mark.parametrize("why", ["never collected", "failed"])
+def test_run_that_judged_nothing_is_not_a_verdict_seen(store, why):
+    check = store.save(Check("ports", "v", Author.MODEL), EXAMPLES)
+    reason = UnknownReason.NOT_COLLECTED if why == "never collected" else UnknownReason.CHECK_FAILED
+    trial = _trial(check, status=Status.UNKNOWN, unknown=Unknown("snapshot", reason))
+    if why == "never collected":
+        trial = replace(trial, collected_at=None)
+    with pytest.raises(CheckError, match="did not run"):
+        store.save_trial(trial)
+    assert store.needs_trial("ports", 1)
+
+
+def test_latest_verdict_on_each_server_is_told_as_it_was_seen(store, database):
+    admin = UserStore(database).create_admin("admin").id
+    check = store.save(Check("ports", "v", Author.MODEL), EXAMPLES)
+    unread = Unknown("sshd.port", UnknownReason.TIMED_OUT, "10 seconds")
+    store.save_trial(_trial(check, "web1", Status.VULNERABLE), actor=admin)
+    latest = store.save_trial(_trial(check, "web1", Status.UNKNOWN, unread, applies=False))
+    other = store.save_trial(_trial(check, "db1"))
+    assert store.trials("ports", 1) == [other, latest]
+    assert latest.tried_at is not None and latest.result.unknown == unread
+    with database.transaction() as connection:
+        rows = connection.execute("SELECT actor_id FROM check_trials ORDER BY id").fetchall()
+    assert rows == [(admin,), (None,), (None,)]
+
+
+def test_verdict_seen_on_a_server_that_was_unregistered_does_not_count(store, servers):
+    """One registered later under its name is another server (#38)."""
+    _save(store)
+    servers.remove("db1")
+    servers.add(_server("db1"))
+    assert store.trials("ports", 1) == [] and store.needs_trial("ports", 1)
+
+
+def test_version_in_use_can_be_applied_to_more_servers_without_another_trial(store, servers):
+    """It was approved already, as is one activated before trials were kept."""
+    _save(store)
+    store.activate("ports", 1, "web1")
+    servers.remove("db1")
+    assert store.trials("ports", 1) == [] and not store.needs_trial("ports", 1)
+    servers.add(_server("app1"))
+    store.activate("ports", 1, "app1")
+    assert _active(store, "app1") == [("ports", 1)]
+
+
+def test_check_by_an_administrator_needs_no_trial(store):
+    _save(store, "admin_check", Author.ADMIN)
+    assert not store.needs_trial("admin_check", 1)

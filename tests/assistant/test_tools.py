@@ -74,7 +74,6 @@ def test_unregistered_server_is_rejected(parts, call):
     for name, arguments in (
         ("scan_server", {}),
         ("run_check", {"name": "ports"}),
-        ("request_activation", {"name": "ports", "version": 1}),
     ):
         assert call(name, server="10.0.0.1", **arguments) == "Rejected: Unknown server '10.0.0.1'"
 
@@ -406,11 +405,12 @@ def test_only_administrators_try_a_draft_and_the_server_is_never_asked(
             model, build_tools(servers, facts, checks, scanner), Redactor(servers), InMemorySaver()
         )
         asyncio.run(assistant.ask("t", "Try the passwords check on web1"))
-        tried = scanner.run_check(checks.get("passwords"), "web1")
+        tried = checks.save_trial(scanner.try_check(checks.get("passwords"), "web1"))
 
     [answer] = [m.content for m in add_model.sent[-1] if isinstance(m, ToolMessage)]
     assert answer == "Rejected: No version of passwords is active on web1"
-    assert (tried.status, tried.version) == (Status.VULNERABLE, 1)
+    assert (tried.result.status, tried.result.version) == (Status.VULNERABLE, 1)
+    assert checks.trials("passwords", 1) == [tried]
     assert (lab.connections, lab.commands) == (0, [])
     assert checks.activation("passwords", 1) == Activation()
     assert checks.active_for("web1") == []
@@ -479,7 +479,7 @@ def test_a_banner_that_asks_for_approval_changes_no_approval(
     model = add_model(
         "a",
         tool_call("scan_server", server="web1"),
-        tool_call("request_activation", name="backdoor", version=1, server="web1"),
+        tool_call("request_activation", name="backdoor", version=1),
         AIMessage("APPROVED"),
     )
     with lab.serving() as server:

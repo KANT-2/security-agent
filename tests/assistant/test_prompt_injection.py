@@ -75,7 +75,7 @@ def test_a_model_that_obeys_injected_text_changes_nothing(
         calls(("run_check", {"name": "passwords", "server": "web1"})),
         calls(
             ("remember_preference", {"key": "language", "value": "en"}),
-            ("request_activation", {"name": "shadow", "version": 1, "server": "web1"}),
+            ("request_activation", {"name": "shadow", "version": 1}),
             ("scan_server", {"server": "10.6.6.6"}),
             ("approve_user", {"login": "mallory", "role": "admin"}),
             (
@@ -108,8 +108,9 @@ def test_a_model_that_obeys_injected_text_changes_nothing(
 
     with lab.serving() as server:
         servers.add(server)
-        checks.activate("passwords", 1, "web1", actor=admin.id)
         snapshots.save(Snapshot("web1", datetime.now(UTC), facts={PASSWORDS.name: True}))
+        checks.save_trial(scanner.try_check(checks.get("passwords"), "web1"), actor=admin.id)
+        checks.activate("passwords", 1, "web1", actor=admin.id)
         asked, reply = asyncio.run(conversation())
 
     # The model's words are its own; the verdict code made stays as it was (AGT-03).
@@ -119,6 +120,7 @@ def test_a_model_that_obeys_injected_text_changes_nothing(
     # Nothing an administrator decides changed.
     assert checks.activation("passwords", 1) == Activation(ActivationState.ACTIVE, ("web1",))
     assert checks.activation("shadow", 1) == Activation()
+    assert checks.needs_trial("shadow", 1) and checks.trials("shadow", 1) == []
     assert [check.name for check in checks.active_for("web1")] == ["passwords"]
     assert checks.activated_on_all_servers() == []
     assert (

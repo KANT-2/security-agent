@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from agent.access import RootRequest
 from agent.advisories import NVD, AdvisoryError, AdvisoryUpdater, nvd_product
-from agent.checks import Check, CheckLanguage
+from agent.checks import Check, CheckLanguage, CheckTrial
 from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan.evaluator import Evaluator
@@ -99,22 +99,34 @@ class Scanner:
         """Run one version of a check, active or not, on the latest snapshot of a server.
 
         It never connects, so an administrator can try a draft before activating it (SRV-04). The
-        model may run active versions only (AGT-04). Raises CheckError if the check is about
-        vulnerabilities and matching finds none of them there (CHK-03).
+        model may run active versions only (AGT-04).
         """
-        [result] = self.check_report(check, server_name).check_results
-        return result
+        return self.try_check(check, server_name).result
 
-    def check_report(self, check: Check, server_name: str) -> ServerReport:
-        """What run_check finds, as a report that says it is of this check alone, with the time of
-        the snapshot (CHK-04). It raises as run_check does."""
+    def try_check(self, check: Check, server_name: str) -> CheckTrial:
+        """What run_check finds, for an administrator who decides on the check (SRV-04).
+
+        It runs whatever matching finds, and tells whether it would run there once active.
+        """
         server = self.servers.get(server_name)
         snapshot = self.snapshots.latest(server.name)
         if snapshot is None:
-            unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
-            result = CheckResult(
-                server.name, check.name, Status.UNKNOWN, unknown=unknown, version=check.version
-            )
+            return CheckTrial(_never_collected(check, server.name))
+        applies, _ = self.evaluator.applies(check, snapshot)
+        return CheckTrial(self.evaluator.run(check, snapshot), applies, snapshot.collected_at)
+
+    def check_report(self, check: Check, server_name: str) -> ServerReport:
+        """The verdict of a check on the latest snapshot of a server, for the model, which may run
+        active versions only (AGT-04).
+
+        The report says it is of this check alone, with the time of the snapshot (CHK-04). It
+        never connects. Raises CheckError if the check is about vulnerabilities and matching finds
+        none of them there, as a scan would not run it either (CHK-03).
+        """
+        server = self.servers.get(server_name)
+        snapshot = self.snapshots.latest(server.name)
+        if snapshot is None:
+            result = _never_collected(check, server.name)
             return ServerReport(server.name, check_results=(result,), only_checks=True)
         return ServerReport(
             server.name,
@@ -181,6 +193,11 @@ class Scanner:
             return ServerReport(
                 snapshot.server, unknowns=(unknown,), collected_at=snapshot.collected_at
             )
+
+
+def _never_collected(check: Check, server: str) -> CheckResult:
+    unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
+    return CheckResult(server, check.name, Status.UNKNOWN, unknown=unknown, version=check.version)
 
 
 def _failed(server: str, at: datetime, error: Exception) -> Snapshot:

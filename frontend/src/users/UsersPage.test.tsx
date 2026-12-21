@@ -94,9 +94,10 @@ it('opens the users page from the sidebar for an administrator', async () => {
 })
 
 it('shows requests to ordinary users as the administrator deciding', async () => {
-  const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'telnet', version: 2, source: 'port 23', server: 'web1' }
+  const request: ActivationRequest = { id: 'a1', type: 'activation', check: 'telnet', version: 2, source: 'port 23' }
   const detail = { name: 'telnet', version: 2, author: 'model', activation: 'draft', source: 'port 23', replaces: null, advisories: [], unusual_characters: [], examples: [] }
-  vi.stubGlobal('fetch', vi.fn(async () => json(detail)))
+  const fetch = vi.fn(async (_path: string) => json(detail))
+  vi.stubGlobal('fetch', fetch)
   show(
     <>
       <ActivationCard request={request} decision="pending" canDecide={false} onDecide={async () => {}} />
@@ -111,6 +112,8 @@ it('shows requests to ordinary users as the administrator deciding', async () =>
   )
   expect(screen.getByText('관리자가 정합니다. 정하기 전까지 이 점검은 초안으로 남습니다.')).toBeInTheDocument()
   expect(screen.getByText('관리자가 정합니다')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /적용/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /적용|돌려 보기/ })).toBeNull()
+  // Verdicts of drafts are the administrator's alone: not even asked for (AGT-04).
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/checks/telnet/2'])
   expect(screen.queryByRole('button', { name: /이번만|계속|거부/ })).toBeNull()
 })

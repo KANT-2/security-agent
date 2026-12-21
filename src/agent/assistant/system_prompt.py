@@ -88,8 +88,8 @@ TOOL_RULES = {
         "draft: an administrator tries it before activating it."
     ),
     "request_activation": (
-        "Ask for activation of a draft on the server the user asked about. Never say a check is "
-        "active unless a tool said so."
+        "Ask for activation of a draft. The administrator tries it on a server first and chooses "
+        "where it applies. Never say a check is active unless a tool said so."
     ),
     "propose_fact": (
         "Propose a fact when a check needs one that list_facts does not have, and say why in "

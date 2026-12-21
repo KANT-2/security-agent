@@ -359,6 +359,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/checks/{name}/{version}/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show Trials */
+        get: operations["show_trials_api_checks__name___version__trials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/checks/{name}/{version}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Check
+         * @description Run it on the latest snapshot of a server, without connecting (SRV-04).
+         *
+         *     `tried_at` is null if it could not run: that does not count as having seen it.
+         */
+        post: operations["try_check_api_checks__name___version__try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/checks/{name}/{version}/activate": {
         parameters: {
             query?: never;
@@ -922,6 +961,42 @@ export interface components {
             activation: string;
         };
         /**
+         * CheckTrial
+         * @description What an administrator saw of a version on the latest snapshot of a server (SRV-04).
+         *
+         *     One is needed before a version the model wrote is activated. Only administrators see them: a
+         *     model that saw verdicts of its drafts could spell out a snapshot's values (AGT-04).
+         *
+         *     `applies` tells whether the check would run on the server once active: not if it is about
+         *     vulnerabilities that matching finds none of there (CHK-03). It was run all the same, to show
+         *     what it makes of a real server. `collected_at` is the snapshot's time, or None if the server
+         *     was never collected. `tried_at` is None until CheckStore.save_trial keeps it.
+         */
+        CheckTrial: {
+            result: components["schemas"]["CheckResult"];
+            /**
+             * Applies
+             * @default true
+             */
+            applies: boolean;
+            /** Collected At */
+            collected_at?: string | null;
+            /** Tried At */
+            tried_at?: string | null;
+        };
+        /**
+         * CheckTrials
+         * @description What administrators saw of a version, the latest on each server (SRV-04).
+         *
+         *     `needed` tells that nobody has yet and it cannot be activated before.
+         */
+        CheckTrials: {
+            /** Needed */
+            needed: boolean;
+            /** Trials */
+            trials: components["schemas"]["CheckTrial"][];
+        };
+        /**
          * ClassificationDetail
          * @description One vulnerability: where it stands, the answer an administrator set, and every attempt
          *     since it was last asked again, oldest first (classification-admin-api.md).
@@ -1390,6 +1465,14 @@ export interface components {
             receiving: boolean;
             /** Paused */
             paused: boolean;
+        };
+        /**
+         * ServerChoice
+         * @description One registered server, by its name (SEC-02).
+         */
+        ServerChoice: {
+            /** Server */
+            server: string;
         };
         /**
          * ServerForm
@@ -2301,6 +2384,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_trials_api_checks__name___version__trials_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckTrials"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    try_check_api_checks__name___version__try_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckTrial"];
                 };
             };
             /** @description Validation Error */

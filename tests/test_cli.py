@@ -20,12 +20,20 @@ from agent.advisories import AdvisoryError, OsvClient
 from agent.application import Application
 from agent.assistant import PostedResult
 from agent.assistant.task_agent import ANSWER_TOOL
-from agent.checks import Activation, ActivationState, Author, Check, CheckExample, CheckStore
+from agent.checks import (
+    Activation,
+    ActivationState,
+    Author,
+    Check,
+    CheckExample,
+    CheckStore,
+    CheckTrial,
+)
 from agent.models import PROVIDERS, available_providers
 from agent.notify import Delivery
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.remediation import Impact, Restart, ServerImpact
-from agent.results import FixStatus, Status, UnknownError, UnknownReason
+from agent.results import CheckResult, FixStatus, Status, Unknown, UnknownError, UnknownReason
 from agent.scan import scheduled_scan
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
@@ -116,6 +124,8 @@ def test_new_server_is_asked_about_each_check_applied_to_all_servers(
     monkeypatch.setattr("agent.checks.check_store._NAME", re.compile(r".*", re.DOTALL))
     for name in ("ports", "telnet\x1b[2J"):
         app.checks.save(Check(name, "v", Author.MODEL), [example])
+        seen = CheckResult("db1", name, Status.OK, version=1)
+        app.checks.save_trial(CheckTrial(seen, collected_at=datetime.now(UTC)))
         app.checks.activate(name, 1)
     app.checks.save(Check("drafted", "v", Author.MODEL), [example])
     asked = []
@@ -824,6 +834,13 @@ def test_advisories_only_does_not_collect(app, run):
     app.scheduled_scan.run.assert_awaited_once_with(["email"], collect=False)
 
 
+SEEN = CheckTrial(
+    CheckResult("db1", "ports", Status.VULNERABLE, version=2),
+    applies=False,
+    collected_at=datetime(2026, 12, 21, 5, 6, tzinfo=UTC),
+)
+
+
 @pytest.fixture
 def checks(app, monkeypatch):
     store = create_autospec(CheckStore, instance=True)
@@ -834,6 +851,8 @@ def checks(app, monkeypatch):
     store.activation.return_value = Activation(ActivationState.ACTIVE, ("db1",))
     snapshot = Snapshot("example", datetime.now(UTC), facts={"sshd.port": 22, "shadow.mode": 0o640})
     store.examples.return_value = [CheckExample(Status.VULNERABLE, snapshot)]
+    store.trials.return_value = [SEEN]
+    store.needs_trial.return_value = False
     monkeypatch.setattr(app, "checks", store)
     mode = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
     monkeypatch.setattr(app.facts, "all", lambda: [mode])
@@ -881,6 +900,46 @@ def test_check_is_shown_with_where_it_runs(run, capsys, checks):
     assert "\nRuns on every server it is active on, patched ones too\n" in shown
     only = "runs only where matching finds CVE-2024-1086 or CVE-2024-6387"
     assert f"\n  Version 1 {only}\n" in shown
+
+
+def test_verdicts_seen_are_shown_before_activating(run, capsys, checks):
+    """SRV-04, CHK-03: with the snapshot's time, and that it would not run there."""
+    assert run("check", "show", "ports", "2") == 0
+    assert (
+        "\nVerdicts on servers, as administrators tried it:\n"
+        "  db1: vulnerable on the snapshot of 2026-12-21 05:06 UTC but matching finds none of its"
+        " vulnerabilities there, so it would not run\n"
+    ) in capsys.readouterr().out
+    checks.trials.return_value = []
+    assert run("check", "show", "ports", "2") == 0
+    assert capsys.readouterr().out.endswith("\nNot tried on any server\n")
+
+
+def test_check_nobody_tried_is_not_activated(run, monkeypatch, capsys, checks):
+    """SRV-04: told before the question is asked, with what to run."""
+    checks.needs_trial.return_value = True
+    monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("asked")))
+    assert run("check", "activate", "ports", "2", "--all") == 1
+    assert "vuln-agent check try ports 2 --server NAME" in capsys.readouterr().err
+    checks.activate.assert_not_called()
+
+
+def test_trial_of_a_check_is_kept_only_if_it_ran(app, run, monkeypatch, capsys, checks):
+    """SRV-04: a run that judged nothing does not count as having seen it."""
+    trial = create_autospec(app.scanner.try_check, return_value=SEEN)
+    monkeypatch.setattr(app.scanner, "try_check", trial)
+    checks.save_trial.side_effect = lambda seen, actor: seen
+    assert run("check", "try", "ports", "2", "--server", "db1") == 0
+    assert capsys.readouterr().out.startswith("db1: vulnerable on the snapshot of 2026-12-21")
+    checks.save_trial.assert_called_once_with(SEEN, actor=None)
+
+    unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
+    trial.return_value = CheckTrial(CheckResult("db1", "ports", Status.UNKNOWN, unknown=unknown))
+    assert run("check", "try", "ports", "2", "--server", "db1") == 1
+    shown = capsys.readouterr()
+    assert shown.out == "db1: unknown because of snapshot (not collected)\n"
+    assert "does not count" in shown.err
+    checks.save_trial.assert_called_once()
 
 
 def test_activation_is_confirmed(run, monkeypatch, capsys, checks):

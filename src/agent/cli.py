@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import difflib
 import sys
+from datetime import UTC
 from pathlib import Path
 
 import uvicorn
@@ -14,7 +15,7 @@ from agent.access import HostKey, render_sudo_rules
 from agent.advisories import AdvisoryError
 from agent.application import Application
 from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
-from agent.checks import Check, CheckError, UnusualCharacter
+from agent.checks import Check, CheckError, CheckTrial, UnusualCharacter
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.remediation import RemediationError, format_impact
@@ -95,12 +96,26 @@ async def show_check(app: Application, args: argparse.Namespace) -> None:
     _print_check(app, args.name, args.version)
 
 
+async def try_check(app: Application, args: argparse.Namespace) -> None:
+    """Show the verdict of a version on a server, which activating it needs (SRV-04)."""
+    trial = app.try_check(args.name, args.version, args.server)
+    print(_describe_trial(trial))
+    if not trial.ran:
+        raise CheckError("The check could not run, so this does not count as having seen it")
+
+
 async def activate_check(app: Application, args: argparse.Namespace) -> None:
     # Only a registered server can be named (SEC-02).
     server = app.servers.get(args.server).name if args.server else None
     where = server or "all servers"
     # The administrator sees the check before deciding (SRV-04).
     _print_check(app, args.name, args.version)
+    if app.checks.needs_trial(args.name, args.version):
+        # The store refuses it too. Told before the question, not after the answer.
+        raise CheckError(
+            "It has to be tried on a server first: vuln-agent check try"
+            f" {_shown(args.name)} {args.version} --server NAME"
+        )
     if input(f"Activate it on {where}? [yes/no] ").strip().lower() != "yes":
         raise CheckError("The activation was not confirmed")
     app.checks.activate(args.name, args.version, server)
@@ -383,6 +398,26 @@ def _print_check(app: Application, name: str, version: int) -> None:
             for p in example.snapshot.inventory.packages
         ]
         print(f"  {example.expected}: {', '.join(facts + packages) or 'nothing'}")
+    if trials := app.checks.trials(name, version):
+        print("Verdicts on servers, as administrators tried it:")
+        for trial in trials:
+            print(f"  {_describe_trial(trial)}")
+    else:
+        print("Not tried on any server")
+
+
+def _describe_trial(trial: CheckTrial) -> str:
+    """One line on what a version made of a server (SRV-04)."""
+    result, unknown = trial.result, trial.result.unknown
+    parts = [f"{result.server}: {result.status}"]
+    if unknown is not None:
+        why = f"{unknown.reason}, {unknown.detail}" if unknown.detail else str(unknown.reason)
+        parts.append(f"because of {unknown.subject} ({why})")
+    if trial.collected_at is not None:
+        parts.append(f"on the snapshot of {trial.collected_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC")
+    if not trial.applies:
+        parts.append("but matching finds none of its vulnerabilities there, so it would not run")
+    return _shown(" ".join(parts))
 
 
 def _where_it_runs(check: Check) -> str:
@@ -437,6 +472,8 @@ def build_parser() -> argparse.ArgumentParser:
     actions = check.add_subparsers(required=True, metavar="ACTION")
     actions.add_parser("list", help="list every version").set_defaults(handler=list_checks)
     show = actions.add_parser("show", help="show a version, its changes and its examples")
+    trial = actions.add_parser("try", help="see its verdict on a server's latest snapshot")
+    trial.add_argument("--server", required=True, help="the registered server to judge")
     activate = actions.add_parser("activate", help="apply a version written by the model")
     scope = activate.add_mutually_exclusive_group(required=True)
     scope.add_argument("--all", action="store_true", help="apply to all servers")
@@ -446,6 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
     deactivate.add_argument("--server", help="default: everywhere")
     for action, handler in (
         (show, show_check),
+        (trial, try_check),
         (activate, activate_check),
         (dismiss, dismiss_check),
         (deactivate, deactivate_check),

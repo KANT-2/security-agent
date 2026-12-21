@@ -91,5 +91,8 @@ def test_by_itself_it_runs_only_there_too_and_says_why_not(evaluator):
         " matching found none of it on web1"
     )
     failed = Unknown("packages", UnknownReason.COLLECTION_FAILED)
+    assert evaluator.applies(GRACE, _snapshot(AFFECTED)) == (True, True)
+    assert evaluator.applies(GRACE, _snapshot(PATCHED)) == (False, True)
+    assert evaluator.applies(GRACE, _snapshot(None, failed)) == (False, False)
     with pytest.raises(CheckError, match="could not check everything"):
         evaluator.run_if_found(GRACE, _snapshot(None, failed))

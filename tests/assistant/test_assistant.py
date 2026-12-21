@@ -59,7 +59,7 @@ REQUEST = AIMessage(
     tool_calls=[
         {
             "name": "request_activation",
-            "args": {"name": "ports", "version": 2, "server": "web1"},
+            "args": {"name": "ports", "version": 2},
             "id": "1",
         }
     ],
@@ -114,7 +114,6 @@ def test_activation_request_waits_for_the_administrator(start, checks, add_model
         "check": "ports",
         "version": 2,
         "source": "source",
-        "server": "web1",
     }
     checks.get.assert_called_with("ports", 2)
 
@@ -136,7 +135,7 @@ def test_model_learns_what_the_administrator_decided(start, checks, add_model):
 def test_several_activation_requests_in_one_turn(start, checks, add_model):
     checks.get.side_effect = lambda name, version: Check(name, "source", Author.MODEL, version)
     calls = [
-        {"name": "request_activation", "args": {"name": n, "version": 1, "server": "web1"}, "id": n}
+        {"name": "request_activation", "args": {"name": n, "version": 1}, "id": n}
         for n in ("ports", "banner")
     ]
     assistant = start(add_model("a", AIMessage("", tool_calls=calls), AIMessage("Both drafts")))
@@ -214,7 +213,7 @@ def test_root_and_activation_requests_keep_the_order_of_their_calls(
     calls = [
         {
             "name": "request_activation",
-            "args": {"name": "ports", "version": 2, "server": "web1"},
+            "args": {"name": "ports", "version": 2},
             "id": "1",
         },
         {"name": "scan_server", "args": {"server": "web1"}, "id": "2"},
@@ -719,7 +718,6 @@ def test_streamed_activation_request_waits_for_the_administrator(start, checks, 
         "check": "ports",
         "version": 2,
         "source": "source",
-        "server": "web1",
     }
     resumed = events(assistant.stream_resume("t"))
     assert resumed[0] == StreamEvent(

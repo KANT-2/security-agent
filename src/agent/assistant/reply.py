@@ -9,7 +9,7 @@ class Reply:
     """An answer, or requests the administrator has to decide on before `Assistant.resume`.
 
     Each request has an `id` to answer it by and a `type`. An "activation" request also has check,
-    version, source and server (SRV-04); the model may ask for several in one turn. The field keeps
+    version and source (SRV-04); the model may ask for several in one turn. The field keeps
     its name, though a request of another type, such as a question, comes in it too.
 
     `reports` are the verdicts the tools made in this run. Show them apart from the text: they come

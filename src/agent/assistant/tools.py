@@ -91,12 +91,12 @@ def build_tools(
         return await _reported(_run(name, server))
 
     @tool
-    async def request_activation(name: str, version: int, server: str) -> str:
-        """Ask the administrator to activate a version of a check on a server.
+    async def request_activation(name: str, version: int) -> str:
+        """Ask the administrator to activate a version of a check.
 
-        The administrator decides; you cannot.
+        The administrator tries it on a server, decides, and chooses the servers; you cannot.
         """
-        return await _answer(_request(name, version, server))
+        return await _answer(_request(name, version))
 
     @tool
     async def propose_fact(
@@ -163,11 +163,10 @@ def build_tools(
         check = checks.active(name, servers.get(server).name)
         return await asyncio.to_thread(scanner.check_report, check, server)
 
-    async def _request(name: str, version: int, server: str) -> str:
+    async def _request(name: str, version: int) -> str:
         # The version is fixed by the caller: on resume this runs again, and the latest version
         # may then be another one than the administrator saw.
         check = checks.get(name, version)
-        server = servers.get(server).name
         if check.author is not Author.MODEL:
             return f"{name} was written by an administrator and needs no activation"
         interrupt(
@@ -176,7 +175,6 @@ def build_tools(
                 "check": check.name,
                 "version": check.version,
                 "source": check.source,
-                "server": server,
             }
         )
         # The answer is ignored: the decision is read from the store (SRV-04, SEC-06).
