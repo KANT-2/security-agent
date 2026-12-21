@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { CircleCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ClassificationSummary, getJson } from '../api/client'
@@ -46,7 +47,12 @@ export function ClassificationsPage() {
         <h2 id="classification-list">{t('classifications.listTitle')}</h2>
         {/* Always there, so what is put in it is read out. */}
         <p ref={said} role="status" tabIndex={-1} className="ask-outcome ask-outcome-applied classification-notice">
-          {notice?.text}
+          {notice && (
+            <>
+              <CircleCheck size={16} aria-hidden="true" />
+              <span>{notice.text}</span>
+            </>
+          )}
         </p>
         {rows.isPending && <p className="page-note">{t('classifications.loading')}</p>}
         {rows.isError && (

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, CircleAlert, History, UserRoundCheck } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type AttemptSummary, type ClassificationDetail, type ClassificationSummary, getJson } from '../api/client'
@@ -31,11 +31,13 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
         <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
         {t('classifications.details')}
       </summary>
-      {detail.isSuccess ? (
+      <div className="classification-panel">
+        {detail.isSuccess ? (
         <>
           {decision && (
             <section aria-labelledby={decisionTitle}>
               <h3 id={decisionTitle} className="classification-subtitle">
+                <UserRoundCheck size={15} aria-hidden="true" />
                 {t('classifications.decisionTitle')}
               </h3>
               <dl className="classification-facts">
@@ -56,6 +58,7 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
           )}
           <section aria-labelledby={attemptsTitle}>
             <h3 id={attemptsTitle} className="classification-subtitle">
+              <History size={15} aria-hidden="true" />
               {t('classifications.attemptsTitle')}
             </h3>
             {attempts.length === 0 ? (
@@ -73,13 +76,15 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
           </section>
         </>
       ) : detail.isError ? (
-        <p role="alert" className="ask-error">
-          {t('classifications.detailFailed', { reason: detail.error.message })}
+        <p role="alert" className="ask-error classification-outcome">
+          <CircleAlert size={15} aria-hidden="true" />
+          <span>{t('classifications.detailFailed', { reason: detail.error.message })}</span>
         </p>
       ) : (
         <p className="server-key-lead">{t('classifications.detailLoading')}</p>
       )}
-      <ClassificationControls row={row} onNotice={onNotice} />
+        <ClassificationControls row={row} onNotice={onNotice} />
+      </div>
     </details>
   )
 }
@@ -94,7 +99,7 @@ function Attempt({ attempt }: { attempt: AttemptSummary }) {
     attempt.current ? t('classifications.current') : t('classifications.earlier'),
   ]
   return (
-    <li className="classification-attempt">
+    <li className="classification-attempt" data-kind={attempt.kind} data-current={attempt.current}>
       <p className="classification-attempt-head">{head.filter(Boolean).join(' · ')}</p>
       {attempt.kind === 'error' && (
         <p className="classification-attempt-error">

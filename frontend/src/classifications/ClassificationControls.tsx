@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { CircleAlert, PenLine, RotateCcw } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ClassificationSummary, type DecisionSummary, postEmpty, postJson, type Triage } from '../api/client'
@@ -100,6 +101,7 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
       {decidable ? (
         <form aria-labelledby={decideTitle} onSubmit={(event) => void decide(event)}>
           <h3 id={decideTitle} className="classification-subtitle">
+            <PenLine size={15} aria-hidden="true" />
             {t('classifications.decideTitle')}
           </h3>
           <div className="options classification-options" role="group" aria-labelledby={decideTitle}>
@@ -143,8 +145,9 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
       ) : (
         <p className="server-key-lead">{t('classifications.noEvent')}</p>
       )}
-      <section aria-labelledby={askTitle}>
+      <section aria-labelledby={askTitle} className="classification-ask-again">
         <h3 id={askTitle} className="classification-subtitle">
+          <RotateCcw size={15} aria-hidden="true" />
           {t('classifications.askAgainTitle')}
         </h3>
         <p className="server-key-lead">{t('classifications.askAgainLead')}</p>
@@ -156,7 +159,8 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
       </section>
       {failure && (
         <p role="alert" className="ask-error classification-outcome">
-          {failure}
+          <CircleAlert size={15} aria-hidden="true" />
+          <span>{failure}</span>
         </p>
       )}
     </div>

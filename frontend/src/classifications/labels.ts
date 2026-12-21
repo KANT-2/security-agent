@@ -1,8 +1,19 @@
 import type { TFunction } from 'i18next'
-import type { ClassificationSummary, Triage } from '../api/client'
+import { Bot, Braces, CircleAlert, CircleDashed, CircleHelp, type LucideIcon, UserRoundCheck } from 'lucide-react'
+import type { ClassificationStatus, ClassificationSummary, Triage } from '../api/client'
 
 /** The three answers, in the order of the design (event-classification.md). */
 export const TRIAGES: readonly Triage[] = ['matching_is_enough', 'check_needed', 'no_further_check']
+
+/** One icon for where a vulnerability stands, always beside its words: colour is never all of it. */
+export const STATUS_ICONS: Record<ClassificationStatus, LucideIcon> = {
+  decided: UserRoundCheck,
+  answered: Bot,
+  by_code: Braces,
+  needs_person: CircleAlert,
+  unclassified: CircleHelp,
+  not_asked: CircleDashed,
+}
 
 const CATEGORIES = ['new', 'kev', 'malicious'] as const
 
