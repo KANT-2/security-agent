@@ -78,6 +78,15 @@ class NvdStore:
             ).fetchone()
         return row is not None
 
+    def get(self, record: str) -> NvdRecord | None:
+        """The kept record of this id, or None if none is kept (AGT-05, #108)."""
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT id, last_modified, data FROM nvd_cves WHERE id = ? AND data IS NOT NULL",
+                (record,),
+            ).fetchone()
+        return None if row is None else _record(*row)
+
     def find(self, vendor: str, product: str) -> list[NvdRecord]:
         """The kept records with a vulnerable application CPE of this vendor and product."""
         with self._read() as connection:

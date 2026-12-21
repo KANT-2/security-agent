@@ -13,6 +13,7 @@ from agent.advisories.affected_range import AffectedRange
 from agent.advisories.cpe import Cpe
 from agent.advisories.kev_client import KevClient
 from agent.advisories.kev_store import KevStore
+from agent.advisories.nvd_advisory import nvd_advisory
 from agent.advisories.nvd_client import NvdClient
 from agent.advisories.nvd_configuration import NvdConfiguration
 from agent.advisories.nvd_cpe_match import NvdCpeMatch
@@ -49,5 +50,6 @@ __all__ = [
     "NvdStore",
     "NvdUpdater",
     "OsvClient",
+    "nvd_advisory",
     "nvd_product",
 ]

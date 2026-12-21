@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었다. 새 취약점 분류(AGT-05)에 NVD 발견을 넣는 것은 아직이다 |
+| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었고, NVD 발견을 새 취약점 분류(AGT-05)에 넣었다 |
 | 관련 이슈 | #108, #13 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -228,9 +228,19 @@ CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CP
 
 ### 남은 것
 
-- 새 취약점 분류(AGT-05)에 NVD 발견을 넣는 것. 지금은 분류가 OSV 레코드만 읽어, NVD 발견은 분류에서 빠진다(보고서와 알림에는 나온다). 분류가 NVD의 CVE 설명을 읽게 해야 한다.
 - 시험용 SSH 서버에 nginx.org 패키지를 두는 시험. 테스트는 인터넷 없이 돌아야 해서, 저장소 판정은 `apt-cache policy` 출력으로 시험했다.
 - `/opt`의 경로 이름에서 버전을 읽는 3단계.
+
+## 분류에 넣기 (AGT-05)
+
+2단계에서는 분류가 OSV 기록만 읽어서, NVD 발견은 분류에서 조용히 빠졌다(보고서와 알림에는 나왔다). #108 댓글로 방법을 여쭙고 시작했다 (2026-12-21).
+
+- **기록:** 분류할 취약점은 `AdvisoryEvent.from_reports`가 고르고, 발견마다 `pick_record`로 기록을 찾는다. 둘에 선택 인자 `nvd: NvdStore | None`을 더했다. ecosystem이 `NVD`인 발견은 `NvdStore.get`으로 CVE 번호의 기록을 읽는다. 분류 명령(`ClassificationJob`)과 관리자의 **분류** 화면이 같은 저장소를 넘겨, 둘이 같은 기록으로 같은 질문을 만든다.
+- **분류용 기록(`nvd_advisory`):** 번호는 CVE 번호, 별칭은 없다. ecosystem은 `NVD`, 패키지는 보고서의 패키지 이름(예: `nginx`)이고 NVD의 제품 이름이 아니다. 요약은 NVD의 영어 설명, 공개 시각은 NVD의 `published`다. NVD는 시간대 없이 UTC로 쓰므로 UTC로 읽고, 읽을 수 없으면 공개 시각이 없는 것으로 본다(새 것이 아니다).
+- **모델로 가는 것:** 지금처럼 번호, 별칭, ecosystem, 패키지, 요약만 간다. CPE와 버전 범위, 서버 이름과 판은 가지 않는다 (SEC-04). 설명은 OSV 요약과 같은 외부 입력으로 다룬다 (SEC-06).
+- **새 것과 KEV:** OSV와 같다. 공개 시각이 `VULN_AGENT_NEW_SINCE`보다 뒤면 새 것, CVE 번호가 KEV 목록에 있으면 KEV다.
+- **OSV와 함께 나온 CVE:** 같은 CVE가 배포판 패키지(OSV)와 NVD에서 함께 나오면 번호 하나로 묶고 OSV 기록을 쓴다. 장소를 ecosystem 이름순으로 보면 `Debian`에서는 OSV가 먼저지만 `Ubuntu`, `Red Hat`에서는 `NVD`가 먼저라, 서버 배포판에 따라 질문이 달라진다. 그래서 `NVD` 장소는 맨 뒤에 본다.
+- **자료가 없을 때:** NVD 자료를 받지 않았거나 기록이 없으면 OSV에서 철회된 기록처럼 빠지기만 하고 오류는 내지 않는다. 발견은 보고서와 알림에 그대로 있다.
 
 ## 참고
 

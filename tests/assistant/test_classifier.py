@@ -7,7 +7,7 @@ from unittest.mock import create_autospec
 from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
-from agent.advisories import Advisory, AdvisoryStore, AffectedRange
+from agent.advisories import NVD, Advisory, AdvisoryStore, AffectedRange
 from agent.assistant import (
     AttemptHistory,
     ClassificationAnswer,
@@ -128,6 +128,34 @@ def test_nothing_about_the_servers_reaches_the_model(add_model, tmp_path):
     assert "Heap overflow in the TLS parser" in sent
     for private in ("prod-db-7", "3.0.11", "3.0.13", "/srv/app"):
         assert private not in sent
+
+
+def test_nothing_about_the_servers_reaches_the_model_from_nvd(add_model, tmp_path, nvd_store):
+    """#108, SEC-04: of an NVD finding, the model gets the CVE, NVD's description and the
+    package's name, but no server name, version or CPE range."""
+    nvd = nvd_store(("CVE-2026-50", "2026-12-01T00:00:00.000", "Overflow in mp4."))
+    found = Finding(
+        "prod-web-3", "CVE-2026-50", NVD, "nginx", "1.24.0-1~bookworm", FixStatus.UPSTREAM, "1.24.1"
+    )
+    made = AdvisoryEvent.from_reports(
+        KIND,
+        [ServerReport("prod-web-3", (found,))],
+        stored(tmp_path),
+        is_new=lambda advisory: True,
+        in_kev=lambda advisory: False,
+        nvd=nvd,
+    )
+    assert ids_of(made.new) == ["CVE-2026-50"]
+    classify(add_model("a", answer()), History(), made)
+    sent = sent_text(add_model)
+    assert "Overflow in mp4." in sent
+    assert '\\"package\\": \\"nginx\\"' in sent or '"package": "nginx"' in sent
+    for private in ("prod-web-3", "1.24.0", "1.24.1", "cpe:2.3"):
+        assert private not in sent
+
+
+def ids_of(advisories):
+    return [advisory.id for advisory in advisories]
 
 
 def test_only_the_answer_tool_is_offered(add_model):

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from agent.advisories import Advisory, AdvisoryStore
+from agent.advisories import NVD, Advisory, AdvisoryStore, nvd_advisory
 from agent.results import Finding, FixStatus, ServerReport
 from agent.scan import AdvisoryEvent, AdvisoryEventKind, AffectedPackage, pick_record
 
@@ -71,13 +71,14 @@ def report(server, *advisory_ids):
     return ServerReport(server, tuple(finding(server, a) for a in advisory_ids))
 
 
-def event(store, *reports, kind=AdvisoryEventKind.ADVISORIES_CHANGED, new=NEW, kev=KEV):
+def event(store, *reports, kind=AdvisoryEventKind.ADVISORIES_CHANGED, new=NEW, kev=KEV, nvd=None):
     return AdvisoryEvent.from_reports(
         kind,
         reports,
         store,
         is_new=lambda advisory: advisory.id in new,
         in_kev=lambda advisory: advisory.id in kev,
+        nvd=nvd,
     )
 
 
@@ -311,3 +312,87 @@ def test_a_record_in_two_packages_is_picked_by_the_first_package(store):
         made = event(store, *reports, new={"CVE-2026-9"})
         assert [record.summary for record in made.new] == ["From libssl3"]
         assert pick_record(store, "CVE-2026-9", made.affected) == made.new[0]
+
+
+# NVD's findings (#108): software of other repositories, matched against NVD's records.
+
+
+def nvd_report(server, *advisory_ids):
+    return ServerReport(
+        server,
+        tuple(finding(server, a, "nginx", NVD, version="1.24.0-1~bookworm") for a in advisory_ids),
+    )
+
+
+def test_an_nvd_finding_takes_the_nvd_record(store, nvd_store):
+    """#108: what NVD found is classified too, from NVD's description and publication date."""
+    nvd = nvd_store(("CVE-2026-50", "2026-12-01T08:30:00.000", "A flaw in mp4."))
+    made = event(store, nvd_report("web1", "CVE-2026-50"), new={"CVE-2026-50"}, nvd=nvd)
+    assert made.new == (
+        Advisory(
+            "CVE-2026-50",
+            NVD,
+            "nginx",
+            summary="A flaw in mp4.",
+            published=datetime(2026, 12, 1, 8, 30, tzinfo=UTC),
+        ),
+    )
+    assert [(p.server, p.ecosystem, p.package) for p in made.affected] == [("web1", NVD, "nginx")]
+
+
+def test_new_and_kev_are_told_by_the_nvd_record(store, nvd_store):
+    nvd = nvd_store(
+        ("CVE-2026-50", "2026-12-20T00:00:00.000", "New."),
+        ("CVE-2020-50", "2020-01-01T00:00:00.000", "Old, in KEV."),
+        ("CVE-2020-51", "2020-01-01T00:00:00.000", "Old."),
+    )
+    since = datetime(2026, 12, 1, tzinfo=UTC)
+    made = AdvisoryEvent.from_reports(
+        AdvisoryEventKind.ADVISORIES_CHANGED,
+        [nvd_report("web1", "CVE-2026-50", "CVE-2020-50", "CVE-2020-51")],
+        store,
+        is_new=lambda advisory: advisory.published is not None and advisory.published > since,
+        in_kev=lambda advisory: advisory.id == "CVE-2020-50",
+        nvd=nvd,
+    )
+    assert ids(made.new) == ["CVE-2026-50"]
+    assert ids(made.kev) == ["CVE-2020-50"]
+
+
+def test_an_nvd_finding_without_nvd_data_is_left_out(store, nvd_store):
+    """Without the store, or without the record, it is left out as a withdrawn record is. It is
+    still in the report and the alert."""
+    reports = (nvd_report("web1", "CVE-2026-50"), report("web1", "CVE-2026-1"))
+    assert ids(event(store, *reports, new={"CVE-2026-50", "CVE-2026-1"}).new) == ["CVE-2026-1"]
+    empty = nvd_store()
+    made = event(store, *reports, new={"CVE-2026-50", "CVE-2026-1"}, nvd=empty)
+    assert ids(made.new) == ["CVE-2026-1"]
+
+
+@pytest.mark.parametrize("release", ["Debian:12", "Ubuntu:22.04"])
+def test_a_cve_found_by_osv_and_nvd_takes_the_osv_record(store, nvd_store, release):
+    """The same question on every distribution: NVD sorts after Debian but before Ubuntu."""
+    keep(store, Advisory("CVE-2026-60", release, "nginx", summary="From OSV"))
+    nvd = nvd_store(("CVE-2026-60", "2026-12-01T00:00:00.000", "From NVD"))
+    reports = (
+        nvd_report("web1", "CVE-2026-60"),
+        ServerReport("db1", (finding("db1", "CVE-2026-60", "nginx", release),)),
+    )
+    made = event(store, *reports, new={"CVE-2026-60"}, nvd=nvd)
+    assert [record.summary for record in made.new] == ["From OSV"]
+    assert pick_record(store, "CVE-2026-60", made.affected, nvd=nvd) == made.new[0]
+    nvd_only = made.affected_by("CVE-2026-60")[1:]
+    assert [p.ecosystem for p in nvd_only] == [NVD]
+    assert pick_record(store, "CVE-2026-60", nvd_only, nvd=nvd).summary == "From NVD"
+
+
+def test_nvd_time_without_a_zone_is_utc_and_an_unreadable_one_is_none(nvd_store):
+    nvd = nvd_store(
+        ("CVE-2026-50", "2026-12-01T08:30:00.000", "A."),
+        ("CVE-2026-51", "", "B."),
+    )
+    assert nvd_advisory(nvd.get("CVE-2026-50"), "nginx").published == datetime(
+        2026, 12, 1, 8, 30, tzinfo=UTC
+    )
+    assert nvd_advisory(nvd.get("CVE-2026-51"), "nginx").published is None
+    assert nvd.get("CVE-2026-52") is None

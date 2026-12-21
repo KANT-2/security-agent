@@ -2,7 +2,14 @@ import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 
-from agent.advisories import Advisory, AdvisoryError, AdvisoryStore, KevClient, KevStore
+from agent.advisories import (
+    Advisory,
+    AdvisoryError,
+    AdvisoryStore,
+    KevClient,
+    KevStore,
+    NvdStore,
+)
 from agent.assistant.check_writer import CheckWriter
 from agent.assistant.check_writing_message import check_writing_message
 from agent.assistant.check_writing_outcome import CheckWritingOutcome
@@ -38,6 +45,7 @@ class ClassificationJob:
        again without connecting (Scanner.reevaluate, CHK-06).
     2. Code chooses the vulnerabilities to ask about and records the event (#63): those found
        that were published after `since`, and those in KEV, MAL- records too (12/16, #49).
+       Findings NVD gave are read from `nvd`, by NVD's publication date and CVE id (#108).
     3. The classifier asks the model about each, as many as its round may (#66).
     4. The writer has the model write a check for those that need one, as drafts, at most as many
        as its limit. None of them judges anything until an administrator activates it (SRV-04).
@@ -65,6 +73,7 @@ class ClassificationJob:
         recipients: Callable[[], Sequence[int]],
         notifications: NotificationLog | None = None,
         writer: CheckWriter | None = None,
+        nvd: NvdStore | None = None,
     ) -> None:
         self.servers = servers
         self.scanner = scanner
@@ -77,6 +86,7 @@ class ClassificationJob:
         self.recipients = recipients
         self.notifications = notifications
         self.writer = writer
+        self.nvd = nvd
 
     def can_tell(self, channels: Sequence[str]) -> bool:
         """Whether anyone would hear of the result, as for the scheduled scan (OPS-01)."""
@@ -114,6 +124,7 @@ class ClassificationJob:
             self.advisories,
             is_new=is_new,
             in_kev=in_kev,
+            nvd=self.nvd,
         )
         self.events.add(event)
         classified = await self.classifier.classify(event)

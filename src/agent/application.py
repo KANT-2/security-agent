@@ -238,6 +238,7 @@ class Application:
             self.result_recipients,
             self.notifications,
             writer,
+            self.nvd,
         )
 
     async def classify(

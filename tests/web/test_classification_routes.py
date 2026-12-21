@@ -12,7 +12,7 @@ from unittest.mock import create_autospec
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.advisories import Advisory
+from agent.advisories import NVD, Advisory, nvd_advisory
 from agent.application import Application
 from agent.assistant import (
     ClassificationAnswer,
@@ -254,6 +254,23 @@ def test_an_administrator_sets_the_answer_with_the_data_it_was_set_on(
     assert decision.data_fingerprint == ClassificationRequest.about(STUCK).data_fingerprint
     listed = {item["advisory_id"]: item for item in client.get("/api/classifications").json()}
     assert listed["CVE-2026-2"]["status"] == "decided"
+
+
+def test_an_answer_on_a_vulnerability_nvd_found_is_set_on_the_nvd_record(
+    client, application, admin, nvd_store
+):
+    """#108: a vulnerability found through NVD is read from NVD's data, as the event took it, so
+    the answer keeps the data it was set on."""
+    nvd_store(("CVE-2026-50", "2026-12-01T00:00:00.000", "Overflow in mp4."))
+    record = nvd_advisory(application.nvd.get("CVE-2026-50"), "nginx")
+    found = AffectedPackage(record.id, "web1", NVD, "nginx", "1.24.0-1~bookworm")
+    application.advisory_events.add(AdvisoryEvent(KIND, (record,), affected=(found,)))
+    response = client.post(
+        "/api/classifications/CVE-2026-50/decision", json={"triage": "check_needed"}
+    )
+    assert response.status_code == 200
+    decision = application.classifications.decision("CVE-2026-50")
+    assert decision.data_fingerprint == ClassificationRequest.about(record).data_fingerprint
 
 
 def test_an_answer_on_data_that_did_not_change_is_not_marked(client, recorded):
