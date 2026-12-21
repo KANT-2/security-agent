@@ -40,12 +40,15 @@ check would tell more than matching versions, a check is written as a draft.
 
 - `vuln-agent web` does it every 24 hours unless the administrator set another interval, but only
   once the administrator set both the model for automatic tasks and the date after which a
-  vulnerability counts as new. Without them it does not run.
+  vulnerability counts as new. Without them it does not run. Like the scheduled scan, it waits
+  while nobody would hear of its result.
 - Its result is posted in the same **에이전트** conversation, to the same users. A run that had
-  nothing new to ask posts nothing. A run that failed is posted too.
+  nothing new to ask posts nothing, unless there is a problem to tell, such as vulnerability data
+  that could not be updated. A run that failed is posted too.
 - The message is written by code. A written check is only a draft: it does not run in scheduled
   scans until an administrator activates it, and its verdict on the servers is shown to
-  administrators only.
+  administrators only. They read the drafts, try them on a server and decide on them on
+  **점검 초안** in the sidebar, which only administrators see.
 
 ## Turn receiving results on or off
 
@@ -81,7 +84,9 @@ its settings file (`.env`). There is no screen for them.
    The names are `email`, `slack`, `webhook` and `console`. The scheduled scan and the daily
    classification both tell these channels. Empty means results go only to the **에이전트**
    conversation.
-3. `VULN_AGENT_SCAN_HOURS` sets the hours between scans. Empty means 3.
+3. `VULN_AGENT_SCAN_HOURS` sets the hours between scans. Empty means 3. The classification of new
+   vulnerabilities runs once `VULN_AGENT_TASK_MODEL` and `VULN_AGENT_NEW_SINCE` (a date such as
+   `2026-12-01`) are set, and `VULN_AGENT_CLASSIFY_HOURS` sets its hours. Empty means 24.
 4. Restart `vuln-agent web`. It reads these settings when it starts, and does not start if a
    named channel is missing a setting.
 
