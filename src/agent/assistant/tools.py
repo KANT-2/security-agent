@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Awaitable, Sequence
 from typing import Any
 
@@ -9,8 +10,17 @@ from langgraph.types import interrupt
 
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
-from agent.checks import Author, Check, CheckError, CheckExample, CheckStore, advisory_ids
-from agent.probes import FactCatalog, FactError, FactSpec, FactType
+from agent.checks import (
+    Activation,
+    ActivationState,
+    Author,
+    Check,
+    CheckError,
+    CheckExample,
+    CheckStore,
+    advisory_ids,
+)
+from agent.probes import SSHD_ALIASES, FactCatalog, FactError, FactSpec, FactType
 from agent.remediation import Remediation, RemediationError, format_impact
 from agent.results import ServerReport, Status, format_report
 from agent.scan import Scanner
@@ -59,6 +69,21 @@ def build_tools(
         return await _reported(_scan(server))
 
     @tool
+    async def list_checks() -> list[dict[str, Any]]:
+        """List the checks: the latest version of each, and the versions active on a server.
+
+        Drafts are included. No verdicts.
+        """
+        return await asyncio.to_thread(_checks)
+
+    @tool
+    async def read_check(name: str, version: int | None = None) -> str:
+        """Read the source, the examples and the vulnerabilities of a check. The latest version
+        unless another is given. The examples are made up, not from a server. No verdicts.
+        """
+        return await _answer(asyncio.to_thread(_read, name, version))
+
+    @tool
     async def write_check(
         name: str,
         source: str,
@@ -69,8 +94,8 @@ def build_tools(
         """Save a new version of a check, written in the check language, as a draft.
 
         A name has letters, digits, dots, hyphens and underscores, such as telnet-open.
-        Each example is a made-up snapshot: {"facts": {name: value}, "packages": [{"ecosystem",
-        "name", "version"}]}. The check must find the vulnerable example and pass the safe one.
+        Each example is a made-up snapshot: {"facts": {name: value}}. The check must find the
+        vulnerable example and pass the safe one.
         If the condition matters only with certain vulnerabilities, give their ids in advisories,
         such as ["CVE-2024-6387"]: the check then runs only on servers where matching finds one of
         them. Without ids it runs on every server it is activated on, patched ones too.
@@ -117,6 +142,27 @@ def build_tools(
         return await _answer(
             _propose(name, probe, subject, value_type, key, parser, choices, reason)
         )
+
+    def _checks() -> list[dict[str, Any]]:
+        every = checks.all()
+        latest = {check.name: check.version for check in every}
+        listed = []
+        for check in every:
+            activation = checks.activation(check.name, check.version)
+            if check.version == latest[check.name] or activation.state is ActivationState.ACTIVE:
+                listed.append(_summary(check, activation))
+        return listed
+
+    def _read(name: str, version: int | None) -> str:
+        # Never what administrators saw when they tried it (AGT-04).
+        check = checks.get(name, version)
+        found = _summary(check, checks.activation(check.name, check.version))
+        found["source"] = check.source
+        found["examples"] = [
+            {"expected": str(example.expected), "facts": dict(example.snapshot.facts)}
+            for example in checks.examples(check.name, check.version)
+        ]
+        return json.dumps(found, ensure_ascii=False, indent=1)
 
     async def _scan(server: str) -> ServerReport:
         [report] = await scanner.scan([server])
@@ -206,6 +252,8 @@ def build_tools(
             list_servers,
             list_facts,
             scan_server,
+            list_checks,
+            read_check,
             write_check,
             run_check,
             request_activation,
@@ -306,6 +354,17 @@ def guide_tool(guides: GuideBook) -> BaseTool:
     return reading
 
 
+def _summary(check: Check, activation: Activation) -> dict[str, Any]:
+    """A version of a check as the model sees it in a list."""
+    return {
+        "name": check.name,
+        "version": check.version,
+        "written_by": str(check.author),
+        "state": str(activation),
+        "advisories": list(check.advisories),
+    }
+
+
 def _describe(spec: FactSpec) -> dict[str, Any]:
     """A fact as the model sees it. The shape is `value_type`, as propose_fact names it.
 
@@ -314,7 +373,9 @@ def _describe(spec: FactSpec) -> dict[str, Any]:
     """
     described: dict[str, Any] = {"name": spec.name, "value_type": spec.type, "many": spec.many}
     if spec.choices:
-        described["choices"] = list(spec.choices)
+        # A name the probe replaces is never collected, so comparing with it would find nothing.
+        replaced = SSHD_ALIASES.get(spec.key, {}) if spec.probe == "sshd" else {}
+        described["choices"] = [c for c in spec.choices if replaced.get(c) not in spec.choices]
     if spec.octal:
         described["meaning"] = "permission bits as a number: 0o640 is 416"
     return described

@@ -31,7 +31,7 @@ class CheckExample:
         so a check cannot pass its examples by comparing with values real snapshots never hold.
         """
         if not isinstance(data, Mapping) or not set(data) <= {"facts", "packages"}:
-            raise CheckError("An example has only facts and packages")
+            raise CheckError('An example has only facts and packages: {"facts": {name: value}}')
         given = data.get("facts", {})
         if not isinstance(given, Mapping) or not all(isinstance(name, str) for name in given):
             raise CheckError("Example facts must map fact names to values")

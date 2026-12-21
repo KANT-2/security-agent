@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
@@ -32,6 +34,13 @@ ALL_TOOLS = [
 
 def test_every_tool_of_the_assistant_has_a_rule():
     assert sorted(tool.name for tool in ALL_TOOLS) == sorted(TOOL_RULES)
+
+
+def test_every_tool_has_a_name_on_the_screen():
+    """The page shows what the assistant did by these, in the user's language (WEB-01)."""
+    words = Path(__file__).parents[2] / "frontend/src/i18n/ko.json"
+    named = json.loads(words.read_text(encoding="utf-8"))["tools"]
+    assert sorted(named) == sorted(TOOL_RULES)
 
 
 def test_a_tool_without_a_rule_is_rejected():

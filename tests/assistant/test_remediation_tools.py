@@ -103,9 +103,11 @@ def test_agent_tools_can_run_install_or_restart_nothing(tmp_path, database, monk
     assert sorted(built["tools"]) == [
         "explain_impact",
         "get_runbook",
+        "list_checks",
         "list_facts",
         "list_servers",
         "propose_fact",
+        "read_check",
         "request_activation",
         "run_check",
         "scan_server",

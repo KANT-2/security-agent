@@ -3,7 +3,14 @@ from html import escape
 
 from langchain_core.tools import BaseTool
 
-from agent.assistant.system_prompt import GUIDE_TOOL, ROLE, TASK_ROLE, TOOL_RULES
+from agent.assistant.check_writing_guide import CHECK_WRITING_GUIDE
+from agent.assistant.system_prompt import (
+    GUIDE_TOOL,
+    ROLE,
+    TASK_ROLE,
+    TOOL_RULES,
+    WRITE_TOOL,
+)
 from agent.assistant.visible_text import visible_text
 
 
@@ -21,6 +28,8 @@ class PromptBuilder:
 
     With the read_guide tool come the names and descriptions of the guides it reads (#113), at
     the end of section 2. They change only when the code is deployed.
+
+    With the write_check tool comes the check language (AGT-01), after the rules of the tools.
 
     Memory and summary are data, wrapped in tags the model is told not to obey (SEC-06). The
     tools share their rules with the conversation; a task without tools has no tool section.
@@ -61,6 +70,8 @@ class PromptBuilder:
             sections = [f"{TASK_ROLE}\nThe task:\n{self._instructions}\n"]
             if rules:
                 sections.append(f"When to use the tools:\n{rules}\n")
+        if WRITE_TOOL in self._rules:
+            sections.append(CHECK_WRITING_GUIDE)
         if memory:
             settings = "\n".join(f"{key}={value}" for key, value in memory.items())
             sections.append(_data("memory", f"The user's answer settings:\n{settings}"))
