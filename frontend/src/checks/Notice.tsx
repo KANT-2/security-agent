@@ -1,3 +1,4 @@
+import { CircleCheck } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 /**
@@ -12,7 +13,12 @@ export function Notice({ text }: { text: string | null }) {
   }, [text])
   return (
     <p ref={said} role="status" tabIndex={-1} className="ask-outcome ask-outcome-applied classification-notice">
-      {text}
+      {text && (
+        <>
+          <CircleCheck size={16} aria-hidden="true" />
+          <span>{text}</span>
+        </>
+      )}
     </p>
   )
 }

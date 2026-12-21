@@ -33,56 +33,56 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
       </summary>
       <div className="classification-panel">
         {detail.isSuccess ? (
-        <>
-          {decision && (
-            <section aria-labelledby={decisionTitle}>
-              <h3 id={decisionTitle} className="classification-subtitle">
-                <UserRoundCheck size={15} aria-hidden="true" />
-                {t('classifications.decisionTitle')}
-              </h3>
-              <dl className="classification-facts">
-                <div>
-                  <dt>{t('classifications.answer')}</dt>
-                  <dd>{t(`classifications.triage.${decision.triage}`)}</dd>
-                </div>
-                <div>
-                  <dt>{t('classifications.decidedBy')}</dt>
-                  <dd>{decision.decided_by}</dd>
-                </div>
-                <div>
-                  <dt>{t('classifications.decidedAt')}</dt>
-                  <dd>{formatTime(decision.at, i18n.language)}</dd>
-                </div>
-              </dl>
-            </section>
-          )}
-          <section aria-labelledby={attemptsTitle}>
-            <h3 id={attemptsTitle} className="classification-subtitle">
-              <History size={15} aria-hidden="true" />
-              {t('classifications.attemptsTitle')}
-            </h3>
-            {attempts.length === 0 ? (
-              <p className="server-key-lead">{t('classifications.noAttempts')}</p>
-            ) : (
-              <>
-                {outside && <p className="server-key-lead">{t('classifications.outsideNote')}</p>}
-                <ol className="classification-attempts">
-                  {attempts.map((attempt, index) => (
-                    <Attempt key={index} attempt={attempt} />
-                  ))}
-                </ol>
-              </>
+          <>
+            {decision && (
+              <section aria-labelledby={decisionTitle}>
+                <h3 id={decisionTitle} className="classification-subtitle">
+                  <UserRoundCheck size={15} aria-hidden="true" />
+                  {t('classifications.decisionTitle')}
+                </h3>
+                <dl className="classification-facts">
+                  <div>
+                    <dt>{t('classifications.answer')}</dt>
+                    <dd>{t(`classifications.triage.${decision.triage}`)}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('classifications.decidedBy')}</dt>
+                    <dd>{decision.decided_by}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('classifications.decidedAt')}</dt>
+                    <dd>{formatTime(decision.at, i18n.language)}</dd>
+                  </div>
+                </dl>
+              </section>
             )}
-          </section>
-        </>
-      ) : detail.isError ? (
-        <p role="alert" className="ask-error classification-outcome">
-          <CircleAlert size={15} aria-hidden="true" />
-          <span>{t('classifications.detailFailed', { reason: detail.error.message })}</span>
-        </p>
-      ) : (
-        <p className="server-key-lead">{t('classifications.detailLoading')}</p>
-      )}
+            <section aria-labelledby={attemptsTitle}>
+              <h3 id={attemptsTitle} className="classification-subtitle">
+                <History size={15} aria-hidden="true" />
+                {t('classifications.attemptsTitle')}
+              </h3>
+              {attempts.length === 0 ? (
+                <p className="server-key-lead">{t('classifications.noAttempts')}</p>
+              ) : (
+                <>
+                  {outside && <p className="server-key-lead">{t('classifications.outsideNote')}</p>}
+                  <ol className="classification-attempts">
+                    {attempts.map((attempt, index) => (
+                      <Attempt key={index} attempt={attempt} />
+                    ))}
+                  </ol>
+                </>
+              )}
+            </section>
+          </>
+        ) : detail.isError ? (
+          <p role="alert" className="ask-error classification-outcome">
+            <CircleAlert size={15} aria-hidden="true" />
+            <span>{t('classifications.detailFailed', { reason: detail.error.message })}</span>
+          </p>
+        ) : (
+          <p className="server-key-lead">{t('classifications.detailLoading')}</p>
+        )}
         <ClassificationControls row={row} onNotice={onNotice} />
       </div>
     </details>
