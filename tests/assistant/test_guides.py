@@ -70,6 +70,8 @@ def test_the_guides_in_the_repository_load():
     assert "server-registration" in book.descriptions()
     assert "live-server-usage" in book.descriptions()
     assert "scan-results" in book.descriptions()
+    assert "check-activation" in book.descriptions()
+    assert "fact-approval" in book.descriptions()
     guide = book.get("server-registration")
     assert guide is not None
     assert "no CSV import or bulk registration menu" in guide.body
@@ -79,7 +81,13 @@ def test_the_rule_names_only_guides_there_are_and_keeps_none_from_being_read():
     """#168: it said not to read a guide for scan results, which one of them is about."""
     rule = TOOL_RULES["read_guide"]
     named = set(re.findall(r"read ([a-z]+(?:-[a-z]+)+)", rule))
-    assert named == {"server-registration", "live-server-usage", "scan-results"}
+    assert named == {
+        "server-registration",
+        "live-server-usage",
+        "scan-results",
+        "check-activation",
+        "fact-approval",
+    }
     assert named <= set(GuideBook.load().descriptions())
     # What a scan found is answered from its report; where results arrive, from the guide.
     never = rule.partition("Do not call it")[2].partition(".")[0]

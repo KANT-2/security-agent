@@ -162,7 +162,10 @@ vuln-agent check dismiss ports 2
 
 # LLM이 제안한 수집 항목을 받아들이거나 거절합니다.
 vuln-agent fact list
-vuln-agent fact accept sshd.password_authentication
+vuln-agent fact accept rsync.running
+# sshd 설정은 root로만 읽으므로 --root를 붙입니다. 빼면 읽지 못하고, 받아들인 항목은 바꾸거나 지울 수 없습니다.
+vuln-agent fact accept sshd.log_level --root
+vuln-agent fact reject NAME
 
 # 정기 점검을 지금 한 번 돌립니다. 평소에는 vuln-agent web이 VULN_AGENT_SCAN_HOURS마다 돌립니다.
 # 수집한 뒤 바뀌었을 수 있는 서버만 다시 수집하고, 새로 나온 것만 채팅의 기본 대화에 올립니다.
