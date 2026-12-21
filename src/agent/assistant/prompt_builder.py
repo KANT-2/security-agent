@@ -4,6 +4,7 @@ from html import escape
 from langchain_core.tools import BaseTool
 
 from agent.assistant.system_prompt import GUIDE_TOOL, ROLE, TASK_ROLE, TOOL_RULES
+from agent.assistant.visible_text import visible_text
 
 
 class PromptBuilder:
@@ -70,4 +71,5 @@ class PromptBuilder:
 
 def _data(tag: str, text: str) -> str:
     # Escaped, so text from a server or a model cannot close the tag and pose as instructions.
-    return f"<{tag}>\n{escape(text, quote=False)}\n</{tag}>\n"
+    # Hidden characters are replaced too (#171).
+    return f"<{tag}>\n{escape(visible_text(text), quote=False)}\n</{tag}>\n"

@@ -45,6 +45,7 @@ from agent.assistant.task_runner import TaskRunner
 from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
 from agent.assistant.task_start import TaskStart
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
+from agent.assistant.visible_text import visible_text
 from agent.models import ReasoningEffort, create_model, effort_settings
 
 logger = logging.getLogger(__name__)
@@ -359,7 +360,8 @@ def _setup(detail: str) -> TaskResult:
 def task_input(text: str) -> str:
     """The input of a run as the model is sent it: escaped in an <input> tag, as data.
 
-    Escaped, so the input cannot close the tag and pose as instructions (SEC-06). A task whose
+    Escaped, so the input cannot close the tag and pose as instructions, and with the characters
+    a person cannot see replaced (SEC-06, #171). A task whose
     owner fingerprints what the model is shown, as classification does, uses it too (#124).
     """
-    return f"<input>\n{escape(text, quote=False)}\n</input>"
+    return f"<input>\n{escape(visible_text(text), quote=False)}\n</input>"

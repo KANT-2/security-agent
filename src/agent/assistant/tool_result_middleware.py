@@ -10,6 +10,7 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
 from agent.assistant.tool_outcome import EMPTY_RESULT, is_empty
+from agent.assistant.visible_text import visible_text
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ class ToolResultMiddleware(AgentMiddleware):
       model can tell the user instead of the conversation ending with a call left unanswered.
 
     A question to the user (an interrupt) passes through.
+
+    The characters a person cannot see are replaced in the text of every result, as a result can
+    carry text from a server or a vulnerability database (SEC-06, #171).
     """
 
     async def awrap_tool_call(
@@ -56,6 +60,17 @@ class ToolResultMiddleware(AgentMiddleware):
                 return result.model_copy(update={"content": "Failed: the tool gave no reason."})
             return result.model_copy(update={"content": EMPTY_RESULT})
         if isinstance(result.content, list) and all(isinstance(i, str) for i in result.content):
-            text = json.dumps(result.content, ensure_ascii=False)
+            text = json.dumps([visible_text(i) for i in result.content], ensure_ascii=False)
             return result.model_copy(update={"content": text})
-        return result
+        return result.model_copy(update={"content": _visible(result.content)})
+
+
+def _visible(content: Any) -> Any:
+    """The content of a result with hidden characters replaced in its text, the rest unchanged."""
+    if isinstance(content, str):
+        return visible_text(content)
+    if isinstance(content, list):
+        return [_visible(item) for item in content]
+    if isinstance(content, dict) and isinstance(content.get("text"), str):
+        return {**content, "text": visible_text(content["text"])}
+    return content

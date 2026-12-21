@@ -7,6 +7,7 @@ from langchain_core.messages.utils import get_buffer_string
 from agent.assistant.hook_model import HookModel
 from agent.assistant.redactor import Redactor
 from agent.assistant.summary_prompt import SUMMARY_PROMPT
+from agent.assistant.visible_text import visible_text
 
 
 class Summarizer:
@@ -23,7 +24,8 @@ class Summarizer:
 
     async def summarize(self, messages: Sequence[AnyMessage]) -> str:
         # Escaped, so text from a server cannot close the tag and pose as instructions (SEC-06).
-        conversation = escape(get_buffer_string(list(messages)), quote=False)
+        # Hidden characters are replaced too (#171).
+        conversation = escape(visible_text(get_buffer_string(list(messages))), quote=False)
         reply = await self._model(
             [
                 SystemMessage(SUMMARY_PROMPT),
