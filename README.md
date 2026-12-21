@@ -168,7 +168,7 @@ vuln-agent scheduled-scan --notify email --notify slack
 # 서버에 접속하지 않고, 새 취약점 자료로 저장된 스냅숏만 다시 판정합니다.
 vuln-agent scheduled-scan --notify email --advisories-only
 
-# OSV에 없는 소프트웨어를 대조할 NVD 자료를 받습니다. 아직 대조에는 쓰지 않습니다 (#108).
+# OSV에 없는 소프트웨어를 대조할 NVD 자료를 받습니다. 점검도 필요할 때 받습니다 (#108).
 vuln-agent nvd update
 
 # 새 취약점마다 점검을 더 써야 하는지 VULN_AGENT_TASK_MODEL에 묻습니다(AGT-05).
@@ -190,7 +190,7 @@ root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡
 
 점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 
-OSV에 없는 소프트웨어(배포판 밖 저장소의 nginx, PostgreSQL 등)를 대조하려고 [NVD](https://nvd.nist.gov)의 기록도 데이터 폴더의 `nvd.db`로 받아 둡니다. 아직 대조하지 않아서 점검은 받지 않고, `vuln-agent nvd update`로만 받습니다. 처음에는 연도별 파일을 모두 받고(압축으로 약 266MB), 그 뒤로는 최근 8일의 변경 파일만 받습니다. 계정이나 API 키는 필요 없고, 요청에는 파일 이름만 들어갑니다.
+OSV에 없는 소프트웨어는 [NVD](https://nvd.nist.gov)의 기록으로 대조합니다. 배포판 밖 저장소에서 설치한 nginx, PostgreSQL, MariaDB, MySQL, Redis, Docker Engine, containerd 중 검토한 저장소의 것만 대조하고, 나머지는 "Not checked"에 남습니다. 기록은 데이터 폴더의 `nvd.db`로 받고, 대조할 패키지가 있는 서버를 점검할 때 받습니다. 처음에는 연도별 파일을 모두 받고(압축으로 약 266MB), 그 뒤로는 최근 8일의 변경 파일만 받습니다. 계정이나 API 키는 필요 없고, 요청에는 파일 이름만 들어갑니다.
 
 > This product uses data from the NVD but is not endorsed or certified by the NVD.
 
@@ -296,7 +296,7 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [웹 화면 설계](docs/design/web.md): 기술 스택과 구조
 - [로그인 설계](docs/design/login.md): 비밀번호와 OTP, 복구 코드와 설정 코드, 잠금
 - [취약점 자료와 대조 설계](docs/design/advisories.md): OSV 자료 받기, 판 이름, 실행 중인 커널, 라이브러리 탐색, 점검하지 않은 것
-- [NVD로 대조하기 설계](docs/design/nvd-matching.md): OSV에 없는 소프트웨어를 NVD의 CPE로 대조하는 안 (제안)
+- [NVD로 대조하기 설계](docs/design/nvd-matching.md): OSV에 없는 소프트웨어를 NVD의 CPE로 대조하는 방법과 대응표
 - [이벤트 수신과 분류 설계](docs/design/event-classification.md): 새 취약점을 골라 점검을 더 쓸지 모델에 묻기
 - [분류 실패 처리 설계](docs/design/classification-failures.md): 거부, 오류, 모델이 없을 때
 - [분류 답 정하기 API 설계](docs/design/classification-admin-api.md): 관리자가 분류의 답을 정하고 다시 묻게 하기

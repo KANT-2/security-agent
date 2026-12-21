@@ -37,6 +37,16 @@ PRO_ONLY = (
     "The fix is only in Ubuntu Pro. Attach the server to Ubuntu Pro (`sudo pro attach`) to get"
     " it, or look for a mitigation."
 )
+# Findings from NVD (#108): the fix is upstream's, and the package came from another repository.
+UPSTREAM = (
+    "NVD gives {version} as the first version fixed upstream. The repository the package came"
+    " from may not have it yet: upgrade from that repository once it does, as the package was"
+    " installed. Until then, look for a mitigation."
+)
+NO_RANGE = (
+    "NVD gives no version range for this vulnerability, so every version is taken as affected."
+    " Check the vendor's advisory for the fixed version, or look for a mitigation."
+)
 NO_MANAGER = "No commands are known for {ecosystem}: upgrade it to {version} as it was installed."
 # A malicious package is removed, never upgraded or rolled back to (#136).
 MALICIOUS_NOT_TESTED = "not tested: a malicious package is removed, not upgraded"
@@ -137,6 +147,10 @@ class RunbookWriter:
         base = _shown(found, self.upgrades.test(found))
         if found.fix is FixStatus.UBUNTU_PRO_ONLY:
             return _with(base, notes=(PRO_ONLY,))
+        if found.fix is FixStatus.UPSTREAM and base.fixed_version:
+            return _with(base, notes=(UPSTREAM.format(version=base.fixed_version),))
+        if found.fix is FixStatus.NO_RANGE:
+            return _with(base, notes=(NO_RANGE,))
         if found.fix is not FixStatus.AVAILABLE or not found.fixed_version:
             return _with(base, notes=(NO_FIX,))
         manager = package_manager(found.ecosystem)

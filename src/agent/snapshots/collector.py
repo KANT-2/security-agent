@@ -13,7 +13,7 @@ from agent.access import (
     SshSession,
     Target,
 )
-from agent.packages import Inventory, Package, collectors_for
+from agent.packages import Inventory, OutsidePackage, Package, collectors_for
 from agent.probes import FactCatalog, FactSpec, Value, get_probe
 from agent.results import Unknown, UnknownError, UnknownReason, is_plain
 from agent.servers import Server
@@ -144,6 +144,7 @@ class Collector:
         """
         packages: list[Package] = []
         unknowns: list[Unknown] = []
+        outside: list[OutsidePackage] = []
         # None until a collector reads the installed kernels (#59).
         kernels: set[str] | None = None
         for collector in collectors_for(system):
@@ -159,9 +160,12 @@ class Collector:
                 room = MOST_PACKAGES - len(packages)
                 packages.extend(plain[:room])
                 unknowns.extend(found.unknowns)
+                kept = [package for package in found.outside if package.plain]
+                outside.extend(kept)
                 named = [k for k in found.kernels or () if is_plain(k, LONGEST_KERNEL)]
                 incomplete = UnknownReason.INCOMPLETE
                 left_out = len(found.packages) - len(plain) + len(found.kernels or ()) - len(named)
+                left_out += len(found.outside) - len(kept)
                 if left_out:
                     detail = (
                         f"{left_out} packages have a name, version or place that cannot be used"
@@ -173,7 +177,7 @@ class Collector:
                 if found.kernels is not None:
                     kernels = (kernels or set()) | set(named)
         installed = tuple(sorted(kernels)) if kernels is not None else None
-        return Inventory(tuple(packages), tuple(unknowns), installed)
+        return Inventory(tuple(packages), tuple(unknowns), installed, tuple(outside))
 
     async def _facts(
         self, target: Target, specs: list[FactSpec]

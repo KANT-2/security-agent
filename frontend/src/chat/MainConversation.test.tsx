@@ -42,6 +42,7 @@ const FOUND = {
         unknowns: [{ subject: 'Debian packages', reason: 'permission denied', detail: '' }],
         collected_at: null,
         not_covered: [],
+        nvd_checked: [],
       },
     ],
     failure: '',

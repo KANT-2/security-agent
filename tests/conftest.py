@@ -1,4 +1,6 @@
 import asyncio
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -59,6 +61,24 @@ class _OwnerBitsOnly(type(Path())):
     def stat(self, *, follow_symlinks=True):
         status = super().stat(follow_symlinks=follow_symlinks)
         return os.stat_result((status.st_mode & ~0o077, *status[1:]))
+
+
+def empty_nvd(request: httpx.Request) -> httpx.Response:
+    """NVD's feed server with every feed empty: tests never download the real files (#108)."""
+    raw = b'{"vulnerabilities": []}'
+    if request.url.path.endswith(".meta"):
+        digest = hashlib.sha256(raw).hexdigest().upper()
+        return httpx.Response(200, text=f"size:{len(raw)}\r\nsha256:{digest}\r\n")
+    return httpx.Response(200, content=gzip.compress(raw))
+
+
+@pytest.fixture(autouse=True)
+def no_nvd_downloads(monkeypatch):
+    """The app's NVD client answers from empty feeds. A test that needs records builds its own."""
+    from agent import application
+    from agent.advisories import NvdClient
+
+    monkeypatch.setattr(application, "NvdClient", lambda: NvdClient(httpx.MockTransport(empty_nvd)))
 
 
 @pytest.fixture(autouse=True)

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.results import Unknown
 
@@ -14,8 +15,13 @@ class Inventory:
     `kernels` are the releases, as uname -r gives them, of every installed kernel, or None if they
     were not read. Only the running kernel is among the packages (VUL-02); the others only tell
     whether a newer kernel waits for a reboot (#59).
+
+    `outside` are the packages of other repositories than the distribution's, with their
+    versions, so they can be matched against NVD (#108). They are among the not covered unknowns
+    too, which stay as before for what is not matched.
     """
 
     packages: tuple[Package, ...] = ()
     unknowns: tuple[Unknown, ...] = ()
     kernels: tuple[str, ...] | None = None
+    outside: tuple[OutsidePackage, ...] = ()

@@ -97,6 +97,10 @@ def _finding(finding: Finding) -> str:
         return f"{line}, fixed in {finding.fixed_version}"
     if finding.fix is FixStatus.UBUNTU_PRO_ONLY:
         return f"{line}, fixed in Ubuntu Pro only"
+    if finding.fix is FixStatus.UPSTREAM and finding.fixed_version:
+        return f"{line}, fixed upstream in {finding.fixed_version}"
+    if finding.fix is FixStatus.NO_RANGE:
+        return f"{line}, no fix known: NVD gives no version range"
     return f"{line}, no fix yet"
 
 

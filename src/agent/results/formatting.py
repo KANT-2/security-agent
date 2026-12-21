@@ -9,6 +9,11 @@ from agent.results.server_report import ServerReport
 from agent.results.status import Status
 from agent.results.unknown import Unknown
 
+# What NVD's findings say besides OSV's (#108).
+NVD_NOTE = "CVEs that NVD gives no product data for are not found."
+NOT_IN_REPOSITORY = "which the repository may not have yet"
+NO_RANGE = "NVD gives no version range, so every version is taken as affected"
+
 
 def format_report(report: ServerReport) -> str:
     """Render a report as text for the command line, alerts and the model.
@@ -16,6 +21,7 @@ def format_report(report: ServerReport) -> str:
     Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04), and
     then the software nothing here can check (CHK-07). Show when the snapshot was collected, and
     the version of each check. Each line stays one line, whatever a server named its files (SEC-06).
+    Packages matched against NVD get one note on what NVD misses (#108).
     """
     if report.collected_at is None:
         taken = "no snapshot"
@@ -45,6 +51,9 @@ def format_report(report: ServerReport) -> str:
     if unknowns:
         lines += ["", "Could not check:"]
         lines += [f"  {line}" for line in unknowns]
+    if report.nvd_checked:
+        lines += ["", f"Checked against NVD: {', '.join(report.nvd_checked)}"]
+        lines.append(f"  {NVD_NOTE}")
     if report.not_covered:
         lines += ["", "Not checked:"]
         lines += [f"  {_not_covered(item)}" for item in report.not_covered]
@@ -60,15 +69,22 @@ def _by_package(findings: list[Finding]) -> list[list[Finding]]:
 
 
 def _by_fix(findings: list[Finding]) -> list[tuple[str, list[Finding]]]:
-    """Fixed versions first, then fixes only Ubuntu Pro has, then what has no fix."""
+    """Fixed versions first, then fixes only Ubuntu Pro has, then fixes only upstream has, then
+    what has no fix."""
     groups: dict[tuple[int, str], list[Finding]] = defaultdict(list)
     for finding in findings:
         if finding.fix is FixStatus.AVAILABLE:
             groups[(0, f"fixed in {finding.fixed_version}")].append(finding)
         elif finding.fix is FixStatus.UBUNTU_PRO_ONLY:
             groups[(1, f"fixed only in Ubuntu Pro, in {finding.fixed_version}")].append(finding)
+        elif finding.fix is FixStatus.UPSTREAM:
+            groups[(2, f"fixed upstream in {finding.fixed_version}, {NOT_IN_REPOSITORY}")].append(
+                finding
+            )
+        elif finding.fix is FixStatus.NO_RANGE:
+            groups[(3, f"no fix known: {NO_RANGE}")].append(finding)
         else:
-            groups[(2, "no fix yet")].append(finding)
+            groups[(4, "no fix yet")].append(finding)
     return [(key[1], groups[key]) for key in sorted(groups)]
 
 
