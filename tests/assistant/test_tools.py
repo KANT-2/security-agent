@@ -178,6 +178,16 @@ def test_the_model_is_told_that_a_mode_is_permission_bits(parts, call):
     ]
 
 
+def test_the_model_is_told_how_kernel_modules_are_named(parts, call):
+    """A check that looks for usb-storage would call a server that has usb_storage safe."""
+    _, facts, _, _ = parts
+    facts.all.return_value = [
+        FactSpec(f"kernel.{key}", "kernel", "", FactType.TEXT, key, many=True, reason="r")
+        for key in ("modules", "modules_blocked")
+    ]
+    assert all("usb_storage" in fact["meaning"] for fact in call("list_facts"))
+
+
 def test_text_facts_alone_reach_the_model_as_text(parts):
     """LangChain sends a list of dicts typed "text" as content blocks, which hold no text."""
     _, facts, _, _ = parts

@@ -61,6 +61,10 @@ FILE_STATUS_FORMAT = "%a %u %g %U %G %F"
 # A service name as systemd and OpenRC write them. Never an option: it cannot start with `-`.
 SERVICE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9@._:-]{0,254}")
 
+# The name of a kernel setting as sysctl writes it, such as net.ipv4.tcp_sack. Each part between
+# the dots is a folder or file under /proc/sys, so none can lead out of it.
+KERNEL_SETTING = re.compile(r"[a-z][a-z0-9_-]{0,63}(?:\.[a-z0-9_-]{1,64}){1,6}")
+
 # Package databases whose change time tells that packages changed (CHK-06). rpm keeps its database
 # in one of these, depending on the release; /usr/lib/sysimage is newer.
 PACKAGE_DATABASES = (
@@ -543,3 +547,65 @@ def service_status(name: str) -> ReadCommand:
         " else exit 1; fi"
     )
     return ReadCommand(("sh", "-c", script, "sh", name), STATUS_TIMEOUT_SECONDS)
+
+
+def kernel_setting(name: str) -> ReadCommand:
+    """Read a kernel setting, such as net.ipv4.tcp_sack, from /proc/sys.
+
+    Messages are in English, so a setting this kernel does not have can be told from one the
+    account may not read. A name that is not a setting's raises ValueError.
+    """
+    if not KERNEL_SETTING.fullmatch(name):
+        raise ValueError("Not a kernel setting")
+    path = f"/proc/sys/{name.replace('.', '/')}"
+    return ReadCommand(("env", "LC_ALL=C", "cat", path), STATUS_TIMEOUT_SECONDS)
+
+
+def user_namespaces() -> ReadCommand:
+    """Read whether the kernel has user namespaces, and the limits on who may make one.
+
+    One line each, a name and a value separated by a tab: `support` and yes or no, and each limit
+    the kernel has with its number. user.max_user_namespaces is every kernel's since 4.9, and
+    kernel.unprivileged_userns_clone Debian's and Ubuntu's. It fails if a limit cannot be read. The
+    script is fixed, and no namespace is made to find out.
+    """
+    script = (
+        "if [ -e /proc/self/ns/user ]; then printf 'support\\tyes\\n'; "
+        "else printf 'support\\tno\\n'; fi; "
+        "for limit in user/max_user_namespaces kernel/unprivileged_userns_clone; do "
+        'if [ -e "/proc/sys/$limit" ]; then value=$(cat "/proc/sys/$limit") || exit 1; '
+        'printf \'%s\\t%s\\n\' "$limit" "$value"; fi; done'
+    )
+    return ReadCommand(("sh", "-c", script), STATUS_TIMEOUT_SECONDS)
+
+
+def kernel_modules() -> ReadCommand:
+    """List the modules in the running kernel, one name a line: those loaded, and those built in.
+
+    A module built in is never in /proc/modules, so without the second list its absence there would
+    pass for safe. It fails if either cannot be read. The script is fixed.
+    """
+    script = (
+        "loaded=$(awk '{ print $1 }' /proc/modules) && "
+        'built_in=$(cat "/lib/modules/$(uname -r)/modules.builtin") && '
+        "printf '%s\\n' \"$loaded\" && "
+        "printf '%s\\n' \"$built_in\" | awk -F/ '{ sub(/\\.ko$/, \"\", $NF); print $NF }'"
+    )
+    return ReadCommand(("sh", "-c", script), STATUS_TIMEOUT_SECONDS)
+
+
+def blocked_modules() -> ReadCommand:
+    """List the modules modprobe never loads, one name a line.
+
+    Those are the ones its configuration masks, or replaces with a command that does nothing
+    (modprobe.d(5)). Only their names leave the server: other lines may hold any command, and a
+    warning may quote one. --showconfig prints the configuration and loads nothing. modprobe is
+    outside many accounts' PATH.
+    """
+    script = (
+        'PATH="$PATH:/usr/sbin:/sbin"; config=$(modprobe --showconfig 2>/dev/null) || exit 1; '
+        "printf '%s\\n' \"$config\" | awk '"
+        '$1 == "mask" || '
+        '($1 == "install" && NF == 3 && $3 ~ /^(\\/usr)?\\/bin\\/(true|false)$/) { print $2 }\''
+    )
+    return ReadCommand(("sh", "-c", script), STATUS_TIMEOUT_SECONDS)

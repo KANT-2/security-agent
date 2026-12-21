@@ -19,6 +19,19 @@ BOOLEANS = {"yes": True, "no": False}
 # prohibit-password alone would call nearly every such server vulnerable.
 SSHD_ALIASES = {"permitrootlogin": {"without-password": "prohibit-password"}}
 
+# Settings sshd -T prints on one line as a list, with commas between the names.
+COMMA_LISTS = frozenset(
+    {
+        "casignaturealgorithms",
+        "ciphers",
+        "hostbasedacceptedalgorithms",
+        "hostkeyalgorithms",
+        "kexalgorithms",
+        "macs",
+        "pubkeyacceptedalgorithms",
+    }
+)
+
 
 class SshdProbe(Probe):
     """Reads the settings sshd uses, with `sshd -T` as root through a sudo rule (CHK-01, SRV-05)."""
@@ -32,7 +45,7 @@ class SshdProbe(Probe):
         sshd -T must run as root, so only an entry an administrator marked root is read, and only
         with the user's leave on that server (SRV-05). yes and no are booleans, numbers are whole
         numbers, and a choice must be one of the entry's. A setting with several values is read
-        only by an entry that takes many. Nothing but the value of `spec.key` leaves this method,
+        only by an entry that takes many, which gets the names of a list such as ciphers apart. Nothing but the value of `spec.key` leaves this method,
         and no message holds a value (CHK-06).
         """
         if not spec.root:
@@ -46,6 +59,13 @@ class SshdProbe(Probe):
         found = settings.values.get(spec.key)
         if not found:
             raise UnknownError(spec.name, UnknownReason.NOT_COLLECTED, "sshd has no such setting")
+        if spec.many and spec.key in COMMA_LISTS:
+            found = tuple(name for line in found for name in line.split(",") if name)
+            if not found:
+                # sshd always has some, so an empty list would say that a weak one is not there.
+                raise UnknownError(
+                    spec.name, UnknownReason.COLLECTION_FAILED, "sshd gives an empty list"
+                )
         values = tuple(_value(spec, raw) for raw in found)
         if spec.many:
             return values

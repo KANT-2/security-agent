@@ -76,9 +76,11 @@ class Collector:
         return Snapshot(server.name, collected_at, system, inventory, facts, missing, state)
 
     async def changed_since(self, server: Server, snapshot: Snapshot) -> ServerChange | None:
-        """Why `snapshot` may no longer match the server, or None if nothing says so (CHK-06).
+        """Why the server is to be read again, or None if `snapshot` still serves (CHK-06).
 
-        Pass a server from ServerStore.get (SEC-02). It compares the server's boot ID and package
+        A snapshot from before a fact was accepted has nothing about it, and a server where nothing
+        changes would never be read for it. Otherwise it is whether the snapshot may no longer
+        match the server. Pass a server from ServerStore.get (SEC-02). It compares the server's boot ID and package
         databases with those of the snapshot, then looks for a login session open since it was
         taken, then for a login sshd accepted since then with a key other than the agent's. The
         first sign found is the answer. What cannot be read is NOT_CONFIRMED (CHK-04). sshd's
@@ -88,6 +90,9 @@ class Collector:
         before = snapshot.state
         if before is None:
             return ServerChange(ServerChangeKind.NOT_CONFIRMED, "the snapshot has no server state")
+        known = snapshot.facts.keys() | snapshot.missing.keys()
+        if new := [spec.name for spec in self.catalog.all() if spec.name not in known]:
+            return ServerChange(ServerChangeKind.NEW_FACTS, new[0])
         try:
             async with self.open_session(server) as session:
                 now = await ServerState.read(session)

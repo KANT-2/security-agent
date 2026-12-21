@@ -110,6 +110,27 @@ def test_entry_reads_back_as_written(database, catalog):
         ),
         ("sshd case", FactSpec("a.b", "sshd", "", FactType.NUMBER, "MaxAuthTries"), "lowercase"),
         ("sshd version", FactSpec("a.b", "sshd", "", FactType.VERSION, "version"), "one of"),
+        ("kernel state", FactSpec("a.b", "kernel", "", FactType.NUMBER, "uptime"), "one of"),
+        (
+            "kernel setting as a file",
+            FactSpec("a.b", "kernel", "/proc/sys/a/b", FactType.NUMBER, "setting"),
+            "as sysctl names it",
+        ),
+        (
+            "kernel setting as text",
+            FactSpec("a.b", "kernel", "a.b", FactType.TEXT, "setting", reason="r"),
+            "one number",
+        ),
+        (
+            "one kernel module",
+            FactSpec("a.b", "kernel", "", FactType.TEXT, "modules", reason="r"),
+            "many text",
+        ),
+        (
+            "kernel module by name",
+            FactSpec("a.b", "kernel", "tipc", FactType.TEXT, "modules", many=True, reason="r"),
+            "no subject",
+        ),
     ],
 )
 def test_invalid_entry_is_refused(catalog, case, spec, message):
@@ -225,10 +246,10 @@ def test_names_and_decisions_cannot_be_changed_by_the_agent(database, catalog, s
     assert catalog.get("sshd.port") == PORT
 
 
-def first_catalog():
-    """The entries of the migration that makes the first catalog, as it writes them (CHK-06)."""
-    path = Path(__file__).parents[2] / "migrations/versions/0017_first_fact_catalog.py"
-    spec = importlib.util.spec_from_file_location("first_fact_catalog", path)
+def migration(name):
+    """A migration that adds entries to the catalog, as it writes them (CHK-06)."""
+    path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
+    spec = importlib.util.spec_from_file_location(f"catalog_{name}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -240,7 +261,7 @@ def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postg
     Its statements run on the emptied tables as the migration runs them, twice: an entry already
     there stays as it is.
     """
-    module = first_catalog()
+    module = migration("0017_first_fact_catalog")
     statements = []
     monkeypatch.setattr(module.op, "execute", statements.append)
     module.upgrade()
@@ -277,3 +298,42 @@ def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postg
     # Attributes only: no entry reads the contents of a file.
     assert not any(entry.parser for entry in entries)
     assert catalog.proposals() == []
+
+
+def test_the_facts_for_known_vulnerabilities_are_accepted_as_chosen(
+    database, empty_database, postgres, monkeypatch
+):
+    """CHK-06 (2026-12-21): sshd, pkexec, cups-browsed, hosts.equiv and the kernel. Only sshd's
+    are read as root, through the rule its other settings already have."""
+    module = migration("0028_kernel_facts")
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    module.upgrade()
+    catalog = FactCatalog(database)
+    mine = FactSpec("sshd.ciphers", "sshd", "", FactType.TEXT, "ciphers", reason="r")
+    catalog.add(mine)
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in statements * 2:
+            owner.execute(statement)
+    entries = {entry.name: entry for entry in catalog.all()}
+    for entry in entries.values():
+        _validate(entry)
+    assert {name: (entry.probe, entry.root) for name, entry in entries.items()} == {
+        "sshd.login_grace_time": ("sshd", True),
+        "sshd.ciphers": ("sshd", False),
+        "sshd.macs": ("sshd", True),
+        "usr.bin.pkexec.exists": ("file", False),
+        "usr.bin.pkexec.mode": ("file", False),
+        "cups_browsed.running": ("service", False),
+        "etc.hosts_equiv.mode": ("file", False),
+        "kernel.unprivileged_userns": ("kernel", False),
+        "net.ipv4.tcp_sack": ("kernel", False),
+        "kernel.unprivileged_bpf_disabled": ("kernel", False),
+        "kernel.modules": ("kernel", False),
+        "kernel.modules_blocked": ("kernel", False),
+    }
+    # An entry an administrator made stays as it is.
+    assert entries["sshd.ciphers"] == mine
+    assert entries["sshd.macs"].many
+    assert entries["net.ipv4.tcp_sack"].subject == "net.ipv4.tcp_sack"
+    assert not any(entry.parser for entry in entries.values())

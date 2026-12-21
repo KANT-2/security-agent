@@ -8,7 +8,7 @@ rules that name each command, which the administrator puts on a server if they c
 
 from agent.access import commands
 from agent.access.command_result import CommandResult
-from agent.access.commands import SERVICE_NAME
+from agent.access.commands import KERNEL_SETTING, SERVICE_NAME
 from agent.access.host_key import HostKey
 from agent.access.key_folder import KeyFolder
 from agent.access.login_history import LoginHistory
@@ -27,6 +27,7 @@ from agent.access.sudo_rules import SUDO_FILE, render_sudo_rules, sudo_rules
 from agent.access.target import Target
 
 __all__ = [
+    "KERNEL_SETTING",
     "NOT_ALLOWED",
     "NO_RULE",
     "SECRET_PATHS",

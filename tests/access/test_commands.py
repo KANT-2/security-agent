@@ -38,14 +38,20 @@ REVIEWED = {
     "file_status": "env",
     "read_file": None,
     "service_status": "sh",
+    "kernel_setting": "env",
+    "user_namespaces": "sh",
+    "kernel_modules": "sh",
+    "blocked_modules": "sh",
 }
 
 # Programs and shell words that change something. Service managers may only be asked for a state:
-# systemctl show or is-active, and rc-service --exists or status. The scripts' own redirections to
+# systemctl show or is-active, and rc-service --exists or status. modprobe may only show its
+# configuration, and sysctl is not used. The scripts' own redirections to
 # /dev/null, and `command -v`, which only looks a program up, are taken out first.
 WRITES = re.compile(
     r"(^|[\s;|&(])(rm|mv|cp|dd|tee|chmod|chown|touch|mkdir|ln|install|kill|apt-get|yum|dnf|"
-    r"zypper|apk add|reboot|shutdown|sed -i)\b"
+    r"zypper|apk add|reboot|shutdown|sed -i|sysctl|insmod|rmmod)\b"
+    r"|(^|[\s;|&(])modprobe\b(?!\s+--showconfig[\s)])"
     r"|(^|[\s;|&(])systemctl\b(?!\s+(show|is-active)\s)"
     r"|(^|[\s;|&(])rc-service\b(?!\s+(--exists\s+\S+|\S+\s+status)(\s|$))"
     r"|>>?\s*[^&\s=]"
@@ -64,6 +70,8 @@ def built(name):
     arguments = ["/srv"] if inspect.signature(function).parameters else []
     if name == "service_status":
         arguments = ["sshd"]
+    if name == "kernel_setting":
+        arguments = ["net.ipv4.tcp_sack"]
     if name == "sudo_allows":
         arguments = [(commands.SSHD, "-T")]
     if name in {search.__name__ for search in LIBRARY_SEARCHES}:
@@ -224,3 +232,24 @@ def test_service_managers_may_only_be_asked_for_a_state(text):
     assert WRITES.search(text)
     for allowed in ('systemctl show -p LoadState -- "$1"', 'rc-service "$1" status ;'):
         assert not WRITES.search(allowed)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "tcp_sack",
+        "net/ipv4/tcp_sack",
+        "net..tcp_sack",
+        "../etc/passwd",
+        "a.../b",
+        "-a.b",
+        "a.b c",
+    ],
+)
+def test_a_kernel_setting_cannot_name_another_file(name):
+    """SEC-01, CHK-06: only what sysctl could name is read, and only under /proc/sys."""
+    with pytest.raises(ValueError):
+        commands.kernel_setting(name)
+    path = commands.kernel_setting("net.ipv4.tcp_sack").arguments[-1]
+    assert path == "/proc/sys/net/ipv4/tcp_sack"

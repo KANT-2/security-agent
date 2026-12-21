@@ -3,7 +3,10 @@
 Names and values of facts that are not in the catalog yet are assumed. Where each condition comes
 from is in docs/design/check-language.md."""
 
+import importlib.util
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -38,7 +41,7 @@ TYPES = {
     "samba.vfs_objects": FactType.TEXT,
     "samba.nt_pipe_support": FactType.BOOLEAN,
     "samba.server_schannel": FactType.CHOICE,
-    "userns.unprivileged": FactType.BOOLEAN,
+    "kernel.unprivileged_userns": FactType.BOOLEAN,
     "usr.bin.pkexec.exists": FactType.BOOLEAN,
     "usr.bin.pkexec.mode": FactType.NUMBER,
     "sudo.pwfeedback": FactType.BOOLEAN,
@@ -53,8 +56,9 @@ TYPES = {
     "nginx.http2_max_concurrent_streams": FactType.NUMBER,
     "php_fpm.path_info_unchecked": FactType.BOOLEAN,
     "cups_browsed.running": FactType.BOOLEAN,
-    "sysctl.net.ipv4.tcp_sack": FactType.NUMBER,
-    "kernel.modules_loaded": FactType.TEXT,
+    "net.ipv4.tcp_sack": FactType.NUMBER,
+    "kernel.unprivileged_bpf_disabled": FactType.NUMBER,
+    "kernel.modules": FactType.TEXT,
     "kernel.modules_blocked": FactType.TEXT,
     "named.dnssec_validation": FactType.CHOICE,
 }
@@ -62,7 +66,7 @@ LISTS = {
     "sshd.ciphers",
     "sshd.macs",
     "samba.vfs_objects",
-    "kernel.modules_loaded",
+    "kernel.modules",
     "kernel.modules_blocked",
 }
 CHECKS = [
@@ -126,21 +130,21 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2024-1086 nf_tables",
-        'fact("userns.unprivileged")',
-        {"userns.unprivileged": True},
-        {"userns.unprivileged": False},
+        'fact("kernel.unprivileged_userns")',
+        {"kernel.unprivileged_userns": True},
+        {"kernel.unprivileged_userns": False},
     ),
     (
         "CVE-2023-32233 nf_tables",
-        'fact("userns.unprivileged")',
-        {"userns.unprivileged": True},
-        {"userns.unprivileged": False},
+        'fact("kernel.unprivileged_userns")',
+        {"kernel.unprivileged_userns": True},
+        {"kernel.unprivileged_userns": False},
     ),
     (
         "CVE-2022-0185 fs_context",
-        'fact("userns.unprivileged")',
-        {"userns.unprivileged": True},
-        {"userns.unprivileged": False},
+        'fact("kernel.unprivileged_userns")',
+        {"kernel.unprivileged_userns": True},
+        {"kernel.unprivileged_userns": False},
     ),
     (
         "CVE-2021-4034 pkexec",
@@ -199,21 +203,27 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2019-11477 SACK Panic",
-        'fact("sysctl.net.ipv4.tcp_sack") != 0',
-        {"sysctl.net.ipv4.tcp_sack": 1},
-        {"sysctl.net.ipv4.tcp_sack": 0},
+        'fact("net.ipv4.tcp_sack") != 0',
+        {"net.ipv4.tcp_sack": 1},
+        {"net.ipv4.tcp_sack": 0},
+    ),
+    (
+        "CVE-2022-23222 BPF verifier",
+        'fact("kernel.unprivileged_bpf_disabled") == 0',
+        {"kernel.unprivileged_bpf_disabled": 0},
+        {"kernel.unprivileged_bpf_disabled": 2},
     ),
     (
         "CVE-2021-43267 TIPC",
-        'fact("kernel.modules_loaded").any(m => m == "tipc")',
-        {"kernel.modules_loaded": ("tipc", "ext4")},
-        {"kernel.modules_loaded": ("ext4",)},
+        'fact("kernel.modules").any(m => m == "tipc")',
+        {"kernel.modules": ("tipc", "ext4")},
+        {"kernel.modules": ("ext4",)},
     ),
     (
         "CVE-2017-6074 DCCP",
-        'fact("kernel.modules_loaded").any(m => m == "dccp") || !fact("kernel.modules_blocked").any(m => m == "dccp")',
-        {"kernel.modules_loaded": ("ext4",), "kernel.modules_blocked": ()},
-        {"kernel.modules_loaded": ("ext4",), "kernel.modules_blocked": ("dccp",)},
+        'fact("kernel.modules").any(m => m == "dccp") || !fact("kernel.modules_blocked").any(m => m == "dccp")',
+        {"kernel.modules": ("ext4",), "kernel.modules_blocked": ()},
+        {"kernel.modules": ("ext4",), "kernel.modules_blocked": ("dccp",)},
     ),
     (
         "CVE-2023-50387 KeyTrap",
@@ -251,3 +261,24 @@ def test_check_tells_a_vulnerable_server_from_a_safe_one(language, source, vulne
         )
     with pytest.raises(UnknownError):
         judge.evaluate(check, Snapshot("web1", WHEN))
+
+
+def test_facts_there_are_have_the_shape_the_checks_were_written_for():
+    """Checks of eleven vulnerabilities can run with the catalog of 2026-12-21 (CHK-06)."""
+    shapes = {}
+    for name in ("0017_first_fact_catalog", "0028_kernel_facts"):
+        path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
+        spec = importlib.util.spec_from_file_location(f"written_{name}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        # The first catalog has a list of choices where the second says whether it is a list.
+        shapes |= {entry[0]: (entry[3], entry[5] is True) for entry in module.ENTRIES}
+    for name in TYPES.keys() & shapes.keys():
+        assert shapes[name] == (TYPES[name].value, name in LISTS), name
+    runnable = [
+        title
+        for title, source, _, _ in CHECKS
+        if set(re.findall(r'fact\("([^"]+)"\)', source)) <= shapes.keys()
+    ]
+    assert sum(title.startswith("CVE-") for title in runnable) == 11
+    assert len(runnable) == 15

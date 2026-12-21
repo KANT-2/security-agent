@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-18과 2026-12-21에 정했다. [만드는 순서](#만드는-순서)의 4단계와 대화에서 점검 쓰기(#33)까지 만들었다 |
+| 상태 | 2026-12-18과 2026-12-21에 정했다. [만드는 순서](#만드는-순서)를 모두 만들었다. 자동 작성(AGT-05)과 프로그램 설정 파서가 남았다 |
 | 관련 요구사항 | [CHK-03](../requirements/CHK-03-check-language.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [AGT-04](../requirements/AGT-04-model-check-limits.md), [SRV-04](../requirements/SRV-04-check-activation.md) |
 | 관련 이슈 | #8(점검 언어), #33(점검 작성), #99(점검 모양) |
 
@@ -286,15 +286,16 @@ literal = "true" | "false" | NUMBER | STRING
 | root의 SSH 비밀번호 로그인 | `PermitRootLogin`이 `yes`이고 비밀번호 로그인을 받는다 | 지금 있음 |
 | telnet | 23번 포트가 열려 있다 | 지금 있음 |
 | `/etc/shadow` | 소유자가 root가 아니거나 권한이 640을 넘는다 | 지금 있음 |
-| `/etc/hosts.equiv` | 파일이 있고 권한이 600을 넘는다 | 항목만 더함 |
-| CVE-2024-6387 | `LoginGraceTime`이 0이 아니다 | 항목만 더함 |
-| CVE-2023-48795 | ChaCha20-Poly1305나, CBC와 EtM을 함께 쓴다 | sshd probe가 쉼표 목록을 나누면 됨 |
-| CVE-2021-4034 | pkexec가 있고 setuid 비트가 있다 | 항목만 더함 |
-| CVE-2024-47176 | cups-browsed가 돈다 | 항목만 더함 |
-| CVE-2024-1086, CVE-2023-32233, CVE-2022-0185 | 권한 없는 사용자가 네임스페이스를 만들 수 있다 | 커널 설정 probe |
-| CVE-2019-11477 | `net.ipv4.tcp_sack`이 0이 아니다 | 커널 설정 probe |
-| CVE-2021-43267 | tipc 모듈이 올라와 있다 | 커널 모듈 probe |
-| CVE-2017-6074 | dccp 모듈이 올라와 있거나 막혀 있지 않다 | 커널 모듈 probe |
+| `/etc/hosts.equiv` | 파일이 있고 권한이 600을 넘는다 | `etc.hosts_equiv.mode` |
+| CVE-2024-6387 | `LoginGraceTime`이 0이 아니다 | `sshd.login_grace_time` |
+| CVE-2023-48795 | ChaCha20-Poly1305나, CBC와 EtM을 함께 쓴다 | `sshd.ciphers`, `sshd.macs` |
+| CVE-2021-4034 | pkexec가 있고 setuid 비트가 있다 | `usr.bin.pkexec.exists`, `.mode` |
+| CVE-2024-47176 | cups-browsed가 돈다 | `cups_browsed.running` |
+| CVE-2024-1086, CVE-2023-32233, CVE-2022-0185 | 권한 없는 사용자가 네임스페이스를 만들 수 있다 | `kernel.unprivileged_userns` |
+| CVE-2019-11477 | `net.ipv4.tcp_sack`이 0이 아니다 | `net.ipv4.tcp_sack` |
+| CVE-2022-23222 (나중에 더함) | 권한 없는 사용자가 BPF 프로그램을 올릴 수 있다 | `kernel.unprivileged_bpf_disabled` |
+| CVE-2021-43267 | tipc 모듈이 올라와 있거나 커널에 내장되어 있다 | `kernel.modules` |
+| CVE-2017-6074 | dccp 모듈이 올라와 있거나 막혀 있지 않다 | `kernel.modules`, `kernel.modules_blocked` |
 | CVE-2021-44142, CVE-2017-7494, CVE-2020-1472 | Samba의 `vfs objects`, `nt pipe support`, `server schannel` | Samba 설정 파서 |
 | CVE-2019-18634, CVE-2019-14287 | sudoers의 `pwfeedback`, root만 뺀 Runas | sudoers 파서 |
 | CVE-2020-1938, CVE-2025-24813 | Tomcat의 AJP 포트와 비밀, 쓰기를 켠 기본 서블릿 | Tomcat 설정 파서 |
@@ -306,7 +307,7 @@ literal = "true" | "false" | NUMBER | STRING
 알게 된 것:
 
 - **언어는 작아도 된다.** 26개 중 17개는 사실 하나만 본다. 어려운 것은 언어가 아니라 사실을 모으는 쪽이다.
-- **취약점 점검 22개 중 지금 돌릴 수 있는 것은 없다.** 4개는 지금 probe로, 6개는 커널 설정과 모듈을 읽는 probe로 읽을 수 있고, 12개는 프로그램마다 설정 파서가 필요하다.
+- **취약점 점검은 사실이 있어야 돈다.** 처음에는 22개 중 돌릴 수 있는 것이 없었다. 5단계에서 항목 12개를 더해 11개(나중에 더한 CVE-2022-23222 포함)를 돌릴 수 있다. 나머지 12개는 프로그램마다 설정 파서가 필요하다.
 - **항목은 효력이 있는 값을 담아야 한다.** Samba의 `server schannel`은 버전에 따라 기본값이 다르다. 설정 파일에 적힌 글자가 아니라 프로그램이 실제로 쓰는 값을 담으면, 점검이 버전을 몰라도 된다. `sshd -T`가 그런 예다.
 - **여러 줄에 걸친 관계는 수집기가 정리한다.** sudoers 규칙 한 줄이나 nginx의 `location` 하나 안의 관계는 점검이 볼 수 없다. 참·거짓 항목 하나로 만들어 담는다.
 
@@ -330,10 +331,10 @@ literal = "true" | "false" | NUMBER | STRING
 2. `CheckLanguage`에 잇기, 격리, 예시 검증 — 완료(2026-12-21)
 3. 취약점 번호와 `Evaluator` — 완료(2026-12-21)
 4. 관리자의 초안 돌려 보기, 모델의 `run_check` 좁히기 — 완료(2026-12-21)
-5. 사실 넓히기: 지금 probe로 읽을 수 있는 4개, 그다음 커널 설정과 모듈 6개
+5. 사실 넓히기: sshd, pkexec, cups-browsed, hosts.equiv와 커널 설정·모듈 12개(CHK-06) — 완료(2026-12-21). 프로그램 설정 파서는 남음
 6. 대화에서 점검 작성(#33) — 완료(2026-12-21). 5단계보다 먼저 했다. 자동 작성(AGT-05)은 남음
 
 ## 정하지 않은 것
 
-1. **사실 목록에 더할 항목과 새 probe** (CHK-06). 5단계를 시작할 때 항목별로 정한다.
+1. **사실 목록에 더할 다음 항목** (CHK-06). Samba, sudoers, Tomcat, httpd, nginx, BIND의 설정은 프로그램마다 파서가 필요하다. KISA나 CIS 기준의 커널 설정은 점검 기준을 먼저 정한다.
 2. **에이전트 서버의 배포 방식.** 더 강한 격리를 어떻게 걸지가 여기에 달려 있다.
