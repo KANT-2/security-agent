@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -13,6 +14,9 @@ from agent.snapshots import Snapshot
 MOST_SPACES = 40
 MOST_BLANK_LINES = 2
 
+# The parts of a source to find its decimal numbers among: texts, comments, octal numbers, names.
+_TOKEN = re.compile(r'"[^"\n]*"|//[^\n]*|0o[0-7]+|[A-Za-z_]\w*|(?P<decimal>\d+)')
+
 # What the interpreter's codes mean. `about` is a part of the check as it is written there.
 REFUSALS = {
     "character": "{about} has no meaning here",
@@ -22,7 +26,10 @@ REFUSALS = {
     "no_condition": "This is not true or false",
     "no_fact": "There is no fact {about} in the catalog",
     "no_list": "Only a list has .any and .all",
-    "no_method": "There is no .{about}: use .any, .all or .hasAnyBit",
+    "no_method": (
+        "There is no .{about}: use .any, .all or .hasAnyBit. A fact is read by its whole name, as in"
+        ' fact("telnet.port_open")'
+    ),
     "no_name": "Nothing is named {about}",
     "no_number": "Only a number can be ordered or tested for bits",
     "number": "{about} is not a number: write 416, -1 or 0o640, with at most 18 digits",
@@ -51,7 +58,9 @@ class InterpretedLanguage(CheckLanguage):
 
     def validate(self, source: str, facts: Mapping[str, FactSpec]) -> None:
         _check_layout(source)
-        self._ask(source, _named(source, facts.values()))
+        named = _named(source, facts.values())
+        self._ask(source, named)
+        _check_modes(source, named)
 
     def evaluate(self, check: Check, snapshot: Snapshot) -> CheckResult:
         specs = _named(check.source, self.catalog.all())
@@ -101,6 +110,25 @@ def _check_layout(source: str) -> None:
             raise CheckError(f"Line {number}: at most {MOST_BLANK_LINES} empty lines in a row")
         if " " * (MOST_SPACES + 1) in line.expandtabs():
             raise CheckError(f"Line {number}: at most {MOST_SPACES} spaces in a row")
+
+
+def _check_modes(source: str, named: Iterable[FactSpec]) -> None:
+    """Raise CheckError if a check that reads a file's mode has a decimal number in it.
+
+    A mode of 0644 is the number 420. A check that compares it with 640, tried on examples with
+    the same mistake, would pass them and then call a file everyone may write safe (AGT-04).
+    """
+    mode = next((spec.name for spec in named if spec.octal), None)
+    if mode is None:
+        return
+    for number, line in enumerate(source.split("\n"), start=1):
+        for token in _TOKEN.finditer(line):
+            written = token["decimal"]
+            if written and int(written) > 7:
+                raise CheckError(
+                    f"Line {number}, column {token.start() + 1}: {mode} holds permission bits, so"
+                    f" write {written} in octal, as in 0o640"
+                )
 
 
 def _named(source: str, specs: Iterable[FactSpec]) -> list[FactSpec]:

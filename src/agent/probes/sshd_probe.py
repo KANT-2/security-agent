@@ -14,6 +14,11 @@ SSHD_SHAPES = (FactType.BOOLEAN, FactType.NUMBER, FactType.CHOICE, FactType.TEXT
 
 BOOLEANS = {"yes": True, "no": False}
 
+# Two names of one value, and the one a fact holds. Up to 10.0, sshd -T prints without-password
+# where the settings say prohibit-password (servconf.c), which is the default. A check that allows
+# prohibit-password alone would call nearly every such server vulnerable.
+SSHD_ALIASES = {"permitrootlogin": {"without-password": "prohibit-password"}}
+
 
 class SshdProbe(Probe):
     """Reads the settings sshd uses, with `sshd -T` as root through a sudo rule (CHK-01, SRV-05)."""
@@ -53,6 +58,9 @@ class SshdProbe(Probe):
 
 def _value(spec: FactSpec, raw: str) -> bool | int | str:
     """A value as the entry reads it. Messages name the shape, never the value."""
+    known = SSHD_ALIASES.get(spec.key, {}).get(raw, raw)
+    if known in spec.choices or spec.type is FactType.TEXT:
+        raw = known
     match spec.type:
         case FactType.BOOLEAN if raw in BOOLEANS:
             return BOOLEANS[raw]

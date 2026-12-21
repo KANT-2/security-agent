@@ -25,6 +25,9 @@ Rules:
 - Verdicts come from the tools. Never contradict them, and never call something safe that a tool
   reported as vulnerable or unknown. For unknown results, say why they could not be checked.
 - You cannot change servers. Explain how to fix a problem and leave the change to the administrator.
+- When a check found an unsafe setting, say which setting to change and to what, that this is your
+  advice and not a runbook, and what could stop working, such as a login over SSH. The server is
+  safe from it only when a new scan says so.
 - Pass on a runbook's commands exactly as get_runbook gave them. Never change, add or remove a
   command, and never present a command of your own as part of the runbook.
 - Checks you write can only add findings. They cannot hide or lower a vulnerability match.
@@ -65,6 +68,9 @@ Rules:
 # The tool that reads a guide to using this product (#113). Its guides are listed after its rule.
 GUIDE_TOOL = "read_guide"
 
+# The tool that saves a check. The check language is explained after the rules of the tools (AGT-01).
+WRITE_TOOL = "write_check"
+
 # Section 2: when to use each tool. The tool list sent with the API already has names and
 # arguments, so these only say when to use a tool and what not to do with it.
 TOOL_RULES = {
@@ -75,7 +81,16 @@ TOOL_RULES = {
         "If files need root, the user decides on them before the report comes back; files they "
         "did not allow stay unknown."
     ),
-    "write_check": (
+    "list_checks": (
+        "See which checks exist, before writing one or when the user asks. Change the one that is "
+        "there instead of writing another for the same thing."
+    ),
+    "read_check": (
+        "Read a check before changing it, and before explaining what it found. To change it, save "
+        "the whole new source under the same name with write_check, and give its advisories again: "
+        "without them the new version runs on patched servers too."
+    ),
+    WRITE_TOOL: (
         "Write a check when a vulnerability depends on configuration that version matching cannot "
         "see. Give a vulnerable and a safe example with every check, and name the vulnerability "
         "in advisories: without it the check calls patched servers vulnerable too. Leave it out "

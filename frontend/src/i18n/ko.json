@@ -127,10 +127,14 @@
     "scan_server": "서버 수집과 판정",
     "remember_preference": "답변 설정 저장",
     "read_guide": "사용 안내 읽기",
+    "list_checks": "점검 목록 확인",
+    "read_check": "점검 내용 읽기",
     "write_check": "점검 작성과 예시 검증",
     "run_check": "점검 판정",
     "request_activation": "활성화 요청",
-    "propose_fact": "사실 목록에 항목 제안"
+    "propose_fact": "사실 목록에 항목 제안",
+    "explain_impact": "취약점 영향 확인",
+    "get_runbook": "작업 지시서 확인"
   },
   "failure": {
     "refusal": "모델이 답을 거부했습니다.",

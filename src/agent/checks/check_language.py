@@ -5,7 +5,7 @@ from agent.checks.check import Check
 from agent.checks.check_error import CheckError
 from agent.checks.check_example import CheckExample
 from agent.probes import FactSpec
-from agent.results import CheckResult, Status, UnknownError
+from agent.results import CheckResult, Status, UnknownError, UnknownReason
 from agent.snapshots import Snapshot
 
 
@@ -39,6 +39,8 @@ class CheckLanguage(ABC):
             try:
                 status = self.evaluate(check, example.snapshot).status
             except UnknownError as error:
-                raise CheckError(f"Example {number} could not be checked: {error}") from None
+                lacks = error.unknown.reason is UnknownReason.NOT_COLLECTED
+                said = f"it has no {error.unknown.subject}" if lacks else str(error)
+                raise CheckError(f"Example {number} could not be checked: {said}") from None
             if status != example.expected:
                 raise CheckError(f"Example {number} should be {example.expected}, not {status}")

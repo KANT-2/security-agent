@@ -60,6 +60,8 @@ def test_tools_cannot_register_activate_or_change_anything(parts):
         "list_servers",
         "list_facts",
         "scan_server",
+        "list_checks",
+        "read_check",
         "write_check",
         "run_check",
         "request_activation",
@@ -149,6 +151,15 @@ def test_facts_are_listed_without_values(parts, call):
     assert call("list_facts") == [
         {"name": "ssh.mode", "value_type": FactType.CHOICE, "many": False, "choices": ["a", "b"]}
     ]
+
+
+def test_a_name_that_is_never_collected_is_not_offered(parts, call):
+    """AGT-01: a check that compares with without-password would never find anything."""
+    _, facts, _, _ = parts
+    choices = ("yes", "prohibit-password", "without-password", "no")
+    login = FactSpec("root", "sshd", "", FactType.CHOICE, "permitrootlogin", choices=choices)
+    facts.all.return_value = [login]
+    assert call("list_facts")[0]["choices"] == ["yes", "prohibit-password", "no"]
 
 
 def test_the_model_is_told_that_a_mode_is_permission_bits(parts, call):

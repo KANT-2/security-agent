@@ -275,6 +275,57 @@ def test_examples_are_verified_with_the_interpreter(language):
         real.verify(Check("x", '!fact("a")', Author.MODEL), [vulnerable, safe])
 
 
+def test_an_example_says_which_fact_it_lacks(language):
+    """AGT-01: the model has to know what to add."""
+    real = language(*SPECS)
+    check = Check("x", 'fact("a") && fact("b")', Author.MODEL)
+    examples = [
+        CheckExample.from_model(Status.VULNERABLE, {"facts": {"a": True}}, CATALOG),
+        CheckExample.from_model(Status.OK, {"facts": {"a": False}}, CATALOG),
+    ]
+    with pytest.raises(CheckError) as error:
+        real.verify(check, examples)
+    assert str(error.value) == "Example 1 could not be checked: it has no b"
+
+
+MODE = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
+MODES = {MODE.name: MODE, **CATALOG}
+
+
+@pytest.mark.parametrize(
+    ("source", "written"),
+    [
+        ('fact("shadow.mode") > 640', "Line 1, column 23: {}, so write 640 in"),
+        ('fact("shadow.mode") > 0640', "Line 1, column 23: {}, so write 0640 in"),
+        ('fact("shadow.mode").hasAnyBit(137)', "Line 1, column 31: {}, so write 137 in"),
+        ('fact("shadow.mode") in [0o600, 640]', "Line 1, column 32: {}, so write 640 in"),
+        ('let m = fact("shadow.mode"); // at most 640\n(m) != 640', "Line 2, column 8: {}, so"),
+        # 416 is right, but the administrator who reads it cannot see that it is 0640.
+        ('fact("shadow.mode") > 416', "Line 1, column 23: {}, so write 416 in"),
+    ],
+)
+def test_a_mode_is_compared_only_with_octal_numbers(language, source, written):
+    """AGT-04: examples with the same mistake would pass, and the check then call 0666 safe."""
+    with pytest.raises(CheckError) as error:
+        language(*MODES.values()).validate(source, MODES)
+    said = written.format("shadow.mode holds permission bits")
+    assert str(error.value).startswith(said) and str(error.value).endswith("octal, as in 0o640")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'fact("shadow.mode").hasAnyBit(0o7137) // more than 640',
+        'fact("shadow.mode") != 0 || fact("t") == "640"',
+        'let m640 = fact("shadow.mode"); m640 in [0o600, 0o400, 7]',
+        # No mode is read, so its numbers are any numbers.
+        'fact("n") > 640',
+    ],
+)
+def test_other_numbers_stay_as_they_are(language, source):
+    language(*MODES.values()).validate(source, MODES)
+
+
 @pytest.fixture
 def faked():
     interpreter = create_autospec(Interpreter, instance=True)

@@ -114,7 +114,7 @@ flowchart LR
 | `snapshots` | `Collector`(서버를 읽는 유일한 부품), `Snapshot`, `SnapshotStore` |
 | `checks` | `CheckLanguage.evaluate(check, snapshot)`, `verify`(예시 검사), `CheckStore`(판과 활성화), `CheckExample`, `Activation` |
 | `scan` | `Evaluator`(스냅숏으로 판정), `Scanner`(수집, 저장, 판정을 잇는다. `refresh`는 믿을 수 없는 서버만 다시 수집한다), `ScheduledScan`, `ScanTimer`(웹 프로세스에서 주기마다 실행) |
-| `assistant` | 도구: `list_servers`, `list_facts`, `scan_server`, `write_check`, `run_check`, `request_activation`, `propose_fact` |
+| `assistant` | 도구: `list_servers`, `list_facts`, `scan_server`, `list_checks`, `read_check`, `write_check`, `run_check`, `request_activation`, `propose_fact` |
 
 이전 구조에서 없앤 것은 `ApprovalStore`, `ApprovalRequiredError`, `Observation.private_values`, 도구 `schedule_check`, CLI `server approve`·`server revoke`다. 대신 CLI에 `check`(활성화. 활성화 전에 내용, 적용 중인 판과의 차이, 예시를 보여 주고 확인받는다), `fact`(제안 검토), `scheduled-scan --advisories-only`(접속 없이 다시 판정)를 두었다.
 

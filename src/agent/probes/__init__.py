@@ -13,9 +13,11 @@ from agent.probes.fact_spec import FactSpec, Value
 from agent.probes.fact_type import FactType
 from agent.probes.probe import Probe
 from agent.probes.registry import PROBES, get_probe
+from agent.probes.sshd_probe import SSHD_ALIASES
 
 __all__ = [
     "PROBES",
+    "SSHD_ALIASES",
     "FactCatalog",
     "FactError",
     "FactSpec",

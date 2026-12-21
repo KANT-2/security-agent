@@ -153,3 +153,13 @@ def test_several_values_are_read_only_as_many():
         "sshd.listen", "sshd", "", FactType.TEXT, "listenaddress", many=True, reason="r", root=True
     )
     assert read((0, output, ""), many) == ("0.0.0.0:22", "[::]:22")
+
+
+@pytest.mark.parametrize("printed", ["prohibit-password", "without-password"])
+def test_two_names_of_one_setting_are_one_value(printed):
+    """CHK-06: OpenSSH up to 10.0 prints the old name, whichever one the settings have."""
+    spec = FACTS["sshd.permit_root_login"]
+    assert read((0, f"permitrootlogin {printed}\n", ""), spec) == "prohibit-password"
+    # An entry that knows the old name alone keeps it.
+    old = FactSpec("x", "sshd", "", FactType.CHOICE, spec.key, choices=(printed, "no"), root=True)
+    assert read((0, f"permitrootlogin {printed}\n", ""), old) == printed
