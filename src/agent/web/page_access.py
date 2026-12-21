@@ -5,6 +5,7 @@ from agent.users import User, UserError
 from agent.web.page_error import PageError
 
 SESSION_COOKIE = "vuln_agent_session"
+BROWSER_COOKIE = "vuln_agent_browser"
 NOT_SIGNED_IN = "Sign in to use this page"
 ADMIN_ONLY = "Only an administrator can do this"
 

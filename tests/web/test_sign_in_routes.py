@@ -4,10 +4,13 @@ Every API but signing in needs a session, the administrator's APIs an administra
 user sees only their own conversations and settings.
 """
 
+import asyncio
 import base64
+import threading
 from datetime import timedelta
 from unittest.mock import create_autospec
 
+import httpx
 import pytest
 import segno
 from fastapi.testclient import TestClient
@@ -17,7 +20,7 @@ from agent.access import RootGrantStore
 from agent.application import Application
 from agent.users import PasswordHasher, Role, Totp, UserAction, UserStatus
 from agent.web import create_app
-from agent.web.page_access import SESSION_COOKIE
+from agent.web.page_access import BROWSER_COOKIE, SESSION_COOKIE
 
 GUARD = {"X-Vuln-Agent": "1"}
 PASSWORD = "correct horse battery"
@@ -136,9 +139,11 @@ def test_a_user_signs_up_with_the_qr_code_waits_and_signs_in(application, admin)
     )
     assert response.status_code == 200
     assert response.json() == {"production": True, "user": {"login": "kim", "admin": False}}
-    cookie = response.headers["set-cookie"]
-    for attribute in ("HttpOnly", "SameSite=strict", "Secure", "Path=/"):
-        assert attribute.lower() in cookie.lower()
+    session, browser = response.headers.get_list("set-cookie")
+    assert session.startswith(SESSION_COOKIE) and browser.startswith(BROWSER_COOKIE)
+    for cookie, path in ((session, "/"), (browser, "/api/auth")):
+        for attribute in ("HttpOnly", "SameSite=strict", "Secure", f"Path={path};"):
+            assert attribute.lower() in cookie.lower()
     assert client.get("/api/auth").json()["user"] == {"login": "kim", "admin": False}
     assert client.get("/api/settings").status_code == 200
 
@@ -163,6 +168,67 @@ def test_a_refused_sign_in_says_only_whether_to_wait(application, admin):
     # Unknown logins are told the same.
     nobody = {"login": "nobody", "password": PASSWORD, "code": "000000"}
     assert client.post("/api/auth/sign-in", json=nobody).json()["outcome"] == "wrong"
+
+
+def test_a_browser_that_got_in_before_is_not_locked_by_others(application, admin):
+    mine = page(application)
+    code = application.authenticator.setup_code(admin.id, actor=None)
+    app = App(enroll(mine, "admin"))
+    form = {"login": "admin", "setup_code": code, "password": PASSWORD}
+    done = mine.post("/api/auth/set-up", json={**form, "token": app.token, "code": app.now()})
+    codes = done.json()["codes"]
+
+    theirs = page(application)
+    wrong = {"login": "admin", "password": "wrong password!", "code": "000000"}
+    statuses = [theirs.post("/api/auth/sign-in", json=wrong).status_code for _ in range(6)]
+    assert statuses == [401] * 5 + [429]
+    # Set up here, then signed in here: known both times, and after signing out as well.
+    for code in codes[:2]:
+        right = {"login": "admin", "password": PASSWORD, "code": code}
+        assert theirs.post("/api/auth/sign-in", json=right).status_code == 429
+        assert mine.post("/api/auth/sign-in", json=right).status_code == 200
+        assert mine.post("/api/auth/sign-out").status_code == 204
+    # The cookie alone opens nothing.
+    assert mine.cookies.get(BROWSER_COOKIE)
+    assert mine.get("/api/settings").status_code == 401
+
+
+def test_the_page_answers_while_many_sign_in(application, monkeypatch):
+    """Anyone can ask for password checks, which are slow and take much memory on purpose."""
+    release, running, most = threading.Event(), [], []
+
+    def slow(login, password, code, browser=None):
+        running.append(login)
+        most.append(len(running))
+        release.wait(10)
+        running.pop()
+        raise ValueError("done")
+
+    monkeypatch.setattr(application.authenticator, "sign_in", slow)
+    app = create_app(application, hosts=["testserver"])
+
+    async def crowd():
+        transport = httpx.ASGITransport(app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="https://testserver", headers=GUARD, timeout=20
+        ) as client:
+            form = {"login": "kim", "password": PASSWORD, "code": "000000"}
+            signing = [
+                asyncio.create_task(client.post("/api/auth/sign-in", json=form)) for _ in range(60)
+            ]
+            while len(running) < 4 or sum(task.done() for task in signing) < 16:
+                await asyncio.sleep(0.01)
+            page = await client.get("/api/auth")
+            release.set()
+            return page, await asyncio.gather(*signing)
+
+    page_answer, answers = asyncio.run(asyncio.wait_for(crowd(), 10))
+    assert page_answer.status_code == 200
+    assert max(most) == 4
+    # 4 run and 40 wait; the rest are told to come back.
+    refused = [answer for answer in answers if answer.status_code == 503]
+    assert len(refused) == 16
+    assert {answer.json()["code"] for answer in refused} == {"sign_in_busy"}
 
 
 def test_sign_up_and_set_up_say_what_to_fix(application):

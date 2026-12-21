@@ -684,6 +684,15 @@ def test_web_interface_needs_signing_in_unless_in_development(
     assert client.get("/api/auth").json() == {"production": not development, "user": user}
 
 
+def test_development_mode_says_who_comes_through_an_allowed_name(app, run, monkeypatch, capsys):
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())
+    for production in ("true", "false"):
+        monkeypatch.setenv("VULN_AGENT_PRODUCTION", production)
+        assert run("web", "--allow-host", "agent.example") == 0
+        said = "Whoever reaches it as agent.example is an administrator too"
+        assert (said in capsys.readouterr().out) is (production == "false")
+
+
 def test_web_interface_refuses_an_unknown_mode(app, run, monkeypatch, capsys):
     monkeypatch.setenv("VULN_AGENT_PRODUCTION", "dev")
     monkeypatch.setattr(cli.uvicorn.Server, "serve", AsyncMock())

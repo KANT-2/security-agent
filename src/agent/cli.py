@@ -231,6 +231,11 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
                 "Development mode (VULN_AGENT_PRODUCTION=false): nobody signs in, and whoever"
                 " opens the page acts as the first administrator. Do not let others reach it."
             )
+            if args.allow_host:
+                print(
+                    f"Whoever reaches it as {', '.join(args.allow_host)} is an administrator too:"
+                    " make sure only you can."
+                )
         if app.page_user() is None:
             print(
                 "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"

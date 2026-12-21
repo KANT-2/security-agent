@@ -551,6 +551,44 @@ def test_pages_load_nothing_from_other_addresses(application, tmp_path):
         assert directives["default-src"] == "'self'"
         assert directives["img-src"] == "'self' data:"
         assert directives["font-src"] == "'self' data:"
+        # Another site cannot show the page in a frame and lead a click onto its buttons.
+        assert directives["frame-ancestors"] == "'none'"
+        assert directives["form-action"] == "'self'"
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "X-Real-IP", "Forwarded"])
+def test_development_mode_refuses_requests_a_proxy_passed_on(application, header):
+    """WEB-01: nobody signs in there, and a proxy may name this computer as the host."""
+    passed_on = {"Host": "127.0.0.1:8000", header: "203.0.113.7"}
+    local = {"Host": "127.0.0.1:8000"}
+
+    def status(headers, **options):
+        return TestClient(create_app(application, **options)).get("/api/auth", headers=headers)
+
+    assert status(passed_on, production=False).status_code == 403
+    assert status(local, production=False).status_code == 200
+    # A name let in with --allow-host is the administrator's choice, and production signs in.
+    chosen = ("127.0.0.1", "abc-8000.devtunnels.ms")
+    assert status(passed_on, production=False, hosts=chosen).status_code == 200
+    assert status(passed_on, production=True).status_code == 200
+
+
+def test_a_body_over_the_limit_is_refused_before_it_is_read_whole(application):
+    client = TestClient(create_app(application, hosts=["testserver"]), headers=GUARD)
+    form = b'{"login": "' + b"a" * (1024 * 1024) + b'"}'
+    declared = client.post("/api/auth/enroll", content=form)
+    read = []
+
+    def chunks():
+        for start in range(0, 64 * 1024 * 1024, 64 * 1024):
+            read.append(start)
+            yield b"a" * 64 * 1024
+
+    chunked = client.post("/api/auth/enroll", content=chunks())
+    for refused in (declared, chunked):
+        assert (refused.status_code, refused.json()["code"]) == (413, "body_too_large")
+    login = "a" * 1000
+    assert client.post("/api/auth/enroll", json={"login": login}).status_code == 200
 
 
 def _get(name):

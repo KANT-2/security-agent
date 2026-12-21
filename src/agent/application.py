@@ -69,6 +69,7 @@ from agent.snapshots import Collector, SnapshotStore
 from agent.storage import Database
 from agent.users import (
     Authenticator,
+    BrowserStore,
     CredentialStore,
     LoginAttemptLog,
     PasswordHasher,
@@ -100,6 +101,7 @@ class Application:
             self.credentials,
             self.sessions,
             LoginAttemptLog(database),
+            BrowserStore(database),
             SecretBox(data / "otp.key"),
             PasswordHasher(),
         )

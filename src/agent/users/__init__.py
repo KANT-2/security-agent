@@ -6,6 +6,7 @@ sign in with a password and an authenticator app, both required.
 """
 
 from agent.users.authenticator import SETUP_CODE_LIFETIME, Authenticator
+from agent.users.browser_store import BrowserStore
 from agent.users.credential import Credential
 from agent.users.credential_store import CredentialStore
 from agent.users.enrollment import Enrollment
@@ -31,6 +32,7 @@ __all__ = [
     "PREFERENCE_CHOICES",
     "SETUP_CODE_LIFETIME",
     "Authenticator",
+    "BrowserStore",
     "Credential",
     "CredentialStore",
     "Enrollment",

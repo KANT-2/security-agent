@@ -49,7 +49,8 @@ class Totp:
     def matching_step(self, code: str, at: float | None = None) -> int | None:
         """The step whose code this is, within one step of `at`, or None."""
         code = code.replace(" ", "")
-        if len(code) != self.digits or not code.isdigit():
+        # Digits of other scripts are digits too, but no app makes them.
+        if len(code) != self.digits or not (code.isascii() and code.isdigit()):
             return None
         now = self.step(at)
         for step in (now - 1, now, now + 1):

@@ -18,6 +18,7 @@ from agent.servers import ServerError
 from agent.storage import DatabaseError
 from agent.users import LoginOutcome, SignInError, UserError
 from agent.web.auth_routes import auth_router
+from agent.web.body_size_limit import BodySizeLimit
 from agent.web.chat_routes import DATABASE_UNAVAILABLE, chat_router
 from agent.web.check_routes import check_router
 from agent.web.classification_routes import classification_router
@@ -74,7 +75,10 @@ def create_app(
     # The interactive API pages load scripts from the internet, so they are left out.
     availability = ModelAvailability()
     app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None, lifespan=availability.lifespan)
-    app.add_middleware(RequestGuard, hosts=hosts)
+    app.add_middleware(BodySizeLimit)
+    # A host name beside this computer's is one the administrator chose to let in.
+    local_only = not production and set(hosts) <= set(LOCAL_HOSTS)
+    app.add_middleware(RequestGuard, hosts=hosts, local_only=local_only)
     app.add_middleware(ContentSecurityPolicy)
     for error in (ServerError, CheckError, FactError, ValueError):
         app.add_exception_handler(error, _rejected)

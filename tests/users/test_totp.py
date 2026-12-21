@@ -35,7 +35,9 @@ def test_a_code_of_the_step_before_or_after_is_taken_and_no_further():
         assert totp.matching_step(totp.code(step), at) is None
 
 
-@pytest.mark.parametrize("code", ["", "12345", "1234567", "abcdef", "12345a"])
+@pytest.mark.parametrize(
+    "code", ["", "12345", "1234567", "abcdef", "12345a", "\u0661" * 6, "\u00b2" * 6]
+)
 def test_a_code_must_be_six_digits(code):
     assert Totp.generate().matching_step(code) is None
 

@@ -3,6 +3,7 @@ import re
 import psycopg
 
 from agent.storage import Database
+from agent.users.end_sessions import end_sessions
 from agent.users.role import Role
 from agent.users.user import User
 from agent.users.user_action import UserAction
@@ -11,6 +12,8 @@ from agent.users.user_event import UserEvent
 from agent.users.user_status import UserStatus
 
 LOGIN = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# Anyone may sign up, so the users waiting for an administrator are limited (WEB-01).
+MOST_PENDING = 20
 
 COLUMNS = "id, login, role, status, created_at, approved_by, approved_at"
 
@@ -28,7 +31,8 @@ class UserStore:
         self.database = database
 
     def sign_up(self, login: str) -> User:
-        """Add a user who waits for an administrator. Raises UserError if the login is taken."""
+        """Add a user who waits for an administrator. Raises UserError if the login is taken or
+        too many already wait."""
         with self.database.transaction() as connection:
             return add_pending(connection, login)
 
@@ -110,7 +114,8 @@ class UserStore:
         return user_from_row(row)
 
     def disable(self, user_id: int, actor: int) -> User:
-        """Stop a user from signing in. Their sessions stop working at once.
+        """Stop a user from signing in. Their sessions end at once, and stay ended if the user is
+        approved again.
 
         Raises UserError unless `actor` is an admin, or if it would leave no administrator.
         """
@@ -125,6 +130,7 @@ class UserStore:
                 f"UPDATE users SET status = 'disabled' WHERE id = %s RETURNING {COLUMNS}",
                 (user_id,),
             ).fetchone()
+            end_sessions(connection, user_id)
             record_event(connection, user_id, UserAction.DISABLE, actor)
         return user_from_row(row)
 
@@ -161,6 +167,16 @@ class UserStore:
 def add_pending(connection: psycopg.Connection, login: str) -> User:
     """Add a user who waits for an administrator, in the caller's transaction."""
     _check_login(login)
+    # One at a time: several at once would each count the users before the others.
+    connection.execute("SELECT pg_advisory_xact_lock(hashtext('pending users'))")
+    (waiting,) = connection.execute(
+        "SELECT count(*) FROM users WHERE status = 'pending'"
+    ).fetchone()
+    if waiting >= MOST_PENDING:
+        raise UserError(
+            "Too many people are waiting for approval: ask an administrator to decide on them",
+            code="too_many_pending",
+        )
     try:
         # A savepoint, so a taken login leaves the caller's transaction usable.
         with connection.transaction():
