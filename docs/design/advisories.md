@@ -88,7 +88,7 @@ OSV가 쓰는 이름을 따른다.
 
 ### NVD (#108)
 
-OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 같은 `advisories.db`에 따로 받아 둔다. 받기와 저장은 [NVD로 대조하기](nvd-matching.md#자료-받기와-저장)에 있다. 아직 대조하지 않으므로 점검이 받지 않고, `vuln-agent nvd update`로만 받는다.
+OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴더의 `nvd.db`에 받아 둔다. 처음 저장하는 데 몇 분이 걸리고 그동안 파일이 잠기므로, 점검이 쓰는 `advisories.db`와 나눴다. 받기와 저장은 [NVD로 대조하기](nvd-matching.md#자료-받기와-저장)에 있다. 아직 대조하지 않으므로 점검이 받지 않고, `vuln-agent nvd update`로만 받는다.
 
 ## 대조
 

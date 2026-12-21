@@ -12,7 +12,6 @@ import pytest
 
 from agent.advisories import (
     AdvisoryError,
-    AdvisoryStore,
     Cpe,
     NvdClient,
     NvdCpeMatch,
@@ -94,7 +93,7 @@ def _years(**feeds):
 
 @pytest.fixture
 def store(tmp_path):
-    return NvdStore(tmp_path / "advisories.db")
+    return NvdStore(tmp_path / "nvd.db")
 
 
 def _updater(nvd, store, now=NOW):
@@ -228,15 +227,6 @@ def test_data_of_an_earlier_format_is_downloaded_again_from_nothing(store):
     downloaded = _update(nvd, store, NOW + timedelta(days=1))
     assert "2024" in downloaded and "2002" in downloaded
     assert store.count() == 0
-
-
-def test_nvd_data_sits_beside_the_osv_data(tmp_path):
-    path = tmp_path / "advisories.db"
-    osv = AdvisoryStore(path)
-    nvd = FakeNvd(**_years(**{"2024": [_cve("CVE-2024-0001")]}), modified=[])
-    _update(nvd, NvdStore(path))
-    assert osv.updated_at("Debian:12") is None
-    assert NvdStore(path).count() == 1
 
 
 @pytest.mark.parametrize(

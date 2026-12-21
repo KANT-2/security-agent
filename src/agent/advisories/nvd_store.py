@@ -38,11 +38,13 @@ _SCHEMA = (
 
 
 class NvdStore:
-    """NVD records on disk, beside the OSV data in advisories.db (#108).
+    """NVD records on disk, in nvd.db (#108).
 
     It is public data that can be downloaded again. Only records with an application CPE are
     kept, all of them, so that adding a product to the reviewed table needs no new download
     (#108, decision 7). One write is one transaction: an interrupted one leaves the earlier data.
+    The first one takes minutes and keeps the file locked, so the OSV data, which every scan
+    writes, is in another file.
     Of two copies of a record, the one NVD modified later wins, whichever file it came from.
     """
 

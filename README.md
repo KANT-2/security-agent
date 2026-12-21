@@ -190,7 +190,7 @@ root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡
 
 점검할 때마다 서버에 나온 배포판 판과 PyPI, npm의 [OSV](https://osv.dev) 자료를 데이터 폴더의 `advisories.db`로 받습니다. 처음에는 압축본 전체를 받고(Debian 92MB, Ubuntu 약 960MB, npm 224MB), 그 뒤로는 바뀐 레코드만 받습니다. OSV에는 생태계 이름과 레코드 id만 보내고, 서버나 패키지 정보는 보내지 않습니다.
 
-OSV에 없는 소프트웨어(배포판 밖 저장소의 nginx, PostgreSQL 등)를 대조하려고 [NVD](https://nvd.nist.gov)의 기록도 받아 둡니다. 아직 대조하지 않아서 점검은 받지 않고, `vuln-agent nvd update`로만 받습니다. 처음에는 연도별 파일을 모두 받고(압축으로 약 266MB), 그 뒤로는 최근 8일의 변경 파일만 받습니다. 계정이나 API 키는 필요 없고, 요청에는 파일 이름만 들어갑니다.
+OSV에 없는 소프트웨어(배포판 밖 저장소의 nginx, PostgreSQL 등)를 대조하려고 [NVD](https://nvd.nist.gov)의 기록도 데이터 폴더의 `nvd.db`로 받아 둡니다. 아직 대조하지 않아서 점검은 받지 않고, `vuln-agent nvd update`로만 받습니다. 처음에는 연도별 파일을 모두 받고(압축으로 약 266MB), 그 뒤로는 최근 8일의 변경 파일만 받습니다. 계정이나 API 키는 필요 없고, 요청에는 파일 이름만 들어갑니다.
 
 > This product uses data from the NVD but is not endorsed or certified by the NVD.
 

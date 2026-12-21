@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+from agent.advisories import advisory_store, nvd_store
 from agent.application import Application
 from agent.assistant import TASK_TOOLS, TaskBudget, TaskResultKind, TaskSpec
 from agent.checks import Author, Check
@@ -22,6 +23,28 @@ def test_scanning_needs_no_model(tmp_path, database):
     assert app.scanner.collector.catalog is app.facts
     assert app.scanner.snapshots is app.snapshots
     assert app.scanner.evaluator.checks is app.checks
+
+
+def test_a_scan_saves_osv_data_while_nvd_data_is_written(tmp_path, database, monkeypatch):
+    """#108: the first NVD write takes minutes, longer than a write of the OSV data waits."""
+    for module in (advisory_store, nvd_store):
+        monkeypatch.setattr(module, "LOCK_TIMEOUT_SECONDS", 0.1)
+    app = Application(tmp_path, database)
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+
+    async def no_records():
+        return
+        yield
+
+    def files():
+        # NVD's transaction is open here, as while it reads its files.
+        asyncio.run(app.advisories.merge_releases(["Debian:12"], no_records(), now))
+        return
+        yield
+
+    app.nvd.write(files(), now, wipe=False)
+    assert app.advisories.updated_at("Debian:12") == now
+    assert app.nvd.state() is not None
 
 
 def test_saved_check_is_judged_by_the_check_language(
