@@ -272,7 +272,7 @@ main `567231b`의 코드를 읽고 확인했다. 줄 번호는 이 커밋의 것
   - 옮기면 취약점마다 `RunLogHook`이 로그를 한 줄씩 남긴다.
   - 예산을 넘기면 `STOPPED`가 온다. `RoundStop`에는 이것을 담을 값이 없다.
   - 누가 `classify`에 prehook을 등록하면 분류도 그 훅을 거친다.
-- **모델은 옮기는 것과 따로 정한다.** `TaskAgent`는 모델을 인자(`spec`)로 받는다 (`task_agent.py:85-87`). 설정에서 모델을 읽는 것은 `Application.task_agent()`다. 이 함수는 `VULN_AGENT_TASK_MODEL` 하나로 `TaskAgent`를 만든다 (`application.py:157-175`). 그래서 분류만 다른 모델을 쓰려면(#44 B안) 이 함수와 설정을 바꿔야 한다. 위 "모델이 없을 때"의 제안도 같은 설정을 쓴다. 작업마다 다른 모델을 쓸지는 #44에서 아직 정하지 않았다.
+- **모델은 옮기는 것과 따로 정한다.** `TaskAgent`는 모델을 인자(`spec`)로 받는다 (`task_agent.py:85-87`). 설정에서 모델을 읽는 것은 `Application.task_agent()`다. 이 함수는 `VULN_AGENT_TASK_MODEL` 하나로 `TaskAgent`를 만든다 (`application.py:157-175`). 그래서 분류만 다른 모델을 쓰려면(#44 B안) 이 함수와 설정을 바꿔야 한다. 위 "모델이 없을 때"의 제안도 같은 설정을 쓴다. 대화 밖 작업은 모두 이 설정의 모델 하나를 쓰고, 작업마다 다른 모델은 쓰지 않는다 (#44, 2026-12-21 정함).
 - **체크된 기준의 테스트가 바뀐다.** 아래 "체크된 기준의 테스트"에 적었다.
 - **실행해 보지 않은 것:** `langchain`의 코드로 보면, 답 도구와 그 작업에 준 다른 도구를 함께 불러도 `create_agent`가 모델을 한 번 더 부른다. 분류 작업에는 도구가 없어서 이 경우는 생기지 않는다. 12/19 보완 뒤에는 이 경우도 모델을 다시 부르지 않는다. lock의 `langchain` 1.6.0에서 가짜 모델로 확인했다(`test_a_reply_that_cannot_lead_to_an_answer_is_invalid_at_once`).
 
