@@ -5,7 +5,7 @@
 | 종류 | 보안 |
 | 상태 | 확정 |
 | 구현 단계 | 2a |
-| 구현 상황 | 완료. 관리자가 활성화하기 전에 서버에서 돌려 보고, 본 기록이 없으면 활성화하지 못한다(웹과 `vuln-agent check try`, 2026-12-21). 결정을 기다리는 초안은 웹의 **점검 초안** 화면에 모아 보인다(2026-12-21). 모델은 초안을 돌리지 못한다(2026-12-21). 활성화 요청, 활성화 전 확인 화면(CLI와 웹), 초안 판정의 연결 완료. 확인 화면이 점검의 일부를 가리거나 다르게 보이지 못하게 했다(2026-12-21). 초안은 최신 스냅숏으로만 판정하고 서버에 접속하지 않는다(시험용 서버를 켠 채 확인, 2026-12-20). 저장한 점검을 점검 언어로 판정한다(CHK-03). `CheckStore`(판, 예시, 서버별 활성화와 이력, #57) 완료. 서버를 등록할 때 **모든 서버에 적용**한 점검을 이 서버에도 적용할지 묻는다(웹 화면과 `vuln-agent server add`, 2026-12-20) |
+| 구현 상황 | 완료. 관리자가 활성화하기 전에 서버에서 돌려 보고, 본 기록이 없으면 활성화하지 못한다(웹과 `vuln-agent check try`, 2026-12-21). 결정을 기다리는 초안과 적용 중인 점검은 웹의 **점검** 화면에 모아 보이고, 적용 중인 점검은 거기서 끄거나 다른 서버에 더 적용한다(2026-12-21). 모델은 초안을 돌리지 못한다(2026-12-21). 활성화 요청, 활성화 전 확인 화면(CLI와 웹), 초안 판정의 연결 완료. 확인 화면이 점검의 일부를 가리거나 다르게 보이지 못하게 했다(2026-12-21). 초안은 최신 스냅숏으로만 판정하고 서버에 접속하지 않는다(시험용 서버를 켠 채 확인, 2026-12-20). 저장한 점검을 점검 언어로 판정한다(CHK-03). `CheckStore`(판, 예시, 서버별 활성화와 이력, #57) 완료. 서버를 등록할 때 **모든 서버에 적용**한 점검을 이 서버에도 적용할지 묻는다(웹 화면과 `vuln-agent server add`, 2026-12-20) |
 
 ## 요구사항
 
@@ -54,7 +54,8 @@ LLM이 작성한 점검은 관리자가 활성화한 뒤, 활성화한 범위의
 - [x] 활성화 화면은 바로 앞 초안이 아니라 적용 중인 판과 비교한다 (`test_version_is_compared_with_the_one_in_use_not_the_last_draft`).
 - [x] 긴 빈칸이나 빈 줄로 점검의 일부를 가리지 못하고, 영문자처럼 보이는 글자는 줄과 함께 알린다 (`test_gaps_that_could_hide_a_part_of_a_check_are_refused`, `tests/checks/test_unusual_character.py`).
 - [x] 활성화 화면은 점검에 단 취약점 번호를 보이고, 번호가 없거나 적용 중인 판과 다르면 그것을 알린다 (`test_check_is_shown_with_where_it_runs`, `ActivationCard.test.tsx`).
-- [x] 관리자는 결정을 기다리는 초안을 한 화면에서 보고, 돌려 보고, 적용하거나 넘긴다. 일반 사용자는 그 목록을 보지 못한다 (`test_drafts_wait_in_a_list_until_one_is_decided_on`, `test_ordinary_users_have_conversations_and_results_but_no_administrator_apis`, `DraftsPage.test.tsx`).
+- [x] 관리자는 결정을 기다리는 초안을 한 화면에서 보고, 돌려 보고, 적용하거나 넘긴다. 일반 사용자는 그 목록을 보지 못한다 (`test_drafts_wait_in_a_list_until_one_is_decided_on`, `test_ordinary_users_have_conversations_and_results_but_no_administrator_apis`, `ChecksPage.test.tsx`).
+- [x] 관리자는 적용 중인 점검과 그것을 쓰는 서버를 보고, 서버 하나나 모두에서 끄거나 다른 서버에 더 적용한다. 끄면 더 오래된 판이 다시 쓰이는 서버가 있으면 끄기 전에 알린다 (`test_checks_in_use_are_told_with_the_servers_that_use_them`, `test_checks_in_use_are_listed_and_turned_off`, `ChecksPage.test.tsx`).
 - [x] 다른 것으로 보일 수 있는 이름의 점검은 저장되지 않는다 (`test_name_that_could_pass_for_something_else_is_refused`).
 
 ## 미정 사항

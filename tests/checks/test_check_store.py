@@ -453,6 +453,58 @@ def test_only_the_newest_version_of_a_check_waits(store):
     assert waiting() == [("ports", 4)], "on no server, it is a draft again"
 
 
+def test_checks_in_use_are_told_with_the_servers_that_use_them(store, servers):
+    """SRV-04: an older version waits under a newer one, and is used again when that is off."""
+    _save(store, source="one")
+    store.activate("ports", 1)
+    _save(store, source="two")
+    store.activate("ports", 2, "web1")
+    _save(store, source="three")
+    _save(store, "house", Author.ADMIN)
+    _save(store, "house", Author.ADMIN)
+
+    def told():
+        for each in store.in_use():
+            for server in each.servers:
+                assert store.active(each.check.name, server) == each.check
+        return [
+            (each.check.name, each.check.version, each.servers, each.replaced)
+            for each in store.in_use()
+        ]
+
+    house = ("house", 2, ("db1", "web1"), {})
+    assert told() == [
+        house,
+        ("ports", 2, ("web1",), {}),
+        ("ports", 1, ("db1",), {"web1": 2}),
+    ]
+    store.activate("ports", 2, "db1")
+    assert told()[2] == ("ports", 1, (), {"db1": 2, "web1": 2}), "it is told all the same"
+    store.deactivate("ports", 2)
+    assert told() == [house, ("ports", 1, ("db1", "web1"), {})]
+    store.dismiss("ports", 1)
+    assert told() == [house]
+
+
+def test_check_in_use_leaves_a_server_registered_again(store, servers):
+    """What was activated on the server before it is not in use on the new one (#38)."""
+    _save(store, source="one")
+    store.activate("ports", 1, "db1")
+    _save(store, source="two")
+    store.activate("ports", 2)
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert [(e.check.version, e.servers, e.replaced) for e in store.in_use()] == [
+        (2, ("db1",), {}),
+        (1, (), {"db1": 2}),
+    ]
+    store.activate("ports", 1, "web1")
+    assert [(e.check.version, e.servers, e.replaced) for e in store.in_use()] == [
+        (2, ("db1",), {}),
+        (1, ("web1",), {"db1": 2}),
+    ]
+
+
 def test_verdicts_on_unregistered_servers_are_not_told_of_a_draft(store, servers):
     _save(store)
     servers.remove("db1")

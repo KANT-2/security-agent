@@ -176,7 +176,7 @@ it('cannot be applied until its verdict on a server is seen (SRV-04)', async () 
 it('shows what code ran, which does not open the activation (AGT-05)', async () => {
   show({}, { trials: [{ ...SEEN, by_code: true }], needed: true })
   const seen = (await screen.findByText('양호')).closest('li')!
-  expect(seen).toHaveTextContent('점검을 자동으로 쓸 때 한 번 돌려 본 판정입니다.')
+  expect(seen).toHaveTextContent('점검을 자동으로 쓸 때 코드가 한 번 돌려 본 판정입니다.')
   expect(screen.getByText(/직접 돌려 본 뒤에 적용할 수 있습니다/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeDisabled()
 })

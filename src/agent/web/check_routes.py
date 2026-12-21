@@ -11,6 +11,7 @@ from agent.web.check_summary import CheckSummary
 from agent.web.check_trials import CheckTrials
 from agent.web.draft_summary import DraftSummary
 from agent.web.example_summary import ExampleSummary
+from agent.web.in_use_summary import InUseSummary
 from agent.web.page_access import PageAccess
 from agent.web.replaced_version import ReplacedVersion
 from agent.web.server_choice import ServerChoice
@@ -68,6 +69,21 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
                 verdicts=dict(draft.verdicts),
             )
             for draft in checks.drafts()
+        ]
+
+    @router.get("/in-use", dependencies=[Depends(page.admin)])
+    def list_in_use() -> list[InUseSummary]:
+        """The checks in use and on which servers, to turn off or to apply to more (SRV-04)."""
+        return [
+            InUseSummary(
+                name=each.check.name,
+                version=each.check.version,
+                author=each.check.author,
+                advisories=list(each.check.advisories),
+                servers=list(each.servers),
+                replaced=dict(each.replaced),
+            )
+            for each in checks.in_use()
         ]
 
     @router.get("/{name}/{version}")

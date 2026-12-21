@@ -359,6 +359,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/checks/in-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List In Use
+         * @description The checks in use and on which servers, to turn off or to apply to more (SRV-04).
+         */
+        get: operations["list_in_use_api_checks_in_use_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/checks/{name}/{version}": {
         parameters: {
             query?: never;
@@ -1278,6 +1298,26 @@ export interface components {
             fingerprint: string;
             /** Server File */
             server_file: string;
+        };
+        /**
+         * InUseSummary
+         * @description One version in the administrators' list of the checks in use (SRV-04).
+         */
+        InUseSummary: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+            /** Author */
+            author: string;
+            /** Advisories */
+            advisories: string[];
+            /** Servers */
+            servers: string[];
+            /** Replaced */
+            replaced: {
+                [key: string]: number;
+            };
         };
         /**
          * MainConversationInfo
@@ -2435,6 +2475,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftSummary"][];
+                };
+            };
+        };
+    };
+    list_in_use_api_checks_in_use_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InUseSummary"][];
                 };
             };
         };

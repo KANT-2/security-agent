@@ -26,7 +26,7 @@
     "settings": "설정",
     "users": "사용자",
     "classifications": "분류",
-    "drafts": "점검 초안",
+    "checks": "점검",
     "signOut": "로그아웃"
   },
   "chat": {
@@ -172,7 +172,7 @@
       "run": "돌려 보기",
       "running": "돌리는 중…",
       "noServers": "등록된 서버가 없습니다. 먼저 서버를 등록해 주세요.",
-      "byCode": "점검을 자동으로 쓸 때 한 번 돌려 본 판정입니다. 적용하려면 직접 돌려 봐 주세요.",
+      "byCode": "점검을 자동으로 쓸 때 코드가 한 번 돌려 본 판정입니다.",
       "elsewhere": "취약점 대조에서 이 서버에는 위 취약점이 나오지 않았습니다. 적용해도 나올 때까지 이 서버에서는 점검하지 않습니다.",
       "notRun": "점검을 돌리지 못해서 판정을 본 것으로 치지 않습니다.",
       "failed": "돌려 보지 못했습니다. {{reason}}",
@@ -201,7 +201,7 @@
       "removed": "삭제"
     },
     "outcome": {
-      "skipped": "결정하지 않아 초안으로 남았습니다. 관리자가 점검 초안 화면에서 돌려 보고 결정할 수 있습니다.",
+      "skipped": "결정하지 않아 초안으로 남았습니다. 관리자가 점검 화면에서 돌려 보고 결정할 수 있습니다.",
       "all": "모든 서버에 적용했습니다.",
       "server": "{{server}}에 적용했습니다.",
       "dismissed": "Dismiss했습니다. 이 판은 적용되지 않습니다."
@@ -436,7 +436,7 @@
     "results": {
       "title": "정기 점검 결과",
       "receive": "에이전트 대화로 받기",
-      "help": "정기 점검이 새로 찾은 것과 실패를 사이드바의 '에이전트' 대화에 올립니다. 끈 동안 나온 결과는 다시 켜도 올라오지 않습니다.",
+      "help": "정기 점검이 새로 찾은 것과 실패, 새 취약점을 분류한 결과를 사이드바의 '에이전트' 대화에 올립니다. 끈 동안 나온 결과는 다시 켜도 올라오지 않습니다.",
       "withChannels": "알림 채널({{channels}})로도 알립니다. 꺼도 정기 점검과 채널 알림은 {{hours}}시간마다 계속됩니다.",
       "onlyHere": "알림 채널이 없고 결과를 받는 다른 사용자도 없습니다. 끄면 결과를 받는 곳이 없어 정기 점검이 멈춥니다.",
       "paused": "알림 채널도, 결과를 받는 다른 사용자도 없어서 정기 점검이 멈춰 있습니다. 켜면 다시 {{hours}}시간마다 돕니다.",
@@ -595,32 +595,64 @@
       "classification_by_code": "악성 패키지 기록은 코드가 대조로 충분으로 답합니다. 답을 정하거나 다시 묻게 할 수 없습니다."
     }
   },
+  "checks": {
+    "title": "점검",
+    "lead": "에이전트가 쓴 점검을 읽고, 어느 서버에 쓸지 정합니다. 이 결정은 관리자만 하고, 에이전트(모델)는 하지 못합니다. 설치된 버전으로 취약점을 찾는 대조는 여기서 정하는 것과 상관없이 늘 합니다.",
+    "row": "{{name}} {{version}}판",
+    "version": "{{version}}판",
+    "advisories": "취약점",
+    "noAdvisories": "없음(설정만 봄)",
+    "detailLoading": "점검을 읽고 있습니다.",
+    "detailFailed": "점검을 읽지 못했습니다. {{reason}}",
+    "applied": {
+      "all": "{{name}} {{version}}판을 모든 서버에 적용했습니다.",
+      "server": "{{name}} {{version}}판을 {{server}}에 적용했습니다."
+    }
+  },
   "drafts": {
-    "title": "점검 초안",
-    "lead": "에이전트가 썼고 아직 적용하지 않은 점검입니다. 대화에서 시켜 쓴 것과 새 취약점을 보고 자동으로 쓴 것이 함께 나옵니다. 초안은 정기 판정과 알림에 들어가지 않습니다. 서버에서 돌려 보고 적용할지 정해 주세요. 이 결정은 관리자만 하고, 에이전트(모델)는 하지 못합니다.",
-    "listTitle": "결정을 기다리는 초안",
+    "title": "결정을 기다리는 초안",
+    "lead": "에이전트가 썼고 아직 적용하지 않은 점검입니다. 대화에서 시켜 쓴 것과 새 취약점을 보고 자동으로 쓴 것이 함께 나옵니다. 정기 판정과 알림에 들어가지 않습니다.",
     "loading": "초안을 읽고 있습니다.",
     "loadFailed": "초안을 읽지 못했습니다. {{reason}}",
     "empty": "결정을 기다리는 초안이 없습니다.",
-    "row": "{{name}} {{version}}판",
-    "version": "{{version}}판",
     "tried": "돌려 봄",
     "untried": "돌려 보기 전",
-    "advisories": "취약점",
-    "noAdvisories": "없음(설정만 봄)",
     "verdicts": "서버별 판정",
     "noVerdicts": "아직 없음",
     "writtenAt": "쓴 때",
     "writtenBy": "시킨 사람",
     "automatic": "없음(자동 작성)",
     "review": "내용 보고 정하기",
-    "detailLoading": "점검을 읽고 있습니다.",
-    "detailFailed": "점검을 읽지 못했습니다. {{reason}}",
-    "decided": {
-      "all": "{{name}} {{version}}판을 모든 서버에 적용했습니다.",
-      "server": "{{name}} {{version}}판을 {{server}}에 적용했습니다.",
-      "dismissed": "{{name}} {{version}}판을 적용하지 않기로 했습니다. 나중에 적용하려면 vuln-agent check activate를 쓰세요."
-    }
+    "dismissed": "{{name}} {{version}}판을 적용하지 않기로 했습니다. 나중에 적용하려면 vuln-agent check activate를 쓰세요."
+  },
+  "inUse": {
+    "title": "적용 중인 점검",
+    "lead": "정기 판정과 알림에 들어가는 점검입니다. 서버마다 적용한 판 중 가장 새 판을 씁니다.",
+    "loading": "점검을 읽고 있습니다.",
+    "loadFailed": "점검을 읽지 못했습니다. {{reason}}",
+    "empty": "적용 중인 점검이 없습니다.",
+    "byAdmin": "관리자가 씀",
+    "servers": "쓰는 서버",
+    "noServers": "없음",
+    "replaced": "더 새 판을 쓰는 서버",
+    "replacedBy": "{{server}}({{version}}판)",
+    "read": "내용 보기",
+    "manage": "내용 보고 바꾸기",
+    "always": "관리자가 쓴 점검은 등록된 모든 서버에 늘 쓰이고, 여기서 끌 수 없습니다.",
+    "turnOffTitle": "적용한 서버",
+    "usedInstead": "더 새 {{version}}판을 씁니다",
+    "turnOff": "끄기",
+    "turnOffOn": "{{server}}에서 끄기",
+    "turnOffAll": "모든 서버에서 끄기",
+    "confirmOff": "{{name}} {{version}}판을 {{server}}에서 끌까요? 이 서버의 정기 판정과 알림에서 빠집니다.",
+    "confirmOffAll": "{{name}} {{version}}판을 모든 서버에서 끌까요? 정기 판정과 알림에서 빠집니다.",
+    "goesBack": "더 오래된 판도 적용되어 있어서 그 판을 다시 씁니다: {{servers}}. 점검을 아예 끄려면 그 판도 꺼 주세요.",
+    "goesBackOn": "{{server}} {{version}}판",
+    "off": "{{name}} {{version}}판을 {{server}}에서 껐습니다.",
+    "offAll": "{{name}} {{version}}판을 모든 서버에서 껐습니다.",
+    "draftAgain": "적용한 서버가 없어서 초안으로 돌아갔습니다.",
+    "outdated": "더 새 판을 쓰고 있습니다. 다른 서버에는 그 판을 적용해 주세요.",
+    "moreFailed": "다른 서버에 적용하는 데 필요한 것을 읽지 못했습니다. {{reason}}"
   },
   "classifications": {
     "title": "분류",

@@ -48,7 +48,8 @@ check would tell more than matching versions, a check is written as a draft.
 - The message is written by code. A written check is only a draft: it does not run in scheduled
   scans until an administrator activates it, and its verdict on the servers is shown to
   administrators only. They read the drafts, try them on a server and decide on them on
-  **점검 초안** in the sidebar, which only administrators see.
+  **점검** in the sidebar, which only administrators see. The checks in use are listed there too,
+  to turn off or to apply to more servers.
 
 ## Turn receiving results on or off
 

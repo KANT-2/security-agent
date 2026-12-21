@@ -34,10 +34,10 @@ interface Props {
   classificationsOpen?: boolean
   /** The classifications page, for administrators only (AGT-05). */
   onClassifications?: () => void
-  /** Whether the page of drafts is open. */
-  draftsOpen?: boolean
-  /** The drafts of checks that wait for a decision, for administrators only (SRV-04). */
-  onDrafts?: () => void
+  /** Whether the checks page is open. */
+  checksOpen?: boolean
+  /** The checks page, for administrators only (SRV-04). */
+  onChecks?: () => void
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -131,10 +131,10 @@ export function Sidebar(props: Props) {
           {t('sidebar.classifications')}
         </button>
       )}
-      {props.onDrafts && (
-        <button type="button" className="new-chat" aria-current={props.draftsOpen ? 'page' : undefined} onClick={props.onDrafts}>
+      {props.onChecks && (
+        <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
           <FileCheck size={17} aria-hidden="true" />
-          {t('sidebar.drafts')}
+          {t('sidebar.checks')}
         </button>
       )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>

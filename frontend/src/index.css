@@ -1878,7 +1878,36 @@ textarea {
   transform: rotate(90deg);
 }
 
-/* A draft opened in the list (SRV-04). */
+/* The two lists of checks, and the servers one in use is turned off on (SRV-04). */
+.check-list-lead {
+  margin: -0.4rem 0 0.8rem;
+}
+
+.check-servers {
+  margin: 0.3rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-servers li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  align-items: center;
+}
+
+.check-servers code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It has no heading with an icon, which the card's parts are lined up under elsewhere. */
+.check-in-use {
+  --indent: 1.1rem;
+  padding-top: 0.5rem;
+}
+
+/* A check opened in either list. */
 .server-key > .ask {
   margin: 0.6rem 0 0;
 }

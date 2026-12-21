@@ -15,6 +15,7 @@ from agent.checks.author import Author
 from agent.checks.check import Check
 from agent.checks.check_error import CheckError
 from agent.checks.check_example import EXAMPLE_SERVER, CheckExample
+from agent.checks.check_in_use import CheckInUse
 from agent.checks.check_trial import CheckTrial
 from agent.checks.waiting_draft import WaitingDraft
 from agent.packages import Inventory, Package
@@ -375,6 +376,44 @@ class CheckStore:
                 (server,),
             ).fetchall()
         return [_check(row) for row in rows]
+
+    def in_use(self) -> list[CheckInUse]:
+        """The versions active on a registered server, by name and the newest first, and the newest
+        version of each check by an administrator (SRV-04).
+
+        A version replaced by a newer one on every server it is active on is told too, as it
+        comes back into use there once the newer one is turned off.
+        """
+        with self.database.transaction() as connection:
+            registered = connection.execute("SELECT name FROM servers ORDER BY name").fetchall()
+            by_admins = connection.execute(
+                f"SELECT DISTINCT ON (c.name) {_COLUMNS} FROM checks c"
+                " WHERE c.author = 'admin' ORDER BY c.name, c.version DESC"
+            ).fetchall()
+            rows = connection.execute(
+                f"SELECT {_COLUMNS}, array_agg(s.server ORDER BY s.server),"
+                # The newest active version on each of those servers, which is the one used.
+                " array_agg((SELECT max(b.version) FROM check_activations b"
+                " JOIN check_activation_servers n USING (name, version)"
+                " WHERE b.name = c.name AND b.state = 'active' AND n.server = s.server"
+                " AND n.created_at >= g.registered_at) ORDER BY s.server)"
+                " FROM checks c JOIN check_activations a USING (name, version)"
+                f" JOIN check_activation_servers s USING (name, version) {_REGISTERED}"
+                " WHERE a.state = 'active'"
+                f" GROUP BY {_COLUMNS}"
+            ).fetchall()
+        shown = [CheckInUse(_check(row), tuple(s for (s,) in registered)) for row in by_admins]
+        for *row, servers, used in rows:
+            check = _check(row)
+            newest = dict(zip(servers, used, strict=True))
+            shown.append(
+                CheckInUse(
+                    check,
+                    tuple(s for s, version in newest.items() if version == check.version),
+                    {s: version for s, version in newest.items() if version != check.version},
+                )
+            )
+        return sorted(shown, key=lambda each: (each.check.name, -each.check.version))
 
     def active(self, name: str, server: str) -> Check:
         """Return the version of a check that takes part in scheduled verdicts on a server.

@@ -491,6 +491,39 @@ def test_drafts_wait_in_a_list_until_one_is_decided_on(application, empty_databa
     assert client.get("/api/checks/drafts").json() == []
 
 
+def test_checks_in_use_are_listed_and_turned_off(application, empty_database):
+    """SRV-04: a version turned off everywhere is a draft again, and waits with the others."""
+    for name in ("db1", "web1"):
+        host = f"{name}.internal"
+        application.servers.add(Server(name, host, "scan", Path("/key"), "ssh-ed25519 A"))
+    example = CheckExample(Status.VULNERABLE, Snapshot("example", _now()))
+    draft = Check("telnet", "secret", Author.MODEL, advisories=("CVE-2026-1",))
+    application.checks.save(draft, [example])
+    result = CheckResult("web1", "telnet", Status.VULNERABLE, version=1)
+    application.checks.save_trial(CheckTrial(result, collected_at=_now()))
+    application.checks.activate("telnet", 1)
+    client = TestClient(
+        create_app(application, hosts=["testserver"], production=False), headers=GUARD
+    )
+    shown = {
+        "name": "telnet",
+        "version": 1,
+        "author": "model",
+        "advisories": ["CVE-2026-1"],
+        "servers": ["db1", "web1"],
+        "replaced": {},
+    }
+    assert client.get("/api/checks/in-use").json() == [shown]
+    base = "/api/checks/telnet/1"
+    assert client.post(f"{base}/deactivate", json={"server": "web1"}).status_code == 200
+    assert client.get("/api/checks/in-use").json() == [shown | {"servers": ["db1"]}]
+    assert client.get("/api/checks/drafts").json() == []
+    assert client.post(f"{base}/deactivate", json={}).status_code == 200
+    assert client.get("/api/checks/in-use").json() == []
+    [waiting] = client.get("/api/checks/drafts").json()
+    assert (waiting["name"], waiting["needed"]) == ("telnet", False)
+
+
 def test_checks_of_all_servers_are_listed_for_a_new_server(application, checks):
     """SRV-04: the page asks about them when a server is registered. Listing applies none."""
     checks.activated_on_all_servers.return_value = [Check("ports", "v2", Author.MODEL, 2)]

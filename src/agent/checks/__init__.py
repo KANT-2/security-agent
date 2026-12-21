@@ -15,6 +15,7 @@ from agent.checks.author import Author
 from agent.checks.check import Check
 from agent.checks.check_error import CheckError
 from agent.checks.check_example import CheckExample
+from agent.checks.check_in_use import CheckInUse
 from agent.checks.check_language import CheckLanguage
 from agent.checks.check_store import CheckStore
 from agent.checks.check_trial import CheckTrial
@@ -30,6 +31,7 @@ __all__ = [
     "Check",
     "CheckError",
     "CheckExample",
+    "CheckInUse",
     "CheckLanguage",
     "CheckStore",
     "CheckTrial",
