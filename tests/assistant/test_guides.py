@@ -68,6 +68,7 @@ def test_the_guides_in_the_repository_load():
     book = GuideBook.load()
     assert "server-registration" in book.descriptions()
     assert "live-server-usage" in book.descriptions()
+    assert "scan-results" in book.descriptions()
     guide = book.get("server-registration")
     assert guide is not None
     assert "no CSV import or bulk registration menu" in guide.body

@@ -1,0 +1,75 @@
+---
+name: scan-results
+description: Where scheduled scan results arrive, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, and how an administrator sets up email, Slack and webhook channels.
+---
+
+# Receiving scan results and alerts
+
+This guide says where the results of scheduled scans go and who decides it. You cannot turn
+receiving results on or off, change channels or run a scan for the schedule, and this guide
+gives you no way to. Each user changes their own choice on the web screen, and an administrator
+sets the channels in the agent's settings file. Never ask for or repeat a webhook address, an
+email password or any other secret in the conversation: the administrator types them into the
+settings file only. If someone pastes one here, tell them not to, and to replace it, since it may
+now be kept in the conversation.
+
+Words in bold are the labels of the web screen, in Korean. Quote them exactly as written here.
+
+## Where results arrive
+
+- `vuln-agent web` runs a scheduled scan every 3 hours unless the administrator set another
+  interval. It needs no model.
+- Each scan posts what it newly found, and its failures, in the **에이전트** conversation at the
+  top of the sidebar. Findings already posted are not posted again.
+- Results reach every approved user who receives them, and anyone can reply in the same
+  conversation to ask what a result means or what to do.
+- A result posted while the browser was closed is there the next time the page opens. An open
+  page shows it without reloading.
+- The numbers and verdicts in a result are made by code. A model's summary, when there is one, is
+  shown apart from them.
+- The line at the top of the **에이전트** conversation shows the scan's state: the interval, the
+  number of servers, the next and the last scan. It says
+  **이 대화로 결과를 받지 않음** when this user turned results off.
+
+## Turn receiving results on or off
+
+1. Open **설정** in the sidebar.
+2. Under **정기 점검 결과**, switch **에이전트 대화로 받기** on or off.
+
+- Every approved user receives results until they turn this off.
+- It changes only whether this user receives results. It does not stop scans or channel alerts
+  for anyone else.
+- Results found while it was off are not posted when it is turned back on.
+- Only the user changes it, on this page. You cannot change it for them.
+
+## When scheduled scans stop
+
+- A scheduled scan runs only if someone will hear of its results: at least one user receives them
+  in the **에이전트** conversation, or the administrator set an alert channel.
+- If neither, the scans stop and wait. The **에이전트** conversation then shows
+  **정기 점검 멈춤: 결과를 받는 곳이 없습니다**.
+- When turning results off would leave nobody to hear of them, **설정** asks first. Turning them
+  back on, or the administrator adding a channel, starts the scans again.
+
+## Alert channels (administrators)
+
+Email, Slack and webhook alerts are set by an administrator on the computer the agent runs on, in
+its settings file (`.env`). There is no screen for them.
+
+1. Fill in the settings of each channel to use: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+   `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_TO` for email (encrypted connections only),
+   `SLACK_WEBHOOK_URL` for Slack and `NOTIFY_WEBHOOK_URL` for a webhook.
+2. Name the channels for scheduled scans in `VULN_AGENT_SCAN_NOTIFY`, separated by commas, such
+   as `email,slack`. The names are `email`, `slack`, `webhook` and `console`. Empty means results
+   go only to the **에이전트** conversation.
+3. `VULN_AGENT_SCAN_HOURS` sets the hours between scans. Empty means 3.
+4. Restart `vuln-agent web`. It reads these settings when it starts, and does not start if a
+   named channel is missing a setting.
+
+- The webhook addresses and the email password are secrets. Keep them in the settings file only.
+- **설정** shows each user the channels in use, and that scans go on through them whatever the
+  user chooses.
+- Alerts carry new vulnerabilities and failures. Software that was not checked is listed in the
+  report, not in alerts.
+- To run a scheduled scan now, an administrator runs `vuln-agent scheduled-scan`, adding
+  `--notify email` for each channel to tell.
