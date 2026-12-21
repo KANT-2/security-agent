@@ -213,6 +213,8 @@ def test_changed_verdict_is_new_and_ends_the_old_one(database, store):
         "UPDATE findings SET first_seen = now()",
         "UPDATE check_results SET \"check\" = 'other'",
         "UPDATE check_results SET status = 'ok'",
+        "DELETE FROM judged_servers",
+        "UPDATE judged_servers SET server = 'db1'",
     ],
 )
 def test_app_cannot_delete_or_rewrite_results(database, store, statement):
@@ -231,6 +233,29 @@ def test_resolved_results_are_final(database, store, table):
         database.transaction() as c,
     ):
         c.execute(f"UPDATE {table} SET resolved_at = NULL")
+
+
+def test_servers_without_a_finding_are_clean_only_once_judged_in_full(database, store):
+    """CHK-04: a server never judged, or not in full, is told apart from a clean one."""
+    servers = ServerStore(database)
+    for name in ("db1", "mail1", "web1"):
+        servers.add(Server(name, "10.0.0.5", "scan", Path("/keys/scan"), "ssh-ed25519 AAAA"))
+    # Nothing was found on web1.
+    store.save(_report())
+    store.save(replace(_report(unknowns=(UNREACHABLE,)), server="mail1"))
+    store.save(replace(_report(), server="not-registered"))
+    never, partly = store.not_settled()
+    assert (never.subject, never.reason) == ("db1", UnknownReason.NOT_COLLECTED)
+    assert (partly.subject, partly.reason) == ("mail1", UnknownReason.INCOMPLETE)
+    store.save(replace(_report(), server="mail1"))
+    store.save(replace(_report(), server="db1"))
+    assert store.not_settled() == []
+    # Another server under the same name was not judged yet.
+    servers.remove("web1")
+    servers.add(Server("web1", "10.0.0.9", "scan", Path("/keys/scan"), "ssh-ed25519 BBBB"))
+    assert [server.subject for server in store.not_settled()] == ["web1"]
+    store.save(_report())
+    assert store.not_settled() == []
 
 
 def test_open_findings_of_registered_servers(database, store):

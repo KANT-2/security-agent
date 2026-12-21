@@ -4,7 +4,15 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from agent.results import CheckResult, Finding, FixStatus, ServerReport, Status, Unknown
+from agent.results import (
+    CheckResult,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    Unknown,
+    UnknownReason,
+)
 from agent.scan.open_finding import OpenFinding
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
@@ -21,6 +29,9 @@ _OPEN_CHECKS = (
 _OPEN_UNKNOWNS = (
     "SELECT subject, reason FROM unknown_results WHERE server = %s AND resolved_at IS NULL"
 )
+# Why nothing is known of a vulnerability on a server that has no finding of it.
+NOT_JUDGED = "no scheduled scan has saved its results yet"
+PARTLY_JUDGED = "its latest scheduled scan could not check everything"
 
 
 class ReportStore:
@@ -119,6 +130,29 @@ class ReportStore:
             for *head, fix, fixed, location, malicious, at in rows
         ]
 
+    def not_settled(self) -> list[Unknown]:
+        """The registered servers whose lack of a finding does not mean they are clean (CHK-04).
+
+        Those no scheduled scan has judged since they were registered, and those with something
+        open that it could not check. The subject is the server's registered name.
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT v.name, j.server IS NOT NULL FROM servers v"
+                " LEFT JOIN judged_servers j"
+                " ON j.server = v.name AND j.last_judged >= v.registered_at"
+                " WHERE j.server IS NULL OR EXISTS (SELECT FROM unknown_results u"
+                " WHERE u.server = v.name AND u.resolved_at IS NULL"
+                " AND u.last_seen >= v.registered_at)"
+                " ORDER BY v.name"
+            ).fetchall()
+        return [
+            Unknown(name, UnknownReason.INCOMPLETE, PARTLY_JUDGED)
+            if judged
+            else Unknown(name, UnknownReason.NOT_COLLECTED, NOT_JUDGED)
+            for name, judged in rows
+        ]
+
     def save(self, report: ServerReport) -> None:
         """Record the results of a server, and mark as resolved those that are gone.
 
@@ -134,6 +168,11 @@ class ReportStore:
             for result in report.check_results:
                 _save_check(connection, result, report)
             _save_unknowns(connection, report)
+            connection.execute(
+                "INSERT INTO judged_servers (server) VALUES (%s)"
+                " ON CONFLICT (server) DO UPDATE SET last_judged = clock_timestamp()",
+                (report.server,),
+            )
             if not complete:
                 return
             seen = [

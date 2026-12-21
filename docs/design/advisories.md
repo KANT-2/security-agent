@@ -54,6 +54,9 @@ OSV가 쓰는 이름을 따른다.
 | rpm | SLES, openSUSE | 소스 rpm | `version-release` |
 | apk | Alpine | origin | apk 버전 |
 
+- 설치가 끝나지 않은 deb(`half-configured`, `unpacked`, `triggers-pending` 등)도 설치된 것으로 본다. 파일이 이미 있어 실행될 수 있고, apt도 그렇게 본다. `not-installed`와 `config-files`만 뺀다.
+- 목록 명령이 오류 없이 끝났어도 패키지가 하나도 없으면 확인 불가다. 그대로 두면 대조할 것이 없어 이상 없는 서버로 보인다. 이름이나 버전을 읽지 못한 줄은 개수를 확인 불가로 남긴다 (CHK-04).
+- rpm의 `gpg-pubkey`는 rpm이 믿는 키라서 뺀다. 소스 rpm의 이름이 없는 다른 패키지는 자기 이름을 소스로 본다.
 - 서명된 커널(`linux-signed-*`)은 커널 이름(Debian은 `linux`, Ubuntu는 `linux-hwe-6.8`처럼 `-signed`만 뺀 이름)으로 바꾼다. Debian의 서명 소스는 `6.1.76+1`처럼 버전이 따로 있어서, 바이너리 버전(`6.1.76-1`)을 쓴다.
 - 버전 비교는 각 패키지 관리자의 알고리즘을 그대로 옮겼다: dpkg의 `verrevcmp`, rpm의 `rpmvercmp`(물결표와 캐럿 포함), apk-tools의 `version.c`.
 

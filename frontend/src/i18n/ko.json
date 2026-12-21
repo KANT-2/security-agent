@@ -378,6 +378,7 @@
     "malicious": "악성 패키지",
     "vulnerabilities": "새 취약점",
     "checks": "점검",
+    "onlyChecks": "이 점검만 돌렸습니다. 서버 전체의 판정이 아닙니다.",
     "unknowns": "확인하지 못한 것",
     "notCovered": "점검하지 않은 소프트웨어",
     "collected": "{{time}}에 수집",

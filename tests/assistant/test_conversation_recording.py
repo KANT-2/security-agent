@@ -173,7 +173,7 @@ def test_failed_tool_call_keeps_the_type_of_its_error_only(
     start, stores, alice, scanner, add_model
 ):
     conversations, tool_calls, _ = stores
-    scanner.run_check.side_effect = RuntimeError("could not reach db.internal:5432")
+    scanner.check_report.side_effect = RuntimeError("could not reach db.internal:5432")
     run = _call("run_check", name="ports", server="web1")
     model = add_model("a", AIMessage("", tool_calls=[run]), AIMessage("The check failed"))
     asyncio.run(start(model).ask("t", "Look up web1", user=alice))

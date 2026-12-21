@@ -51,6 +51,11 @@ class ImpactAnalyzer:
         self.suppressions = suppressions
         self.advisories = advisories
 
+    def not_settled(self) -> list[Unknown]:
+        """The registered servers whose lack of a finding does not mean they are clean, with the
+        reason. See ReportStore.not_settled (CHK-04)."""
+        return self.reports.not_settled()
+
     def analyze(self, server: str | None = None) -> list[Impact]:
         """The impact of every unresolved finding, of one server or all of them.
 

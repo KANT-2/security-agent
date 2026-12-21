@@ -76,18 +76,54 @@ def advisories():
 def remediation(servers, advisories):
     impacts = create_autospec(ImpactAnalyzer, instance=True)
     impacts.analyze.return_value = [IMPACT]
+    impacts.not_settled.return_value = []
     writer = RunbookWriter(UpgradeAnalyzer(NoUpgradeTester()))
     return Remediation(servers, impacts, writer, advisories)
 
 
 @pytest.mark.parametrize("advisory", ["CVE-2024-6387", "DEBIAN-CVE-2024-6387", " CVE-2024-6387 "])
 def test_vulnerability_is_found_by_its_cve_or_record(remediation, advisory):
-    assert remediation.impact(advisory) is IMPACT
+    assert remediation.impact(advisory) == IMPACT
 
 
 def test_vulnerability_no_server_has_is_not_found(remediation):
     with pytest.raises(RemediationError, match="CVE-2000-0001"):
         remediation.impact("CVE-2000-0001")
+
+
+NEVER = Unknown("mail1", UnknownReason.NOT_COLLECTED, "no scheduled scan has saved its results yet")
+PARTLY = Unknown("web1", UnknownReason.INCOMPLETE, "could not check everything")
+
+
+def test_servers_nothing_is_known_of_are_told_when_no_finding_is_kept(remediation):
+    """CHK-04: no finding on a server that was never judged does not make it safe."""
+    remediation.impacts.not_settled.return_value = [NEVER, PARTLY]
+    with pytest.raises(RemediationError) as raised:
+        remediation.impact("CVE-2000-0001")
+    text = str(raised.value)
+    assert "No registered server has" not in text
+    assert text.endswith(
+        "Not known for: mail1 (no scheduled scan has saved its results yet);"
+        " web1 (could not check everything)"
+    )
+
+
+def test_an_impact_names_the_other_servers_it_may_affect(remediation):
+    remediation.impacts.not_settled.return_value = [NEVER, PARTLY]
+    impact = remediation.impact("CVE-2024-6387")
+    # web1 is among the servers it affects already.
+    assert impact.not_known == (NEVER,)
+    assert format_impact(impact).splitlines()[-1] == (
+        "Not known for: mail1 (no scheduled scan has saved its results yet)"
+    )
+
+
+def test_runbook_of_a_server_never_judged_does_not_say_it_is_not_affected(remediation):
+    remediation.impacts.not_settled.return_value = [NEVER]
+    with pytest.raises(RemediationError) as raised:
+        remediation.runbooks_for("CVE-2024-6387", "mail1")
+    assert "does not affect" not in str(raised.value)
+    assert "Not known for: mail1" in str(raised.value)
 
 
 def test_runbooks_of_every_affected_server_or_one(remediation, servers):

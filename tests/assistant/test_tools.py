@@ -69,7 +69,7 @@ def test_tools_cannot_register_activate_or_change_anything(parts):
 def test_unregistered_server_is_rejected(parts, call):
     servers, _, _, scanner = parts
     error = ServerError("Unknown server '10.0.0.1'")
-    servers.get.side_effect = scanner.scan.side_effect = scanner.run_check.side_effect = error
+    servers.get.side_effect = scanner.scan.side_effect = scanner.check_report.side_effect = error
     for name, arguments in (
         ("scan_server", {}),
         ("run_check", {"name": "ports"}),

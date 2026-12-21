@@ -3,7 +3,7 @@ import re
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
-from agent.packages.listing_error import listing_error
+from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
 
@@ -23,12 +23,17 @@ class ApkCollector(PackageCollector):
         of a kernel: when it was upgraded and the server not restarted, the running kernel is no
         longer installed, so its version is read from the kernel release instead. The releases of
         the installed kernels go in `kernels`, to tell whether a newer one waits for a reboot.
+
+        A database without any package is unknown, and so are entries that cannot be read
+        (CHK-04).
         """
         release = distro_ecosystem(system).osv_names(system)[0]
         result = await target.session.run(commands.list_apk_packages())
         if result.exit_code != 0:
             raise listing_error(self.label, "grep", result)
-        installed = _parse(result.stdout)
+        installed, unreadable = _parse(result.stdout)
+        if not installed:
+            raise empty_listing(self.label, "the apk database")
         running = re.fullmatch(r"(.+)-(\d+)-([a-z0-9]+)", system.running_kernel)
         packages = set()
         kernels = set()
@@ -44,21 +49,26 @@ class ApkCollector(PackageCollector):
                 version = f"{running[1]}-r{running[2]}"
             packages.add(Package(release, origin, version))
         ordered = tuple(sorted(packages, key=lambda p: (p.name, p.version)))
-        return Inventory(ordered, kernels=tuple(sorted(kernels)))
+        unknowns = unreadable_entries(self.label, "the apk database", unreadable)
+        return Inventory(ordered, unknowns, tuple(sorted(kernels)))
 
 
-def _parse(text: str) -> list[tuple[str, str, str]]:
-    """Name, version and origin of each package. A package without an origin is its own."""
+def _parse(text: str) -> tuple[list[tuple[str, str, str]], int]:
+    """Name, version and origin of each package, and how many entries lack a name or a version.
+    A package without an origin is its own."""
     installed = []
+    unreadable = 0
     name = version = origin = ""
     for line in [*text.splitlines(), "P:"]:
         key, _, value = line.partition(":")
         if key == "P":
             if name and version:
                 installed.append((name, version, origin or name))
+            elif name or version or origin:
+                unreadable += 1
             name, version, origin = value, "", ""
         elif key == "V":
             version = value
         elif key == "o":
             origin = value
-    return installed
+    return installed, unreadable

@@ -97,14 +97,26 @@ class Scanner:
         It never connects, so an administrator can try a draft before activating it (SRV-04). The
         model may run active versions only (AGT-04).
         """
+        [result] = self.check_report(check, server_name).check_results
+        return result
+
+    def check_report(self, check: Check, server_name: str) -> ServerReport:
+        """What run_check finds, as a report that says it is of this check alone, with the time of
+        the snapshot (CHK-04)."""
         server = self.servers.get(server_name)
         snapshot = self.snapshots.latest(server.name)
         if snapshot is None:
             unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
-            return CheckResult(
+            result = CheckResult(
                 server.name, check.name, Status.UNKNOWN, unknown=unknown, version=check.version
             )
-        return self.evaluator.run(check, snapshot)
+            return ServerReport(server.name, check_results=(result,), only_checks=True)
+        return ServerReport(
+            server.name,
+            check_results=(self.evaluator.run(check, snapshot),),
+            collected_at=snapshot.collected_at,
+            only_checks=True,
+        )
 
     async def _trusted_or_new(self, server: Server) -> Snapshot:
         latest = self.snapshots.latest(server.name)

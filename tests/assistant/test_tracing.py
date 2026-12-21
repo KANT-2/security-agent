@@ -105,7 +105,7 @@ def converse(add_model):
     scanner = create_autospec(Scanner, instance=True)
     scanner.scan.return_value = [ServerReport("web1", findings=(FINDING,))]
     scanner.root_requests.return_value = []
-    scanner.run_check.side_effect = FAILURE
+    scanner.check_report.side_effect = FAILURE
     calls = [
         {"name": "scan_server", "args": {"server": "web1"}, "id": "1"},
         {"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "2"},
