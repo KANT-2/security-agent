@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
+import { ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -30,6 +30,10 @@ interface Props {
   usersOpen?: boolean
   /** The users page, for administrators only. */
   onUsers?: () => void
+  /** Whether the classifications page is open. */
+  classificationsOpen?: boolean
+  /** The classifications page, for administrators only (AGT-05). */
+  onClassifications?: () => void
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -110,6 +114,17 @@ export function Sidebar(props: Props) {
         <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
           <Users size={17} aria-hidden="true" />
           {t('sidebar.users')}
+        </button>
+      )}
+      {props.onClassifications && (
+        <button
+          type="button"
+          className="new-chat"
+          aria-current={props.classificationsOpen ? 'page' : undefined}
+          onClick={props.onClassifications}
+        >
+          <ListChecks size={17} aria-hidden="true" />
+          {t('sidebar.classifications')}
         </button>
       )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>

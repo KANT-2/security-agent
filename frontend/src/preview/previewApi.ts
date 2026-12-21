@@ -3,6 +3,7 @@
  * model. Nothing here is built into the app: main.tsx loads it only in the development server.
  */
 
+import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
 import type { ToolOutcome } from '../api/events'
 
 type Event = [name: string, data: object, delay?: number]
@@ -109,6 +110,70 @@ const HOST_KEY = {
 }
 
 const DAY = 24 * 60 * 60 * 1000
+
+// How new vulnerabilities were classified (AGT-05): one of each status and category. What the
+// model wrote holds markup and a Markdown link, to show that the page keeps them as text (SEC-06).
+const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
+const row = (advisory_id: string, category: string | null, servers: string[], rest: Partial<ClassificationSummary>): ClassificationSummary => ({
+  advisory_id,
+  category,
+  servers,
+  status: 'not_asked',
+  triage: null,
+  decided_by: null,
+  failure: null,
+  error_type: null,
+  failures_in_a_row: null,
+  data_changed: false,
+  ...rest,
+})
+const attempt = (hours: number, kind: AttemptSummary['kind'], rest: Partial<AttemptSummary> = {}): AttemptSummary => ({
+  at: ago(hours),
+  fingerprint: 'preview',
+  current: true,
+  kind,
+  triage: null,
+  reason: null,
+  returned_text: null,
+  refusal_reason: null,
+  error_type: null,
+  caused_by_request: false,
+  ...rest,
+})
+let classifications: ClassificationSummary[] = [
+  row('CVE-2026-41001', 'new', ['web1', 'db1'], { status: 'decided', triage: 'check_needed', decided_by: 'admin', data_changed: true }),
+  row('CVE-2026-41002', 'new', ['web1'], { status: 'answered', triage: 'no_further_check' }),
+  row('CVE-2026-41003', 'new', ['db1'], { status: 'needs_person', failure: 'invalid', failures_in_a_row: 3 }),
+  row('CVE-2026-41004', 'kev', ['mail1'], { status: 'unclassified', failure: 'error', error_type: 'TimeoutError', failures_in_a_row: 0 }),
+  row('CVE-2026-41005', 'kev', ['web1', 'mail1'], {}),
+  row('MAL-2026-1234', 'malicious', ['web1'], { status: 'by_code' }),
+  row('CVE-2025-39999', null, [], { status: 'decided', triage: 'matching_is_enough', decided_by: 'admin' }),
+]
+const classificationDecisions: Record<string, DecisionSummary> = {
+  'CVE-2026-41001': { triage: 'check_needed', decided_by: 'admin', at: ago(30) },
+  'CVE-2025-39999': { triage: 'matching_is_enough', decided_by: 'admin', at: ago(24 * 40) },
+}
+const classificationAttempts: Record<string, AttemptSummary[]> = {
+  'CVE-2026-41001': [
+    attempt(50, 'answer', {
+      current: false,
+      triage: 'no_further_check',
+      reason: '설정과 상관없이 쓰는 방식에 달렸습니다. <img src=x onerror=alert(1)> [자세히](https://example.com/advisory)',
+    }),
+  ],
+  'CVE-2026-41002': [
+    attempt(5, 'answer', {
+      triage: 'no_further_check',
+      reason: '실행 중의 입력에 달려 스냅숏으로는 알 수 없습니다.\n**굵게** 쓴 글과 <b>태그</b>도 그대로 보입니다.',
+    }),
+  ],
+  'CVE-2026-41003': [
+    attempt(9, 'refusal', { refusal_reason: 'cyber <script>alert(1)</script>' }),
+    attempt(6, 'invalid', { returned_text: '답: 점검 필요 <img src=x onerror=alert(1)>\n[여기](https://example.com/x)를 보세요.' }),
+    attempt(3, 'invalid', { returned_text: '```json\n{"triage": "maybe"}\n```' }),
+  ],
+  'CVE-2026-41004': [attempt(2, 'error', { error_type: 'TimeoutError' })],
+}
 // Reasoning effort levels as LangChain's model profiles give them.
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MODEL = (
@@ -336,7 +401,48 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   if (path.endsWith('/resume') && Object.keys(rootDecisions).length) return stream(rootReport())
   if (path.endsWith('/resume')) return stream(secondTurn(body.answers as Record<string, string[]>))
+  if (path === '/api/classifications') return json(classifications)
+  const classification = /^\/api\/classifications\/([^/]+)(?:\/(decision|ask-again))?$/.exec(path)
+  if (classification) return classify(decodeURIComponent(classification[1]), classification[2], body)
   return json({ detail: `Preview has no answer for ${path}` }, 404)
+}
+
+/** The classifications API, with the refusals the server gives (classification-admin-api.md). */
+function classify(id: string, action: string | undefined, body: Record<string, unknown>): Response {
+  const found = classifications.find((c) => c.advisory_id === id)
+  if (!found) return json({ detail: 'No kept event holds this vulnerability, and no administrator set its answer', code: 'classification_missing' }, 404)
+  if (!action) {
+    const detail: ClassificationDetail = {
+      ...found,
+      decision: classificationDecisions[id] ?? null,
+      attempts: classificationAttempts[id] ?? [],
+    }
+    return json(detail)
+  }
+  if (found.status === 'by_code' || id.startsWith('MAL-')) {
+    return json({ detail: 'Code answers malicious package records: they take no decision', code: 'classification_by_code' }, 400)
+  }
+  if (action === 'ask-again') {
+    delete classificationDecisions[id]
+    delete classificationAttempts[id]
+    // One that only an administrator's answer kept in the list leaves it with the answer.
+    classifications = found.category
+      ? classifications.map((c) => (c.advisory_id === id ? row(id, c.category ?? null, c.servers ?? [], {}) : c))
+      : classifications.filter((c) => c.advisory_id !== id)
+    return new Response(null, { status: 204 })
+  }
+  if (!found.category) return json({ detail: 'No kept event holds this vulnerability', code: 'classification_no_event' }, 404)
+  if (typeof body.note === 'string' && !body.note.trim()) {
+    return json({ detail: 'A decision needs an advisory ID, and a note with words if it has one' }, 400)
+  }
+  const decision: DecisionSummary = { triage: body.triage as DecisionSummary['triage'], decided_by: 'admin', at: new Date().toISOString() }
+  classificationDecisions[id] = decision
+  classifications = classifications.map((c) =>
+    c.advisory_id === id
+      ? row(id, c.category ?? null, c.servers ?? [], { status: 'decided', triage: decision.triage, decided_by: decision.decided_by })
+      : c,
+  )
+  return json(decision)
 }
 
 const REFUSAL: Event[] = [

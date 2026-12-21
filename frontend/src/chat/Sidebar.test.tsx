@@ -61,3 +61,24 @@ it('shows the newest conversations of a long list, and older ones as the user sc
   expect(screen.getByRole('link', { name: `Conversation ${LIST_PAGE * 2 + 49}` })).toBeInTheDocument()
   expect(Watcher.active()).toBeUndefined()
 })
+
+it('shows the classifications entry only when given, marked while it is open (WEB-01)', () => {
+  const none = () => {}
+  const props = {
+    conversations: [],
+    current: null,
+    serversOpen: false,
+    failed: null,
+    onNew: none,
+    onOpen: none,
+    onDelete: none,
+    onClose: none,
+  }
+  const { rerender } = render(<Sidebar {...props} />)
+  expect(screen.queryByRole('button', { name: '분류' })).toBeNull()
+
+  rerender(<Sidebar {...props} onClassifications={none} classificationsOpen />)
+  expect(screen.getByRole('button', { name: '분류' })).toHaveAttribute('aria-current', 'page')
+  rerender(<Sidebar {...props} onClassifications={none} classificationsOpen={false} />)
+  expect(screen.getByRole('button', { name: '분류' })).not.toHaveAttribute('aria-current')
+})
