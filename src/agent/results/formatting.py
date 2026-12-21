@@ -13,6 +13,8 @@ from agent.results.unknown import Unknown
 NVD_NOTE = "CVEs that NVD gives no product data for are not found."
 NOT_IN_REPOSITORY = "which the repository may not have yet"
 NO_RANGE = "NVD gives no version range, so every version is taken as affected"
+# In place of a status, when a check was run by itself.
+ONLY_CHECKS = "only this check was run, so this is not a verdict on the server"
 
 
 def format_report(report: ServerReport) -> str:
@@ -21,13 +23,15 @@ def format_report(report: ServerReport) -> str:
     Malicious packages come first (VUL-05). Every unknown is listed with its reason (CHK-04), and
     then the software nothing here can check (CHK-07). Show when the snapshot was collected, and
     the version of each check. Each line stays one line, whatever a server named its files (SEC-06).
-    Packages matched against NVD get one note on what NVD misses (#108).
+    Packages matched against NVD get one note on what NVD misses (#108). A check run by itself is
+    not told as the status of the server (CHK-04).
     """
     if report.collected_at is None:
         taken = "no snapshot"
     else:
         taken = f"snapshot taken {report.collected_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
-    lines = [f"{report.server}: {report.status} ({taken})"]
+    status = ONLY_CHECKS if report.only_checks else report.status
+    lines = [f"{report.server}: {status} ({taken})"]
     malicious = [finding for finding in report.findings if finding.malicious]
     vulnerable = [finding for finding in report.findings if not finding.malicious]
     if malicious:

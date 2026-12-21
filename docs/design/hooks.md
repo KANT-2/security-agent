@@ -50,6 +50,7 @@
 ## 판정 붙이기
 
 - `scan_server`, `run_check`는 모델에게 보낼 글과 함께 `ServerReport`를 돌려준다 (`content_and_artifact`).
+- `run_check`의 보고서는 `only_checks`로 표시한다. 그 점검의 판정만 있고, 글과 화면 모두 서버의 판정을 보이지 않는다. 점검 하나가 통과했다고 서버가 안전한 것은 아니기 때문이다 (CHK-04).
 - `VerdictMiddleware`가 그 보고서를 도구 결과에서 떼어 실행 정보(`TaskContext`)에 모은다. 모델은 글만 본다.
   - 보고서를 대화 기록에 두면 체크포인트에 저장된다. 다시 읽을 때 dict로 바뀌고, 우리 enum은 LangGraph의 직렬화 허용 목록에 없어서 나중에는 막힌다. 그래서 실행 정보에만 둔다.
 - 실행기가 `TaskEnd.reports`에, `Assistant`가 `Reply.reports`에 붙인다. 화면은 이것을 모델의 글과 나눠 보여 준다. 모델이 "양호"라고 써도 도구가 낸 판정이 그대로 보인다.

@@ -81,8 +81,9 @@ TOOL_RULES = {
         "until an administrator activates it."
     ),
     "run_check": (
-        "See the verdict of a check that is active on a server, on its latest snapshot. You cannot "
-        "run a draft: an administrator tries it before activating it."
+        "See the verdict of a check that is active on a server, on its latest snapshot. It is the "
+        "verdict of that check alone: never call the server safe because of it. You cannot run a "
+        "draft: an administrator tries it before activating it."
     ),
     "request_activation": (
         "Ask for activation of a draft on the server the user asked about. Never say a check is "
@@ -94,7 +95,8 @@ TOOL_RULES = {
     ),
     "explain_impact": (
         "See which servers a vulnerability affects and what each needs before advising on a fix. "
-        "Report what could not be told as unknown."
+        "Report what could not be told as unknown. Name the servers it is not known for: never say "
+        "that no server has a vulnerability while there are any."
     ),
     "get_runbook": (
         "Get the steps to fix a vulnerability on one server when the user asks how to fix it. "

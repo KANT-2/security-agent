@@ -7,7 +7,7 @@ from agent.access import RootRequest
 from agent.advisories import AdvisoryError
 from agent.checks import Author, Check
 from agent.packages import Inventory, Package
-from agent.results import CheckResult, Status, UnknownReason
+from agent.results import CheckResult, Status, UnknownReason, format_report
 from agent.servers import ServerError
 from agent.snapshots import ServerChange, ServerChangeKind, Snapshot
 from agent.storage import DatabaseError
@@ -92,6 +92,24 @@ def test_check_on_a_server_never_collected_is_unknown(scanner):
     assert (result.status, result.unknown.reason) == (Status.UNKNOWN, UnknownReason.NOT_COLLECTED)
     assert result.version == 2
     scanner.collector.collect.assert_not_called()
+
+
+def test_report_of_one_check_says_it_is_of_that_check_alone(scanner):
+    """CHK-04: a check that passes does not make its server safe."""
+    scanner.snapshots.latest.return_value = Snapshot("web1", COLLECTED_AT)
+    verdict = CheckResult("web1", "ports", Status.OK, version=2)
+    scanner.language.evaluate.return_value = verdict
+
+    report = scanner.check_report(DRAFT, "web1")
+
+    assert (report.check_results, report.only_checks) == ((verdict,), True)
+    assert report.collected_at == COLLECTED_AT
+    assert format_report(report).splitlines()[0] == (
+        "web1: only this check was run, so this is not a verdict on the server"
+        f" (snapshot taken {COLLECTED_AT:%Y-%m-%d %H:%M} UTC)"
+    )
+    scanner.snapshots.latest.return_value = None
+    assert scanner.check_report(DRAFT, "web1").only_checks
 
 
 def test_server_named_twice_is_collected_once(scanner):

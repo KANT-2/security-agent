@@ -230,6 +230,7 @@ function report(server: string, checks: [string, number, string, string?][], unk
     collected_at: new Date(Date.now() - 2 * 60_000).toISOString(),
     not_covered: [],
     nvd_checked: [],
+    only_checks: false,
   }
 }
 

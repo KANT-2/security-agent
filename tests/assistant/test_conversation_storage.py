@@ -17,7 +17,7 @@ from agent.assistant import (
 from agent.assistant import tools as tools_module
 from agent.checks import CheckStore
 from agent.probes import FactCatalog
-from agent.results import CheckResult, Status
+from agent.results import CheckResult, ServerReport, Status
 from agent.scan import Scanner
 from agent.servers import Server, ServerStore
 
@@ -98,7 +98,11 @@ def test_stored_conversation_has_names_not_addresses(
     The model's own words are kept as they are: it is never shown an address to repeat.
     """
     monkeypatch.setattr(tools_module, "format_report", lambda report: "10.0.0.1: ports is safe")
-    scanner.run_check.return_value = CheckResult("web1", "ports", Status.OK, version=2)
+    scanner.check_report.return_value = ServerReport(
+        "web1",
+        check_results=(CheckResult("web1", "ports", Status.OK, version=2),),
+        only_checks=True,
+    )
     call = AIMessage(
         "",
         tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}],

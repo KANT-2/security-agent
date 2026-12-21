@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from agent.remediation.server_impact import ServerImpact
-from agent.results import FixStatus
+from agent.results import FixStatus, Unknown
 
 
 @dataclass(frozen=True)
@@ -12,12 +12,16 @@ class Impact:
     DEBIAN-CVE-2024-6387 and Ubuntu's UBUNTU-CVE-2024-6387 are one vulnerability. A record that
     names several CVEs, such as a DSA or a USN, or none, stays apart under its own id. `records`
     are the OSV records found, and each server says which one it was found by.
+
+    `not_known` names the other registered servers it may affect as well, with the reason nothing
+    can be said of them (CHK-04).
     """
 
     advisory_id: str
     servers: tuple[ServerImpact, ...]
     malicious: bool = False
     records: tuple[str, ...] = ()
+    not_known: tuple[Unknown, ...] = ()
 
     @property
     def fixable(self) -> bool:

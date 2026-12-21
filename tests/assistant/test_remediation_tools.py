@@ -78,6 +78,7 @@ def tools(tester):
     servers.get.side_effect = get
     impacts = create_autospec(ImpactAnalyzer, instance=True)
     impacts.analyze.return_value = [IMPACT]
+    impacts.not_settled.return_value = []
     remediation = Remediation(
         servers,
         impacts,
@@ -141,6 +142,7 @@ def test_conversation_shows_a_kept_simulation(tester):
     )
     impacts = create_autospec(ImpactAnalyzer, instance=True)
     impacts.analyze.return_value = [IMPACT]
+    impacts.not_settled.return_value = []
     kept = create_autospec(UpgradeTestStore, instance=True)
     kept.get.return_value = Simulation(SimulationOutcome.PASSED, image="debian:12")
     remediation = Remediation(

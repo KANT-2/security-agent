@@ -1,5 +1,7 @@
 import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from agent.storage import grant_log, upgrade
 from agent.storage.schema import MIGRATIONS
@@ -11,6 +13,36 @@ def test_upgrading_again_changes_nothing(postgres):
     upgrade(postgres.owner_url, postgres.app_role)
     with psycopg.connect(postgres.owner_url) as owner:
         assert owner.execute("SELECT version_num FROM alembic_version").fetchall() == before
+
+
+def test_servers_judged_before_the_table_was_made_are_kept_as_judged(postgres, postgres_admin):
+    """Their results are in the other tables. The next scan adds those it found nothing on."""
+    with psycopg.connect(postgres.owner_url) as owner:
+        role, dbname = sql.Identifier(owner.info.user), f"{owner.info.dbname}_earlier"
+    name = sql.Identifier(dbname)
+    with psycopg.connect(postgres_admin, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(name, role))
+    try:
+        admin_url = make_conninfo(postgres_admin, dbname=dbname)
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(role))
+        owner_url = make_conninfo(postgres.owner_url, dbname=dbname)
+        upgrade(owner_url, postgres.app_role, "0024")
+        with psycopg.connect(owner_url) as owner:
+            owner.execute(
+                "INSERT INTO unknown_results (server, subject, reason, detail, last_seen) VALUES"
+                " ('web1', 'a', 'timed out', '', '2026-12-01T00:00Z'),"
+                " ('web1', 'b', 'timed out', '', '2026-12-20T00:00Z')"
+            )
+        upgrade(owner_url, postgres.app_role)
+        with psycopg.connect(owner_url) as owner:
+            rows = owner.execute(
+                "SELECT server, last_judged = '2026-12-20T00:00Z' FROM judged_servers"
+            ).fetchall()
+        assert rows == [("web1", True)]
+    finally:
+        with psycopg.connect(postgres_admin, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(name))
 
 
 def test_every_migration_is_reached_from_the_first():

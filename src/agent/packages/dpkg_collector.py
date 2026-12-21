@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
-from agent.packages.listing_error import listing_error
+from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
@@ -24,6 +24,10 @@ _COVERED_ORIGINS = {
 _NO_REPOSITORY = "no configured repository"
 _UNNAMED = "an unnamed repository"
 _DPKG_STATUS = "/var/lib/dpkg/status"
+# The states of a package without files on the server, the last word of its dpkg status. In every
+# other one, such as half-configured, triggers-pending or unpacked, its programs are there and may
+# run, although the installation did not end. apt takes them for installed too.
+_ABSENT = frozenset({"not-installed", "config-files"})
 
 
 class DpkgCollector(PackageCollector):
@@ -33,6 +37,10 @@ class DpkgCollector(PackageCollector):
 
     async def collect(self, target: Target, system: OperatingSystem) -> Inventory:
         """Of the kernel packages, include only the running one (VUL-02).
+
+        A package counts as installed while its files are there, even if its installation did not
+        end. A listing without any package is unknown, and so are lines that cannot be read
+        (CHK-04).
 
         Packages are named and versioned by their source package, as OSV lists them. Packages that
         came from another repository than the distribution's, or from no repository, are left out
@@ -48,9 +56,14 @@ class DpkgCollector(PackageCollector):
             raise listing_error(self.label, "dpkg-query", result)
         installed = []
         versions: dict[str, str] = {}
-        for line in result.stdout.splitlines():
+        unreadable = 0
+        for line in filter(None, result.stdout.splitlines()):
             fields = line.split("\t")
-            if len(fields) != 5 or fields[0].split()[-1:] != ["installed"]:
+            state = fields[0].split()[-1:]
+            if state and state[0] in _ABSENT:
+                continue
+            if len(fields) != 5 or not state or not all(fields[1:]):
+                unreadable += 1
                 continue
             _, binary, version, source, source_version = fields
             versions[binary] = version
@@ -58,7 +71,10 @@ class DpkgCollector(PackageCollector):
             # A signed kernel's source has versions of its own, such as 6.1.76+1. Its binary has
             # the version of the kernel it was built from, which OSV lists.
             installed.append((binary, name, version if name != source else source_version))
+        if not installed:
+            raise empty_listing(self.label, "dpkg-query")
         kept, unknowns = _running_kernel_only(installed, system.running_kernel)
+        unknowns += unreadable_entries(self.label, "dpkg-query", unreadable)
         origins = await target.session.run(commands.list_apt_origins())
         uncovered = _uncovered(origins.stdout, _COVERED_ORIGINS[ecosystem.name])
         if origins.exit_code != 0 or uncovered is None:

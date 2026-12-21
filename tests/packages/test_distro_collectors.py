@@ -132,6 +132,9 @@ def from_debian(dpkg):
         "#installed",
     ]
     for line in dpkg.splitlines():
+        # A line cut short has no version to give.
+        if len(line.split("\t")) != 5:
+            continue
         status, binary, version, _, _ = line.split("\t")
         lines += [f"{binary}:", f"  Installed: {version}", "  Version table:"]
         lines.append(
@@ -281,6 +284,83 @@ def test_failed_listing_is_unknown(collector):
         collect(collector, system, "", exit_code=2)
     assert raised.value.unknown.reason is UnknownReason.COLLECTION_FAILED
     assert raised.value.unknown.subject == COLLECTORS[collector].label
+
+
+@pytest.mark.parametrize("collector", ["dpkg", "rpm", "apk"])
+@pytest.mark.parametrize("stdout", ["", "\n", "?\n"])
+def test_a_listing_without_a_package_is_unknown_not_clean(collector, stdout):
+    """CHK-04: the program ended well but named no package, so nothing would be matched."""
+    system, _, _, _ = CASES[collector]
+    with pytest.raises(UnknownError) as raised:
+        collect(collector, system, stdout)
+    unknown = raised.value.unknown
+    assert (unknown.subject, unknown.reason) == (
+        COLLECTORS[collector].label,
+        UnknownReason.COLLECTION_FAILED,
+    )
+    assert unknown.detail.endswith("listed no packages")
+
+
+@pytest.mark.parametrize(
+    ("collector", "bad", "program"),
+    [
+        (
+            "dpkg",
+            "install ok installed\tnginx\ninstall ok installed\tcurl\t\tcurl\t\n",
+            "dpkg-query",
+        ),
+        ("rpm", "nginx\t0\t1.26.2\ncurl\t0\t\t1.el9\tx86_64\tcurl.src.rpm\tRed Hat, Inc.\n", "rpm"),
+        ("apk", "P:nginx\no:nginx\nP:curl\n", "the apk database"),
+    ],
+)
+def test_entries_that_cannot_be_read_are_counted(collector, bad, program):
+    """CHK-04: the others are matched, and the report says that some are missing."""
+    system, stdout, _, expected = CASES[collector]
+    inventory, _ = collect(collector, system, stdout + bad)
+    assert [(p.name, p.version) for p in inventory.packages] == expected
+    assert inventory.unknowns == (
+        Unknown(
+            COLLECTORS[collector].label,
+            UnknownReason.INCOMPLETE,
+            f"2 entries of {program} could not be read",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "install ok unpacked",
+        "install ok half-configured",
+        "install ok triggers-awaited",
+        "install ok triggers-pending",
+        "install reinstreq half-installed",
+    ],
+)
+def test_debs_whose_installation_did_not_end_are_listed(status):
+    """Their programs are on the server and may run, so they are matched too."""
+    stdout = f"{status}\tnginx\t1.22.1-9\tnginx\t1.22.1-9\n"
+    inventory, _ = collect("dpkg", DEBIAN, stdout)
+    assert [(p.name, p.version) for p in inventory.packages] == [("nginx", "1.22.1-9")]
+    assert inventory.unknowns == ()
+
+
+@pytest.mark.parametrize("status", ["deinstall ok config-files", "unknown ok not-installed"])
+def test_debs_without_files_are_left_out(status):
+    """dpkg gives no version for a package it only knows the name of."""
+    stdout = CASES["dpkg"][1] + f"{status}\tnginx\t\tnginx\t\n"
+    inventory, _ = collect("dpkg", DEBIAN, stdout)
+    assert "nginx" not in {p.name for p in inventory.packages}
+    assert inventory.unknowns == ()
+
+
+def test_rpm_without_a_source_rpm_is_listed():
+    """Some builders name none. Only the keys rpm trusts are not packages."""
+    built = "agentd\t0\t1.0\t1\tx86_64\t(none)\tExample\n"
+    inventory, _ = collect("rpm", RHEL, RPM + built)
+    assert inventory.unknowns == (
+        Unknown("packages from Example", UnknownReason.NOT_COVERED, "agentd"),
+    )
 
 
 # What each listing says when the scan account may not read the package database, in English.

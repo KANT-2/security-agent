@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 from agent.advisories import AdvisoryStore
 from agent.ecosystems import get_ecosystem
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
+from agent.remediation.impact_text import format_not_known
 from agent.remediation.remediation_error import RemediationError
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_writer import RunbookWriter
@@ -38,12 +41,22 @@ class Remediation:
     def impact(self, advisory_id: str) -> Impact:
         """The impact of a vulnerability, by its CVE or the id of an OSV record of it.
 
-        Raises RemediationError when no registered server has it unresolved.
+        The servers that no finding names, but that were not judged or not in full, are told with
+        it. Raises RemediationError when no registered server has it unresolved, naming them too:
+        nothing found on a server that was never judged does not make it safe (CHK-04).
         """
         wanted = advisory_id.strip()
+        not_settled = self.impacts.not_settled()
         for impact in self.impacts.analyze():
             if wanted == impact.advisory_id or wanted in impact.records:
-                return impact
+                affected = {found.server for found in impact.servers}
+                others = tuple(s for s in not_settled if s.subject not in affected)
+                return replace(impact, not_known=others)
+        if not_settled:
+            raise RemediationError(
+                f"No unresolved finding of {wanted} is kept, but some servers may have it."
+                f" {format_not_known(not_settled)}"
+            )
         raise RemediationError(f"No registered server has {wanted} unresolved")
 
     def runbooks_for(
@@ -60,6 +73,12 @@ class Remediation:
         writer = self.runbooks if simulate else self.stored_runbooks
         if name is None:
             return writer.write(impact)
+        unsettled = [server for server in impact.not_known if server.subject == name]
+        if unsettled:
+            raise RemediationError(
+                f"No finding of {impact.advisory_id} is kept for {name}."
+                f" {format_not_known(unsettled)}"
+            )
         return [writer.write_for(impact, name)]
 
     def summary(self, runbook: Runbook) -> str:

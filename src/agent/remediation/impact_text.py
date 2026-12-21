@@ -1,7 +1,10 @@
 """An impact as plain text, for the command line and the agent's tool (#62)."""
 
+from collections.abc import Iterable
+
 from agent.remediation.impact import Impact
 from agent.remediation.server_impact import ServerImpact
+from agent.results import Unknown
 
 
 def format_impact(impact: Impact) -> str:
@@ -14,7 +17,14 @@ def format_impact(impact: Impact) -> str:
     if len(impact.records) > 1 or impact.records[:1] not in ((), (impact.advisory_id,)):
         lines.append(f"Found by: {', '.join(impact.records)}")
     lines += [_server(server) for server in impact.servers]
+    if impact.not_known:
+        lines.append(format_not_known(impact.not_known))
     return "\n".join(lines)
+
+
+def format_not_known(servers: Iterable[Unknown]) -> str:
+    """The servers nothing can be said of, by their registered names, with the reason (CHK-04)."""
+    return f"Not known for: {'; '.join(f'{s.subject} ({s.detail})' for s in servers)}"
 
 
 def _server(found: ServerImpact) -> str:

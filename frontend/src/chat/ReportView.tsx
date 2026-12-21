@@ -7,7 +7,8 @@ import { Verdict } from './Verdict'
 
 /**
  * The verdicts on one server, as code made them (AGT-03). Server, package and check names and the
- * reasons are given as text, never as markup (SEC-06).
+ * reasons are given as text, never as markup (SEC-06). A check run by itself gets no verdict on
+ * the server: its own is in the list (CHK-04).
  */
 export function ReportView({ report }: { report: ServerReport }) {
   const { t, i18n } = useTranslation()
@@ -16,7 +17,12 @@ export function ReportView({ report }: { report: ServerReport }) {
   return (
     <section className="result-server">
       <h4>
-        <code>{report.server}</code> <Verdict status={reportStatus(report)} />
+        <code>{report.server}</code>{' '}
+        {report.only_checks ? (
+          <span className="result-only">{t('result.onlyChecks')}</span>
+        ) : (
+          <Verdict status={reportStatus(report)} />
+        )}
         {report.collected_at && (
           <span className="result-collected">
             {t('result.collected', { time: formatTime(report.collected_at, i18n.language) })}

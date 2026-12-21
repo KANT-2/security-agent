@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
 from agent.packages.inventory import Inventory
-from agent.packages.listing_error import listing_error
+from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
@@ -29,6 +29,8 @@ _VENDORS = {
 
 
 _SUSE = frozenset({"SUSE", "openSUSE"})
+# rpm lists the keys it trusts as packages of this name.
+_KEYS = "gpg-pubkey\t"
 # The packages that hold a kernel image. Red Hat 8 and later split kernel into kernel-core and
 # kernel-modules; Red Hat 7 has kernel alone.
 _RED_HAT_IMAGES = frozenset(
@@ -64,14 +66,21 @@ class RpmCollector(PackageCollector):
         vendor. They are kept with their own names and versions in `outside` too, to be matched
         against NVD (#108). The releases of every installed kernel go in `kernels`, to tell
         whether a newer one waits for a reboot.
+
+        A listing without any package is unknown, and so are lines that cannot be read (CHK-04).
         """
         ecosystem = distro_ecosystem(system)
         release = ecosystem.osv_names(system)[0]
         result = await target.session.run(commands.list_rpm_packages())
         if result.exit_code != 0:
             raise listing_error(self.label, "rpm", result)
-        installed = [rpm for line in result.stdout.splitlines() if (rpm := _parse(line))]
+        lines = [line for line in result.stdout.splitlines() if line]
+        read = [_parse(line) for line in lines if not line.startswith(_KEYS)]
+        installed = [rpm for rpm in read if rpm is not None]
+        if not installed:
+            raise empty_listing(self.label, "rpm")
         kept, unknowns = _running_kernel_only(installed, system.running_kernel)
+        unknowns += unreadable_entries(self.label, "rpm", len(read) - len(installed))
         vendors = _VENDORS[ecosystem.name]
         by_source = ecosystem.name in _SOURCE_NAMED
         packages = {
@@ -100,14 +109,17 @@ class RpmCollector(PackageCollector):
 
 
 def _parse(line: str) -> _Rpm | None:
+    """The package of a line, or None if it cannot be read. One that names no source rpm, as some
+    builders leave it out, is its own source."""
     fields = line.split("\t")
     if len(fields) != 7:
         return None
     name, epoch, version, release, arch, source_rpm, vendor = fields
-    # gpg-pubkey entries are keys, not packages, and have no source.
-    if not source_rpm.endswith(".rpm") or not version or not release:
+    if not name or not version or not release:
         return None
-    source = source_rpm.removesuffix(".rpm").rsplit(".", 1)[0].rsplit("-", 2)[0]
+    source = name
+    if source_rpm.endswith(".rpm"):
+        source = source_rpm.removesuffix(".rpm").rsplit(".", 1)[0].rsplit("-", 2)[0]
     evr = f"{version}-{release}" if epoch in ("", "0", "(none)") else f"{epoch}:{version}-{release}"
     return _Rpm(name, version, release, arch, evr, source, vendor)
 

@@ -381,6 +381,7 @@ const REPORT = {
   collected_at: '2026-12-20T09:00:00Z',
   not_covered: [{ subject: '/opt/app/bin/app', reason: 'not covered', detail: 'installed outside a package manager' }],
   nvd_checked: [],
+  only_checks: false,
 }
 
 it('shows the verdicts code made under the answer, whatever the model wrote (AGT-03)', async () => {
@@ -403,6 +404,24 @@ it('shows the verdicts code made under the answer, whatever the model wrote (AGT
   expect(card).toHaveTextContent('Debian:12/openssl 3.0.1 CVE-2026-1 · 3.0.2에서 고쳐짐')
   expect(card).toHaveTextContent('점검하지 않은 소프트웨어/opt/app/bin/app: installed outside a package manager')
   expect(card).toHaveTextContent('에 수집')
+})
+
+it('shows a check run by itself without a verdict on the server (CHK-04)', async () => {
+  const passed: ServerReport = {
+    ...REPORT,
+    findings: [],
+    not_covered: [],
+    check_results: [{ server: 'web1', check: 'tls', status: 'ok', detail: '', unknown: null, version: 3 }],
+    only_checks: true,
+  }
+  serve((path) => (path.endsWith('/messages') ? sse(['end', { reports: [passed], stop_reason: '' }]) : undefined))
+  await start('Run tls on web1')
+
+  const card = await screen.findByRole('article', { name: '점검 결과' })
+  expect(card).toHaveTextContent('web1 이 점검만 돌렸습니다. 서버 전체의 판정이 아닙니다.')
+  // The one verdict is the check's own.
+  expect(within(card).getAllByText('양호')).toHaveLength(1)
+  expect(card).toHaveTextContent('tls@3 양호')
 })
 
 it('shows what NVD found, what it cannot find, and its notice (#108)', async () => {
@@ -432,6 +451,7 @@ it('shows the verdicts of an earlier answer when the conversation is opened agai
     findings: [],
     not_covered: [],
     nvd_checked: [],
+    only_checks: false,
     check_results: [
       { server: 'web1', check: 'tls', status: 'unknown', detail: '', unknown: { subject: 'tls', reason: 'timed out', detail: '' }, version: 3 },
     ],

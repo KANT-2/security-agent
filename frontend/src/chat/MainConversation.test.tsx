@@ -43,6 +43,7 @@ const FOUND = {
         collected_at: null,
         not_covered: [],
         nvd_checked: [],
+        only_checks: false,
       },
     ],
     failure: '',

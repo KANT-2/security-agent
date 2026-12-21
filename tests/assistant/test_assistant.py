@@ -466,7 +466,11 @@ def test_run_log_keeps_the_redacted_input_and_usage(start, add_model, recorder, 
 
 def test_reply_carries_the_verdicts_of_code(start, add_model, scanner, recorder, monkeypatch):
     monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
-    scanner.run_check.return_value = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    scanner.check_report.return_value = ServerReport(
+        "web1",
+        check_results=(CheckResult("web1", "ports", Status.VULNERABLE, version=2),),
+        only_checks=True,
+    )
     call = AIMessage(
         "",
         tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}],
@@ -561,7 +565,11 @@ def test_unknown_stays_unknown_after_compaction(start, add_model, scanner, monke
     monkeypatch.setattr(CompactionMiddleware, "tokens", 300)
     monkeypatch.setattr(CompactionMiddleware, "keep_messages", 1)
     monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports unknown")
-    scanner.run_check.return_value = CheckResult("web1", "ports", Status.UNKNOWN, version=2)
+    scanner.check_report.return_value = ServerReport(
+        "web1",
+        check_results=(CheckResult("web1", "ports", Status.UNKNOWN, version=2),),
+        only_checks=True,
+    )
 
     def run_check(call_id):
         args = {"name": "ports", "server": "web1"}
@@ -623,7 +631,11 @@ def test_streamed_answer_comes_in_pieces_and_ends(start, add_model):
 
 def test_tool_events_carry_only_the_name_and_outcome(start, add_model, scanner, monkeypatch):
     monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
-    scanner.run_check.return_value = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    scanner.check_report.return_value = ServerReport(
+        "web1",
+        check_results=(CheckResult("web1", "ports", Status.VULNERABLE, version=2),),
+        only_checks=True,
+    )
     call = AIMessage(
         "",
         tool_calls=[{"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}],
@@ -680,7 +692,7 @@ def test_a_rejected_call_fails_with_its_reason(start, add_model, checks):
 
 def test_an_unexpected_error_fails_the_call_and_not_the_turn(start, add_model, scanner, caplog):
     """The model hears of it and tells the user; the error's message is not passed on (SEC-04)."""
-    scanner.run_check.side_effect = RuntimeError("could not reach db.internal:5432")
+    scanner.check_report.side_effect = RuntimeError("could not reach db.internal:5432")
     call = {"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}
     model = add_model("a", AIMessage("", tool_calls=[call]), AIMessage("The check failed"))
     streamed = events(start(model).stream_ask("t", "Run ports"))

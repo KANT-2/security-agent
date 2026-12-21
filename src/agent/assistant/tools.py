@@ -75,7 +75,8 @@ def build_tools(
     async def run_check(name: str, server: str) -> tuple[str, ServerReport | None]:
         """Run a check that is active on a registered server on the server's latest snapshot.
 
-        This does not connect to the server. Drafts cannot be run: only administrators try them.
+        This does not connect to the server. The verdict is of this check alone, not of the
+        server. Drafts cannot be run: only administrators try them.
         """
         return await _reported(_run(name, server))
 
@@ -141,8 +142,7 @@ def build_tools(
         # Never a draft: verdicts of drafts, run again and again, would spell out a snapshot's
         # values to the model (AGT-04).
         check = checks.active(name, servers.get(server).name)
-        result = await asyncio.to_thread(scanner.run_check, check, server)
-        return ServerReport(result.server, check_results=(result,))
+        return await asyncio.to_thread(scanner.check_report, check, server)
 
     async def _request(name: str, version: int, server: str) -> str:
         # The version is fixed by the caller: on resume this runs again, and the latest version
@@ -242,7 +242,8 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
     @tool
     async def explain_impact(advisory_id: str) -> str:
         """Show which registered servers a vulnerability affects and what each needs: package,
-        versions, fix status, restart or reboot, and what could not be told.
+        versions, fix status, restart or reboot, and what could not be told, with the servers it
+        is not known for.
 
         Takes a CVE or an OSV id. This reads stored results and changes nothing.
         """

@@ -1436,6 +1436,9 @@ export interface components {
          *     `nvd_checked` names the packages matched against NVD, as name and version (#108). NVD has no
          *     product data for many CVEs, and those cannot be found: the report says so once. It does not
          *     change the status either.
+         *
+         *     `only_checks` marks a report of a check run by itself: nothing else on the server was looked
+         *     at, so its status is that check's and says nothing of the server as a whole (CHK-04).
          */
         ServerReport: {
             /** Server */
@@ -1467,6 +1470,11 @@ export interface components {
              * @default []
              */
             nvd_checked: string[];
+            /**
+             * Only Checks
+             * @default false
+             */
+            only_checks: boolean;
         };
         /**
          * ServerSummary
