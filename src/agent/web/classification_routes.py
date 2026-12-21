@@ -57,7 +57,7 @@ def classification_router(application: Application, access: PageAccess | None = 
 
     def request_of(advisory_id: str, places: Sequence[AffectedPackage]):
         """The question the classifier would ask now, from the record the event took."""
-        record = pick_record(application.advisories, advisory_id, places)
+        record = pick_record(application.advisories, advisory_id, places, nvd=application.nvd)
         return None if record is None else ClassificationRequest.about(record)
 
     def summary(

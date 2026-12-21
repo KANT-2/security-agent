@@ -34,6 +34,8 @@ from psycopg.conninfo import make_conninfo
 
 from agent.access import OperatingSystem, SshSession
 from agent.access.commands import os_release
+from agent.advisories import NvdStore
+from agent.advisories.nvd_feed_file import NvdFeedFile
 from agent.checks import CheckLanguage, InterpretedLanguage, Interpreter
 from agent.models import PROVIDERS, ModelProvider
 from agent.probes import FactCatalog
@@ -814,3 +816,44 @@ def language(interpreter):
 @pytest.fixture
 def fact_language():
     return FactLanguage()
+
+
+NGINX_CPE = "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"
+
+
+@pytest.fixture
+def nvd_store(tmp_path):
+    """Makes an NvdStore that holds records of nginx (f5:nginx, every version), as a download
+    would leave them (#108). Each record is given as (CVE id, published, description)."""
+
+    def make(*cves: tuple[str, str, str]) -> NvdStore:
+        records = [
+            {
+                "cve": {
+                    "id": cve_id,
+                    "published": published,
+                    "lastModified": "2026-12-01T00:00:00.000",
+                    "vulnStatus": "Analyzed",
+                    "descriptions": [{"lang": "en", "value": description}],
+                    "configurations": [
+                        {
+                            "nodes": [
+                                {
+                                    "operator": "OR",
+                                    "negate": False,
+                                    "cpeMatch": [{"vulnerable": True, "criteria": NGINX_CPE}],
+                                }
+                            ]
+                        }
+                    ],
+                }
+            }
+            for cve_id, published, description in cves
+        ]
+        store = NvdStore(tmp_path / "nvd.db")
+        path = tmp_path / "nvdcve-2.0-2026.json.gz"
+        path.write_bytes(gzip.compress(json.dumps({"vulnerabilities": records}).encode()))
+        store.write([NvdFeedFile("2026", "0" * 64, path)], datetime.now(UTC), wipe=False)
+        return store
+
+    return make

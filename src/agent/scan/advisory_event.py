@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Self
 
-from agent.advisories import Advisory, AdvisoryStore
+from agent.advisories import NVD, Advisory, AdvisoryStore, NvdStore, nvd_advisory
 from agent.ecosystems import get_ecosystem
 from agent.results import Finding, ServerReport
 from agent.scan.advisory_event_kind import AdvisoryEventKind
@@ -58,16 +58,18 @@ class AdvisoryEvent:
         *,
         is_new: Callable[[Advisory], bool],
         in_kev: Callable[[Advisory], bool],
+        nvd: NvdStore | None = None,
     ) -> Self:
         """The event for the findings of the latest reports (AGT-05 step 2).
 
         Only vulnerabilities with a finding are taken: one not installed or out of the affected
         range is not a finding (12/16). Each record is read from `store`, the data the reports
-        were matched against. One the store no longer has, such as a record withdrawn since, is
-        left out. Of the rest only new ones and those in KEV are kept, as `is_new` and `in_kev`
-        tell, MAL- records too; older ones are covered by check shapes instead (#99). The caller
-        tells how: `vuln-agent classify` takes a record published after VULN_AGENT_NEW_SINCE as
-        new, and one whose ID or alias is in CISA's KEV list as in KEV (2026-12-20).
+        were matched against, and a finding NVD gave from `nvd` (#108). One the stores no longer
+        have, such as a record withdrawn since, is left out, as is an NVD finding without `nvd`.
+        Of the rest only new ones and those in KEV are kept, as `is_new` and `in_kev` tell, MAL-
+        records too; older ones are covered by check shapes instead (#99). The caller tells how:
+        ClassificationJob takes a record published after VULN_AGENT_NEW_SINCE as new, and one
+        whose ID or alias is in CISA's KEV list as in KEV (2026-12-20).
 
         Every finding of a kept record goes into `affected`, under whichever package it was
         found. They are grouped by vulnerability in the order of `new`, `kev` and `malicious`,
@@ -85,7 +87,7 @@ class AdvisoryEvent:
         packages: dict[tuple[str, str], list[Advisory]] = {}
         records: dict[str, Advisory] = {}
         for advisory_id, places in where.items():
-            record = pick_record(store, advisory_id, places, packages)
+            record = pick_record(store, advisory_id, places, packages, nvd)
             if record is not None:
                 records[advisory_id] = record
 
@@ -114,6 +116,7 @@ def pick_record(
     advisory_id: str,
     places: Iterable[AffectedPackage],
     packages: dict[tuple[str, str], list[Advisory]] | None = None,
+    nvd: NvdStore | None = None,
 ) -> Advisory | None:
     """The record an event takes for a vulnerability found at `places`, or None if none is kept.
 
@@ -123,11 +126,21 @@ def pick_record(
     the event, the administrators' list and their decisions take the same record, which gives
     the same question (classification-admin-api.md, proposal). `packages` keeps what was read,
     by ecosystem and package as the places name them.
+
+    A place NVD found is read from `nvd`, as the NVD record under the place's package (#108).
+    Places of OSV's ecosystems are looked at first, whatever their names: so a CVE found both in a
+    distribution's package and through NVD takes the OSV record on every distribution, and asks
+    the same question whichever release the servers run.
     """
     read = {} if packages is None else packages
     # As the event record keeps IDs, so one read back from it finds its record too.
     wanted = storable_text(advisory_id)
-    for place in sorted(places, key=_place_order):
+    for place in sorted(places, key=lambda place: (place.ecosystem == NVD, *_place_order(place))):
+        if place.ecosystem == NVD:
+            found = None if nvd is None else nvd.get(advisory_id)
+            if found is not None:
+                return nvd_advisory(found, place.package)
+            continue
         key = (place.ecosystem, place.package)
         if key not in read:
             read[key] = _advisories(store, place.ecosystem, place.package)
