@@ -2331,27 +2331,76 @@ textarea {
 /* Classifications: how new vulnerabilities were classified, and the administrator's answers (AGT-05). */
 .classification-legend {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.35rem 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
   margin: 0;
-  font-size: 0.9rem;
 }
 
+/* A key to read, not an item: paper, set apart from the white rows below. */
 .classification-legend > div {
-  display: contents;
+  padding: 0.7rem 0.85rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--paper);
 }
 
 .classification-legend dt {
+  font-size: 0.9rem;
   font-weight: 600;
 }
 
 .classification-legend dd {
-  margin: 0;
+  margin: 0.2rem 0 0;
   color: var(--ink-soft);
+  font-size: var(--step--1);
+  line-height: 1.55;
 }
 
 .classification-order {
   margin-bottom: 0.6rem;
+}
+
+/* A row as a card. The left edge is blue when an administrator decided, amber when a person should look. */
+.classification-row {
+  --accent: transparent;
+  padding: 0.8rem 0.95rem 0.65rem 1.1rem;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.classification-row[data-status='decided'] {
+  --accent: var(--form);
+}
+
+/* Same specificity, later: amber wins over blue on a decided row whose data changed. */
+.classification-row[data-attention] {
+  --accent: var(--unsure);
+}
+
+/* Opened: lifted a little, with the composer's shadow. */
+.classification-row:has(> .classification-details[open]) {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 6px 24px rgb(28 39 51 / 0.07);
+}
+
+.classification-row .server-id {
+  align-items: center;
+}
+
+.classification-category {
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* No kept event holds it: an absence, so only outlined. */
+.classification-category-none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
 .classification-marks {
@@ -2361,84 +2410,209 @@ textarea {
   align-items: center;
 }
 
+/* One pill per mark, always an icon beside its words: colour is never all of it. */
 .classification-status,
 .classification-changed {
-  padding: 0 0.5rem;
-  border-radius: 0.4rem;
-  font-size: var(--step--1);
-  font-weight: 500;
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.6;
   white-space: nowrap;
 }
 
+.classification-status svg,
+.classification-changed svg {
+  flex: none;
+}
+
 .classification-status {
-  border: 1px solid var(--rule);
+  background: var(--paper);
   color: var(--ink-soft);
 }
 
+/* Blue: an administrator's choice. */
 .classification-status-decided {
-  border-color: var(--form);
+  background: var(--form-tint);
   color: var(--form);
 }
 
 /* Needs a person: no more attempts until the question changes or it is asked again. */
 .classification-status-needs_person {
-  border-color: var(--unsure);
-  color: var(--unsure);
-}
-
-.classification-changed {
   background: var(--unsure-tint);
   color: var(--unsure);
 }
 
-.classification-changed-note {
-  margin-top: 0.35rem;
+/* Not asked yet: an absence, so only outlined. */
+.classification-status-not_asked {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
+.classification-changed {
+  box-shadow: inset 0 0 0 1px var(--unsure);
+  color: var(--unsure);
+}
+
+.classification-changed-note {
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.55rem;
+  background: var(--unsure-tint);
+  font-size: var(--step--1);
+  line-height: 1.55;
+}
+
+/* Small labels over their values. */
 .classification-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.15rem 1.25rem;
-  margin: 0.4rem 0 0;
+  gap: 0.4rem 1.75rem;
+  margin: 0.55rem 0 0;
   font-size: var(--step--1);
 }
 
 .classification-facts > div {
   display: flex;
-  gap: 0.4rem;
+  flex-direction: column;
   min-width: 0;
 }
 
 .classification-facts dt {
   color: var(--ink-soft);
+  font-size: 0.75rem;
+  line-height: 1.45;
 }
 
 .classification-facts dd {
   margin: 0;
   min-width: 0;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.classification-facts code {
+  padding: 0 0.3rem;
+  border-radius: 0.3rem;
+  background: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.classification-details {
+  margin-top: 0.5rem;
+}
+
+/* A target as large as a button; the focus ring is the global :focus-visible outline. */
+.classification-details > summary {
+  margin-left: -0.4rem;
+  padding: 0.15rem 0.55rem 0.15rem 0.35rem;
+  border-radius: 0.5rem;
+}
+
+.classification-details > summary:hover {
+  background: var(--hover);
+}
+
+.classification-details[open] > summary {
+  color: var(--ink);
+}
+
+.classification-panel {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--rule);
 }
 
 .classification-subtitle {
-  margin: 0.9rem 0 0.25rem;
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 1rem 0 0.4rem;
   font-size: var(--step--1);
   font-weight: 600;
 }
 
+.classification-subtitle svg {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+/* Attempts as a timeline, oldest first. */
 .classification-attempts {
   display: grid;
-  gap: 0.6rem;
-  margin: 0.5rem 0 0;
+  margin: 0.6rem 0 0;
   padding: 0;
   list-style: none;
 }
 
 .classification-attempt {
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--rule);
+  --dot: var(--ink-soft);
+  position: relative;
+  padding: 0 0 1rem 1.5rem;
+}
+
+.classification-attempt:last-child {
+  padding-bottom: 0;
+}
+
+/* The rail, from under this dot to the next one. */
+.classification-attempt::before {
+  content: '';
+  position: absolute;
+  top: 1.2rem;
+  bottom: -0.35rem;
+  /* Under the dot's centre at any font size: half the dot, less half the rail. */
+  left: calc(0.3125rem - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--rule);
+}
+
+.classification-attempt:last-child::before {
+  display: none;
+}
+
+/* The dot: filled for the question asked now, hollow for an earlier one. */
+.classification-attempt::after {
+  content: '';
+  position: absolute;
+  top: 0.35rem;
+  left: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--dot);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.classification-attempt[data-current='true']::after {
+  background: var(--dot);
+}
+
+.classification-attempt[data-kind='answer'] {
+  --dot: var(--sound);
+}
+
+.classification-attempt[data-kind='invalid'],
+.classification-attempt[data-kind='refusal'] {
+  --dot: var(--unsure);
+}
+
+/* Red only for errors. */
+.classification-attempt[data-kind='error'] {
+  --dot: var(--alarm);
 }
 
 .classification-attempt-head {
   font-weight: 500;
+}
+
+.classification-attempt[data-current='false'] .classification-attempt-head {
+  font-weight: 400;
+  color: var(--ink-soft);
 }
 
 .classification-attempt-error {
@@ -2448,33 +2622,53 @@ textarea {
 
 /* What a model or a provider wrote: apart from what code made, and exactly as written (SEC-06). */
 .classification-outside {
-  margin-top: 0.4rem;
-  padding-left: 0.6rem;
-  border-left: 3px solid var(--rule);
+  margin-top: 0.45rem;
 }
 
 .classification-outside-label {
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
 .classification-outside-text {
   max-height: 16rem;
-  margin: 0.15rem 0 0;
-  padding: 0.35rem 0.55rem;
-  border-radius: 0.35rem;
+  margin: 0.2rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px dashed var(--rule);
+  border-radius: 0.5rem;
   background: var(--paper);
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
+/* What you can do, under a rule after what is known. */
 .classification-controls {
-  margin-top: 0.4rem;
+  margin-top: 1.1rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* The by-code note. */
+p.classification-controls {
+  padding-top: 0.75rem;
+}
+
+/* No kept event. */
+.classification-controls > .server-key-lead:first-child {
+  margin-top: 0.75rem;
 }
 
 .classification-options {
-  margin: 0.35rem 0 0;
+  margin: 0.4rem 0 0;
+}
+
+.classification-options .option {
+  padding: 0.55rem 0.75rem;
+}
+
+.classification-options .option:has(input:checked) .option-label {
+  color: var(--form);
+  font-weight: 600;
 }
 
 .classification-note {
@@ -2506,27 +2700,58 @@ textarea {
   margin-top: 0.6rem;
 }
 
+/* Asking again withdraws an answer: a separate, quieter step. Not red: --alarm is for vulnerable and errors. */
+.classification-ask-again {
+  margin-top: 1.1rem;
+  padding: 0.1rem 0.9rem 0.85rem;
+  border-radius: 0.7rem;
+  background: var(--paper);
+}
+
+.classification-ask-again .classification-subtitle {
+  margin-top: 0.75rem;
+}
+
+.classification-ask-again .server-key-lead {
+  margin-top: 0.15rem;
+}
+
+/* The page's result line and a refusal, as tinted callouts. Text colour comes from .ask-outcome-applied and .ask-error. */
+.classification-notice,
 .classification-outcome {
   display: flex;
-  margin-top: 0.6rem;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.7rem;
+  line-height: 1.5;
+}
+
+.classification-notice svg,
+.classification-outcome svg {
+  flex: none;
+  margin-top: 0.15rem;
 }
 
 .classification-notice {
-  display: flex;
-  margin: 0 0 0.8rem;
+  margin: 0 0 0.85rem;
+  background: var(--sound-tint);
 }
 
+/* Empty, it stays in the page (so what is put in it is read out) but takes no room. Never display: none. */
 .classification-notice:empty {
   margin: 0;
+  padding: 0;
+}
+
+.classification-outcome {
+  margin-top: 0.75rem;
+  background: var(--alarm-tint);
 }
 
 @media (max-width: 40rem) {
   .classification-legend {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.1rem;
-  }
-
-  .classification-legend dd {
-    margin-bottom: 0.35rem;
+    gap: 0.4rem;
   }
 }

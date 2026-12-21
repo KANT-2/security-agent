@@ -1,8 +1,9 @@
+import { FileDiff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ClassificationSummary } from '../api/client'
 import type { Notice } from './ClassificationControls'
 import { ClassificationDetails } from './ClassificationDetails'
-import { categoryLabel } from './labels'
+import { categoryLabel, STATUS_ICONS } from './labels'
 
 /**
  * One vulnerability as the list gives it. All of it was made by code: the ID comes from the
@@ -15,18 +16,34 @@ export function ClassificationRow({ row, onNotice }: { row: ClassificationSummar
   const failed = row.status === 'needs_person' || row.status === 'unclassified'
   // Code answers "matching is enough" for malicious package records without keeping an answer.
   const triage = row.status === 'by_code' ? 'matching_is_enough' : row.triage
+  // A person should look at it: no more attempts, or the data changed under an administrator's answer.
+  const attention = row.status === 'needs_person' || row.data_changed
+  const Status = STATUS_ICONS[row.status]
   return (
-    <li className="server-row classification-row" aria-label={row.advisory_id}>
+    <li
+      className="server-row classification-row"
+      data-status={row.status}
+      data-attention={attention || undefined}
+      aria-label={row.advisory_id}
+    >
       <div className="server-head">
         <div className="server-id">
           <code className="server-name">{row.advisory_id}</code>
-          <span className="server-target">{categoryLabel(row.category, t)}</span>
+          <span className={`classification-category${row.category == null ? ' classification-category-none' : ''}`}>
+            {categoryLabel(row.category, t)}
+          </span>
         </div>
         <div className="classification-marks">
           <span className={`classification-status classification-status-${row.status}`}>
+            <Status size={13} aria-hidden="true" />
             {t(`classifications.statuses.${row.status}`)}
           </span>
-          {row.data_changed && <span className="classification-changed">{t('classifications.dataChanged')}</span>}
+          {row.data_changed && (
+            <span className="classification-changed">
+              <FileDiff size={13} aria-hidden="true" />
+              {t('classifications.dataChanged')}
+            </span>
+          )}
         </div>
       </div>
       <dl className="classification-facts">
@@ -67,7 +84,7 @@ export function ClassificationRow({ row, onNotice }: { row: ClassificationSummar
           </div>
         )}
       </dl>
-      {row.data_changed && <p className="page-note classification-changed-note">{t('classifications.dataChangedNote')}</p>}
+      {row.data_changed && <p className="classification-changed-note">{t('classifications.dataChangedNote')}</p>}
       <ClassificationDetails row={row} onNotice={onNotice} />
     </li>
   )
