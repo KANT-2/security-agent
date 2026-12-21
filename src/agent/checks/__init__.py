@@ -21,6 +21,7 @@ from agent.checks.check_trial import CheckTrial
 from agent.checks.interpreted_language import InterpretedLanguage
 from agent.checks.interpreter import Interpreter
 from agent.checks.unusual_character import UnusualCharacter
+from agent.checks.waiting_draft import WaitingDraft
 
 __all__ = [
     "Activation",
@@ -35,5 +36,6 @@ __all__ = [
     "InterpretedLanguage",
     "Interpreter",
     "UnusualCharacter",
+    "WaitingDraft",
     "advisory_ids",
 ]

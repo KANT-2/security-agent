@@ -1873,8 +1873,14 @@ textarea {
   color: var(--ink);
 }
 
-.server-key[open] .ask-chevron {
+/* Only its own: a card inside has sections that open on their own. */
+.server-key[open] > summary .ask-chevron {
   transform: rotate(90deg);
+}
+
+/* A draft opened in the list (SRV-04). */
+.server-key > .ask {
+  margin: 0.6rem 0 0;
 }
 
 .server-key-lead {

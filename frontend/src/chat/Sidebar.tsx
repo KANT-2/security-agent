@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
+import { FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -34,6 +34,10 @@ interface Props {
   classificationsOpen?: boolean
   /** The classifications page, for administrators only (AGT-05). */
   onClassifications?: () => void
+  /** Whether the page of drafts is open. */
+  draftsOpen?: boolean
+  /** The drafts of checks that wait for a decision, for administrators only (SRV-04). */
+  onDrafts?: () => void
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -125,6 +129,12 @@ export function Sidebar(props: Props) {
         >
           <ListChecks size={17} aria-hidden="true" />
           {t('sidebar.classifications')}
+        </button>
+      )}
+      {props.onDrafts && (
+        <button type="button" className="new-chat" aria-current={props.draftsOpen ? 'page' : undefined} onClick={props.onDrafts}>
+          <FileCheck size={17} aria-hidden="true" />
+          {t('sidebar.drafts')}
         </button>
       )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>

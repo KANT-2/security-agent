@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import type { TFunction } from 'i18next'
 import { Ban, ChevronRight, CircleCheck, Clock, ShieldCheck } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { type CheckDetail, type CheckTrials, getJson, type ServerSummary } from '../api/client'
 import type { ActivationRequest } from '../api/events'
 import { SourceView } from '../checks/SourceView'
+import { countOf, tally } from '../checks/tally'
 import { TryCheck } from '../checks/TryCheck'
 import { trialsKey } from '../checks/trialsKey'
 import { withHiddenShown } from '../checks/withHiddenShown'
@@ -137,7 +137,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
           <summary>
             <ChevronRight className="ask-chevron" size={16} aria-hidden="true" />
             {t('activation.examples', { count: examples.length })}
-            <span className="ask-section-note">{tally(examples.map((example) => example.expected), t)}</span>
+            <span className="ask-section-note">{tally(countOf(examples.map((example) => example.expected)), t)}</span>
           </summary>
           <table className="examples">
             <thead>
@@ -265,12 +265,3 @@ function shown(value: unknown, octal: boolean): string {
   return octal && typeof value === 'number' ? `0o${value.toString(8)}` : withHiddenShown(JSON.stringify(value))
 }
 
-/** How many examples expect each verdict, in the order the verdicts are listed. */
-function tally(expected: string[], t: TFunction): string {
-  const labels: Record<string, string> = t('verdict', { returnObjects: true })
-  return Object.keys(labels)
-    .map((status) => [labels[status], expected.filter((e) => e === status).length] as const)
-    .filter(([, count]) => count > 0)
-    .map(([label, count]) => t('activation.tally', { label, count }))
-    .join(', ')
-}

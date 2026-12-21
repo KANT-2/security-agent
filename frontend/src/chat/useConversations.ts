@@ -13,6 +13,7 @@ import {
 } from '../api/client'
 import { readEvents } from '../api/events'
 import { explain } from '../api/explain'
+import { decideCheck } from '../checks/decideCheck'
 import i18n from '../i18n/i18n'
 import type { ModelChoice } from './modelChoice'
 import {
@@ -222,9 +223,7 @@ export function useConversations(choice: ModelChoice) {
     const item = latest.current[id]?.items.find((other) => other.id === request)
     if (item?.kind !== 'activation') return
     const { check, version } = item.request
-    const base = `/api/checks/${encodeURIComponent(check)}/${version}`
-    if (decision.kind === 'dismissed') await postJson(`${base}/dismiss`)
-    else await postJson(`${base}/activate`, decision.kind === 'server' ? { server: decision.server } : {})
+    await decideCheck(check, version, decision)
     updateItems(id, (items) =>
       items.map((other) => (other.id === request && other.kind === 'activation' ? { ...other, decision } : other)),
     )

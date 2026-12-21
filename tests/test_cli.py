@@ -515,6 +515,39 @@ def test_classify_posts_one_result_from_one_model_run_to_every_recipient(
     assert events == (1,)
 
 
+def test_what_needs_no_further_check_stays_in_the_report_and_the_alert(
+    app, run, lab, osv, monkeypatch, add_model, capsys, kev
+):
+    """#64, AGT-04: the model's answer only tells whether a check is worth writing. It takes no
+    finding away: ignoring one is an administrator's."""
+    call = {"name": ANSWER_TOOL, "args": {"triage": "no_further_check"}, "id": "1"}
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", AIMessage("", tool_calls=[call])))
+    monkeypatch.setenv("VULN_AGENT_NEW_SINCE", "2026-12-01")
+    monkeypatch.setattr(scheduled_scan, "send_all", AsyncMock(return_value=[Delivery("email")]))
+    admin = app.users.create_admin("admin").id
+    fixed = _vulnerable_openssh(app, lab, osv)
+    package = ("Debian:12", "openssh", fixed)
+    osv.add(
+        "Debian",
+        osv.record("DEBIAN-CVE-2024-6387", *package, published="2026-12-10T00:00:00Z"),
+    )
+    with lab.serving() as server:
+        app.register(server)
+        assert run("scan", "web1") == 0
+        before = capsys.readouterr().out
+        assert "DEBIAN-CVE-2024-6387" in before
+        assert run("classify") == 0
+        assert "No further check needed (1)" in capsys.readouterr().out
+        # The model of the scan's summary has no reply left, which takes nothing from the verdicts.
+        assert run("scheduled-scan", "--notify", "email") == 0
+
+    [(_, alert)] = [call.args for call in scheduled_scan.send_all.await_args_list]
+    assert "DEBIAN-CVE-2024-6387" in alert.body
+    posted = app.main_conversations.results(app.main_conversations.of(admin))
+    [report] = PostedResult.from_json(posted[-1].content).reports
+    assert [f.advisory_id for f in report.findings] == ["DEBIAN-CVE-2024-6387"]
+
+
 def test_a_check_is_written_told_and_waits_for_an_administrator(
     app, run, lab, osv, monkeypatch, add_model, capsys, kev, interpreter
 ):
