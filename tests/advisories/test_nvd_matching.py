@@ -522,3 +522,18 @@ def test_failed_nvd_download_is_reported_like_osv(tmp_path):
     updater = AdvisoryUpdater(OsvClient(), AdvisoryStore(tmp_path / "advisories.db"), nvd)
     with pytest.raises(AdvisoryError, match="NVD modified"):
         asyncio.run(updater.update([NVD]))
+
+
+def test_cves_found_by_nvd_are_the_names_a_check_may_give(nvd):
+    """CHK-03: NVD's records are the CVEs themselves, so there are no aliases to read."""
+    store = nvd(
+        _cve("CVE-2026-0001", _one(_match(end_excluding="1.26.2"))),
+        _cve("CVE-2026-0002", _one(_match(end_excluding="1.0"))),
+    )
+    matcher = AdvisoryMatcher(
+        AdvisoryStore(store.path.with_name("advisories.db")), NvdMatcher(store)
+    )
+    findings = matcher.match("web1", Inventory((), NOT_COVERED, None, (NGINX,))).findings
+    assert matcher.names(findings) == {"CVE-2026-0001"}
+    ids = ["CVE-2026-0001", "CVE-2026-0002", "CVE-2026-0003"]
+    assert matcher.not_named(ids) == ("CVE-2026-0003",)

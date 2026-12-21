@@ -33,14 +33,22 @@ class Evaluator:
         return self._language
 
     def evaluate(self, snapshot: Snapshot) -> ServerReport:
-        """Match the installed packages, and run the checks that are active on the server (SRV-04)."""
+        """Match the installed packages, and run the checks that are active on the server (SRV-04).
+
+        One about vulnerabilities runs only if matching finds one of them. Otherwise the report
+        does not mention it: where matching could not tell, the report is unknown for that
+        reason already (CHK-03, CHK-04).
+        """
         report = self.matcher.match(snapshot.server, self._inventory(snapshot))
         active = self.checks.active_for(snapshot.server)
+        if any(check.advisories for check in active):
+            found = self.matcher.names(report.findings)
+            active = [c for c in active if not c.advisories or found & set(c.advisories)]
         results = tuple(self.run(check, snapshot) for check in active)
         return replace(report, check_results=results, collected_at=snapshot.collected_at)
 
     def run(self, check: Check, snapshot: Snapshot) -> CheckResult:
-        """Run one version of a check, active or not.
+        """Run one version of a check, active or not, whatever matching finds.
 
         A fact it cannot read, or a check that fails, makes it UNKNOWN (CHK-04), so one check
         never takes the rest of the report with it. Details never hold snapshot values.
@@ -57,6 +65,23 @@ class Evaluator:
         return CheckResult(
             snapshot.server, check.name, Status.UNKNOWN, unknown=unknown, version=check.version
         )
+
+    def run_if_found(self, check: Check, snapshot: Snapshot) -> CheckResult:
+        """Run a check by itself where `evaluate` would run it.
+
+        Raises CheckError if it is about vulnerabilities and matching finds none of them on the
+        server: its verdict would be of a setting that does not matter there (CHK-03).
+        """
+        if check.advisories:
+            report = self.matcher.match(snapshot.server, self._inventory(snapshot))
+            if not self.matcher.names(report.findings) & set(check.advisories):
+                incomplete = ", but it could not check everything" if report.unknowns else ""
+                raise CheckError(
+                    f"{check.name} was not run. It is only for servers with"
+                    f" {' or '.join(check.advisories)}, and matching found none of it on"
+                    f" {snapshot.server}{incomplete}"
+                )
+        return self.run(check, snapshot)
 
     def _inventory(self, snapshot: Snapshot) -> Inventory:
         """Add an unknown if there is no vulnerability data for the distribution (CHK-04)."""

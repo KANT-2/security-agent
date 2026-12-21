@@ -49,6 +49,7 @@ LLM이 작성한 점검은 관리자가 활성화한 뒤, 활성화한 범위의
 - [x] 서버를 등록할 때 **모든 서버에 적용**한 점검을 이 서버에도 적용할지 관리자에게 묻는다.
 - [x] 활성화 화면은 바로 앞 초안이 아니라 적용 중인 판과 비교한다 (`test_version_is_compared_with_the_one_in_use_not_the_last_draft`).
 - [x] 긴 빈칸이나 빈 줄로 점검의 일부를 가리지 못하고, 영문자처럼 보이는 글자는 줄과 함께 알린다 (`test_gaps_that_could_hide_a_part_of_a_check_are_refused`, `tests/checks/test_unusual_character.py`).
+- [x] 활성화 화면은 점검에 단 취약점 번호를 보이고, 번호가 없거나 적용 중인 판과 다르면 그것을 알린다 (`test_check_is_shown_with_where_it_runs`, `ActivationCard.test.tsx`).
 - [x] 다른 것으로 보일 수 있는 이름의 점검은 저장되지 않는다 (`test_name_that_could_pass_for_something_else_is_refused`).
 
 ## 미정 사항

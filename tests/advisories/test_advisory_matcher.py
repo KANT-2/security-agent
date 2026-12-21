@@ -367,3 +367,23 @@ def test_a_package_that_cannot_be_kept_now_is_unknown_in_an_old_snapshot(matcher
             "its name, version or place cannot be used",
         ),
     )
+
+
+def test_vulnerabilities_found_go_by_their_records_and_the_cves_these_name(matcher):
+    """CHK-03: a check names the CVE, and each distribution's record has an id of its own."""
+    for release, package in (
+        ("Debian:12", "openssh"),
+        ("Ubuntu:22.04:LTS", "openssh"),
+        ("Red Hat:enterprise_linux:9", "openssh-server"),
+        ("SUSE:Linux Enterprise Server 15 SP6", "openssh"),
+    ):
+        affected = next(case[2] for case in CASES.values() if case[0] == release)
+        inventory = Inventory((Package(release, package, affected),))
+        findings = matcher.match("web1", inventory).findings
+        names = matcher.names(findings)
+        assert "CVE-2024-6387" in names and {f.advisory_id for f in findings} <= names, release
+    assert matcher.names(()) == frozenset()
+
+
+def test_ids_the_data_does_not_name_are_told(matcher):
+    assert matcher.not_named(["CVE-2024-6387", "CVE-2042-6387"]) == ("CVE-2042-6387",)

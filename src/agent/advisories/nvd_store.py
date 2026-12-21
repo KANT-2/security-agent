@@ -70,6 +70,14 @@ class NvdStore:
                 "SELECT count(*) FROM nvd_cves WHERE data IS NOT NULL"
             ).fetchone()[0]
 
+    def names(self, record: str) -> bool:
+        """Whether a record of this id is kept."""
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM nvd_cves WHERE id = ? AND data IS NOT NULL", (record,)
+            ).fetchone()
+        return row is not None
+
     def find(self, vendor: str, product: str) -> list[NvdRecord]:
         """The kept records with a vulnerable application CPE of this vendor and product."""
         with self._read() as connection:

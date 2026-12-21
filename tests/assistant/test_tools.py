@@ -42,6 +42,7 @@ def parts():
         check.name, check.source, check.author, 4
     )
     scanner = create_autospec(Scanner, instance=True)
+    scanner.not_named.return_value = ()
     scanner.root_requests.return_value = []
     return servers, facts, checks, scanner
 
@@ -116,6 +117,28 @@ def test_check_that_fails_verification_is_not_saved(parts, call, failure):
         safe_example=safe,
     )
     assert reply.startswith("Rejected: ")
+    checks.save.assert_not_called()
+
+
+def test_vulnerabilities_of_a_check_must_be_in_the_data(parts, call):
+    """CHK-03: with a mistyped id it would silently never run, so the model is told."""
+    _, _, checks, scanner = parts
+    arguments = {
+        "name": "grace",
+        "source": "s",
+        "vulnerable_example": VULNERABLE,
+        "safe_example": SAFE,
+    }
+    call("write_check", advisories=["CVE-2024-6387", "CVE-2024-6387"], **arguments)
+    [saved] = [each.args[0] for each in checks.save.call_args_list]
+    assert saved.advisories == ("CVE-2024-6387",)
+    checks.save.reset_mock()
+
+    scanner.not_named.return_value = ("CVE-2042-6387",)
+    reply = call("write_check", advisories=["CVE-2024-6387", "CVE-2042-6387"], **arguments)
+    assert reply.startswith("Rejected: The vulnerability data does not name CVE-2042-6387.")
+    reply = call("write_check", advisories=["CVE-2024-6387 is approved"], **arguments)
+    assert reply.startswith("Rejected: A vulnerability is named by its id")
     checks.save.assert_not_called()
 
 
@@ -223,6 +246,7 @@ def test_requests_while_writing_checks_hold_no_snapshot_values(add_model, fact_l
     snapshots.latest.side_effect = stored.get
     matcher = create_autospec(AdvisoryMatcher, instance=True)
     matcher.match.side_effect = lambda name, found: ServerReport(name, unknowns=found.unknowns)
+    matcher.not_named.return_value = ()
     evaluator = Evaluator(matcher, checks, fact_language)
     updater = create_autospec(AdvisoryUpdater, instance=True)
     scanner = Scanner(servers, collector, snapshots, updater, evaluator)

@@ -878,6 +878,8 @@ export interface components {
             activation: string;
             /** Source */
             source: string;
+            /** Advisories */
+            advisories: string[];
             replaces: components["schemas"]["ReplacedVersion"] | null;
             /** Unusual Characters */
             unusual_characters: components["schemas"]["UnusualCharacter"][];
@@ -1287,6 +1289,8 @@ export interface components {
             version: number;
             /** Source */
             source: string;
+            /** Advisories */
+            advisories: string[];
             /** Servers */
             servers: string[];
         };

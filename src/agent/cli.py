@@ -14,7 +14,7 @@ from agent.access import HostKey, render_sudo_rules
 from agent.advisories import AdvisoryError
 from agent.application import Application
 from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
-from agent.checks import CheckError, UnusualCharacter
+from agent.checks import Check, CheckError, UnusualCharacter
 from agent.notify import CHANNELS, NotificationError
 from agent.probes import FactError, FactSpec
 from agent.remediation import RemediationError, format_impact
@@ -352,6 +352,7 @@ def _print_check(app: Application, name: str, version: int) -> None:
     check = app.checks.get(name, version)
     activation = app.checks.activation(name, version)
     print(f"{_shown(check.name)} version {check.version} by {check.author}: {activation}")
+    print(f"Runs {_where_it_runs(check)}")
     print("Source:")
     # Split as the interpreter does, so the numbers are those of its messages.
     lines = check.source.split("\n")
@@ -364,6 +365,8 @@ def _print_check(app: Application, name: str, version: int) -> None:
     if (in_use := app.checks.in_use_before(name, version)) is not None:
         servers = ", ".join(app.checks.activation(name, in_use.version).servers)
         print(f"Changes from version {in_use.version}, in use on {servers}:")
+        if in_use.advisories != check.advisories:
+            print(f"  Version {in_use.version} runs {_where_it_runs(in_use)}")
         for line in difflib.unified_diff(in_use.source.split("\n"), lines, lineterm="", n=1):
             print(f"  {_shown(line)}")
     else:
@@ -380,6 +383,13 @@ def _print_check(app: Application, name: str, version: int) -> None:
             for p in example.snapshot.inventory.packages
         ]
         print(f"  {example.expected}: {', '.join(facts + packages) or 'nothing'}")
+
+
+def _where_it_runs(check: Check) -> str:
+    """On which of the servers a check is active on it runs (CHK-03)."""
+    if not check.advisories:
+        return "on every server it is active on, patched ones too"
+    return f"only where matching finds {' or '.join(map(_shown, check.advisories))}"
 
 
 def _describe_fact(spec: FactSpec) -> str:

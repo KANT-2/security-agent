@@ -8,6 +8,8 @@ class CheckDetail(CheckSummary):
     """What the administrator sees before activating a version (SRV-04)."""
 
     source: str
+    # The vulnerabilities it is about. It runs only where matching finds one of them (CHK-03).
+    advisories: list[str]
     # None if no older version is in use: the whole source is then new.
     replaces: ReplacedVersion | None
     unusual_characters: list[UnusualCharacter]

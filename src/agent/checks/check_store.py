@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from agent.checks.activation import Activation
 from agent.checks.activation_state import ActivationState
+from agent.checks.advisory_ids import advisory_ids
 from agent.checks.author import Author
 from agent.checks.check import Check
 from agent.checks.check_error import CheckError
@@ -18,6 +19,8 @@ from agent.snapshots import Snapshot
 from agent.storage import Database
 
 _NO_VERSION = "No such version of the check"
+# What _check reads, in its order.
+_COLUMNS = "c.name, c.source, c.author, c.version, c.advisories"
 # The model chooses the names, and people decide by them: no spaces to form a sentence with, and
 # no letters that look like others (SRV-04).
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
@@ -52,8 +55,8 @@ class CheckStore:
         examples are kept for the administrator to see before activating (SRV-04). A version by
         the model starts as a draft, and one by an administrator is active on all servers. `actor`
         is the user who had it written, if any. Raises CheckError if the name is not one a check
-        can have or belongs to a check by another author, or a version by the model has no
-        examples.
+        can have or belongs to a check by another author, one of its advisories is not an id, or a
+        version by the model has no examples.
         """
         if not _NAME.fullmatch(check.name):
             raise CheckError(
@@ -62,6 +65,7 @@ class CheckStore:
             )
         if check.author is Author.MODEL and not examples:
             raise CheckError("A check written by the model needs examples it was verified on")
+        advisories = advisory_ids(check.advisories)
         with self.database.transaction() as connection:
             # Two saves of one name at once would both pick the same next version.
             connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (check.name,))
@@ -72,11 +76,11 @@ class CheckStore:
             ).fetchone()
             if authors and authors != [check.author.value]:
                 raise CheckError(f"{check.name!r} is a check by another author")
-            saved = Check(check.name, check.source, check.author, latest + 1)
+            saved = Check(check.name, check.source, check.author, latest + 1, advisories)
             connection.execute(
-                "INSERT INTO checks (name, version, source, author, created_by)"
-                " VALUES (%s, %s, %s, %s, %s)",
-                (saved.name, saved.version, saved.source, saved.author, actor),
+                "INSERT INTO checks (name, version, source, author, created_by, advisories)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (saved.name, saved.version, saved.source, saved.author, actor, list(advisories)),
             )
             with connection.cursor() as cursor:
                 cursor.executemany(
@@ -98,9 +102,9 @@ class CheckStore:
         """Return a version, or the latest one. Raises CheckError if there is none."""
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT name, source, author, version FROM checks"
-                " WHERE name = %s AND (version = %s OR %s::integer IS NULL)"
-                " ORDER BY version DESC LIMIT 1",
+                f"SELECT {_COLUMNS} FROM checks c"
+                " WHERE c.name = %s AND (c.version = %s OR %s::integer IS NULL)"
+                " ORDER BY c.version DESC LIMIT 1",
                 (name, version, version),
             ).fetchone()
         if row is None:
@@ -116,7 +120,7 @@ class CheckStore:
         """
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT c.name, c.source, c.author, c.version FROM checks c"
+                f"SELECT {_COLUMNS} FROM checks c"
                 " JOIN check_activations a USING (name, version)"
                 " WHERE c.name = %s AND c.version < %s AND a.state = 'active'"
                 f" AND EXISTS (SELECT 1 FROM check_activation_servers s {_REGISTERED}"
@@ -141,7 +145,7 @@ class CheckStore:
         """Return every version of every check, ordered by name and version."""
         with self.database.transaction() as connection:
             rows = connection.execute(
-                "SELECT name, source, author, version FROM checks ORDER BY name, version"
+                f"SELECT {_COLUMNS} FROM checks c ORDER BY c.name, c.version"
             ).fetchall()
         return [_check(row) for row in rows]
 
@@ -248,7 +252,7 @@ class CheckStore:
         """
         with self.database.transaction() as connection:
             rows = connection.execute(
-                "SELECT DISTINCT ON (c.name) c.name, c.source, c.author, c.version FROM checks c"
+                f"SELECT DISTINCT ON (c.name) {_COLUMNS} FROM checks c"
                 " WHERE c.author = 'admin' OR EXISTS (SELECT 1 FROM check_activations a"
                 f" JOIN check_activation_servers s USING (name, version) {_REGISTERED}"
                 " WHERE a.name = c.name AND a.version = c.version AND a.state = 'active'"
@@ -276,7 +280,7 @@ class CheckStore:
         """
         with self.database.transaction() as connection:
             rows = connection.execute(
-                "SELECT c.name, c.source, c.author, c.version FROM checks c"
+                f"SELECT {_COLUMNS} FROM checks c"
                 " JOIN check_activations a USING (name, version)"
                 " WHERE a.state = 'active' AND a.all_servers"
                 " ORDER BY c.name, c.version DESC"
@@ -308,8 +312,8 @@ class CheckStore:
 
 
 def _check(row: tuple) -> Check:
-    name, source, author, version = row
-    return Check(name, source, Author(author), version)
+    name, source, author, version, advisories = row
+    return Check(name, source, Author(author), version, tuple(advisories))
 
 
 def _author(connection: psycopg.Connection, name: str, version: int) -> Author:
