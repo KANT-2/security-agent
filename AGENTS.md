@@ -64,7 +64,7 @@ ruff check . && ruff format .
 
 추측해서 만들지 말고 사용자에게 묻는다.
 
-- 점검 언어의 상한 값과 격리, 초안을 돌리는 때([점검 언어 설계](docs/design/check-language.md)의 `정하지 않은 것`)
+- 점검 언어의 상한 값과 격리([점검 언어 설계](docs/design/check-language.md)의 `정하지 않은 것`)
 - 점검 자동 작성의 주기와 비용 상한 (AGT-05)
 - 그 밖에 요구사항 문서의 `미정 사항`에 있는 것
 
