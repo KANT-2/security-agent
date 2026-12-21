@@ -69,8 +69,8 @@ async function row(list: string, target: string) {
   return within(await screen.findByRole('region', { name: list })).findByRole('listitem', { name: target })
 }
 
-const inForce = (target: string) => row('억제 중인 결과', target)
-const open = (target: string) => row('억제할 수 있는 결과', target)
+const inForce = (target: string) => row('무시됨', target)
+const open = (target: string) => row('무시할 수 있는 결과', target)
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -95,8 +95,8 @@ it('hides a result only on the servers picked, with a reason and a date', async 
   show(<SuppressionsPage />)
   const user = userEvent.setup()
   const result = await open('CVE-2026-2')
-  await user.click(within(result).getByText('억제하기'))
-  const submit = within(result).getByRole('button', { name: '억제' })
+  await user.click(within(result).getByText('무시하기'))
+  const submit = within(result).getByRole('button', { name: '무시' })
   await user.type(within(result).getByLabelText('사유'), ' Not reachable ')
   // No server is picked until someone picks one.
   expect(submit).toBeDisabled()
@@ -112,7 +112,7 @@ it('hides a result only on the servers picked, with a reason and a date', async 
   await user.type(days, '90')
   await user.click(submit)
 
-  await screen.findByText(/CVE-2026-2을\(를\) web1에서 억제했습니다/)
+  await screen.findByText(/CVE-2026-2을\(를\) web1에서 무시했습니다/)
   expect(sent(fetch)).toEqual([
     ['/api/suppressions', { kind: 'advisory', target: 'CVE-2026-2', servers: ['web1'], reason: 'Not reachable', days: 90 }],
   ])
@@ -127,9 +127,9 @@ it('asks once more before a malicious package is hidden', async () => {
   const user = userEvent.setup()
   const result = await open('MAL-2026-1')
   expect(result).toHaveTextContent('악성 패키지')
-  await user.click(within(result).getByText('억제하기'))
+  await user.click(within(result).getByText('무시하기'))
   await user.type(within(result).getByLabelText('사유'), 'A test package')
-  await user.click(within(result).getByRole('button', { name: '억제' }))
+  await user.click(within(result).getByRole('button', { name: '무시' }))
   expect(confirm).toHaveBeenCalledOnce()
   expect(sent(fetch)).toEqual([])
 })
@@ -139,14 +139,14 @@ it('ends a suppression after asking, and says it will be told again', async () =
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
   show(<SuppressionsPage />)
   const user = userEvent.setup()
-  const revoke = within(await inForce('CVE-2026-1')).getByRole('button', { name: 'CVE-2026-1 억제 취소' })
+  const revoke = within(await inForce('CVE-2026-1')).getByRole('button', { name: 'CVE-2026-1 무시 취소' })
   await user.click(revoke)
   expect(sent(fetch)).toEqual([])
   expect(confirm.mock.calls[0][0]).toContain('한 번 다시 알립니다')
   await user.click(revoke)
-  expect(await screen.findByText('억제 중인 결과가 없습니다.')).toBeInTheDocument()
+  expect(await screen.findByText('무시한 결과가 없습니다.')).toBeInTheDocument()
   expect(sent(fetch)).toEqual([['/api/suppressions/7/revoke', {}]])
-  expect(screen.getByText(/CVE-2026-1의 억제를 취소했습니다/).closest('[role=status]')).toHaveFocus()
+  expect(screen.getByText(/CVE-2026-1 무시를 취소했습니다/).closest('[role=status]')).toHaveFocus()
 })
 
 it('says why a result was not hidden, and keeps what was written', async () => {
@@ -154,12 +154,12 @@ it('says why a result was not hidden, and keeps what was written', async () => {
   show(<SuppressionsPage />)
   const user = userEvent.setup()
   const result = await open('telnet')
-  await user.click(within(result).getByText('억제하기'))
+  await user.click(within(result).getByText('무시하기'))
   // The only server is the one meant, so it is not asked.
   expect(within(result).queryByRole('checkbox')).not.toBeInTheDocument()
   await user.type(within(result).getByLabelText('사유'), 'Lab')
-  await user.click(within(result).getByRole('button', { name: '억제' }))
-  expect(await within(result).findByRole('alert')).toHaveTextContent('이미 억제한 서버가 있습니다')
+  await user.click(within(result).getByRole('button', { name: '무시' }))
+  expect(await within(result).findByRole('alert')).toHaveTextContent('이미 무시한 서버가 있습니다')
   expect(within(result).getByLabelText('사유')).toHaveValue('Lab')
 })
 
@@ -168,7 +168,7 @@ it('finds a result among many by its id, package or server', async () => {
   serve({ hidden: [], open: many })
   show(<SuppressionsPage />)
   const user = userEvent.setup()
-  const list = await screen.findByRole('region', { name: '억제할 수 있는 결과' })
+  const list = await screen.findByRole('region', { name: '무시할 수 있는 결과' })
   await within(list).findByText('CVE-2025-1000')
   expect(within(list).getAllByRole('listitem')).toHaveLength(RESULT_PAGE)
   await user.click(within(list).getByRole('button', { name: '더 보기' }))
@@ -182,18 +182,18 @@ it('says so when a list cannot be read', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'x', code: 'database_unavailable' }, 503)))
   show(<SuppressionsPage />)
   await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
-  expect(screen.queryByText('억제 중인 결과가 없습니다.')).not.toBeInTheDocument()
+  expect(screen.queryByText('무시한 결과가 없습니다.')).not.toBeInTheDocument()
 })
 
 it('opens from the sidebar for administrators only', async () => {
   serve()
   window.location.hash = '#/suppressions'
   show(<ChatApp admin={false} />)
-  await waitFor(() => expect(screen.queryByRole('heading', { name: '억제' })).not.toBeInTheDocument())
-  expect(screen.queryByRole('button', { name: '억제' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('heading', { name: '결과 무시' })).not.toBeInTheDocument())
+  expect(screen.queryByRole('button', { name: '결과 무시' })).not.toBeInTheDocument()
   window.location.hash = ''
   show(<ChatApp />)
-  await userEvent.click(await screen.findByRole('button', { name: '억제' }))
-  expect(await screen.findByRole('heading', { name: '억제', level: 1 })).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: '결과 무시' }))
+  expect(await screen.findByRole('heading', { name: '결과 무시', level: 1 })).toBeInTheDocument()
   expect(window.location.hash).toBe('#/suppressions')
 })

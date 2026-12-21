@@ -78,16 +78,16 @@ check would tell more than matching versions, a check is written as a draft.
 When a result cannot be fixed now or its risk is accepted, an administrator can keep it out of the
 results posted and the alerts for up to 90 days. Other users do not see the page.
 
-1. Open **억제** in the sidebar. **억제할 수 있는 결과** lists what scheduled scans found and is
+1. Open **결과 무시** in the sidebar. **무시할 수 있는 결과** lists what scheduled scans found and is
    still there, by vulnerability or check.
-2. Open **억제하기** on the result, pick the servers, and give the **사유** and the **기간(일)**.
-3. Press **억제**.
+2. Open **무시하기** on the result, pick the servers, and give the **사유** and the **기간(일)**.
+3. Press **무시**.
 
 - It changes only what is told. The server is still judged vulnerable, the result stays in the
   record, and you still see it when you scan the server or read its results.
 - It covers only the servers picked, not servers registered later.
-- **억제 중인 결과** shows what is hidden now, with the reason, the end and who hid it.
-  **억제 취소** ends it early.
+- **무시됨** shows what is hidden now, with the reason, the end and who hid it.
+  **무시 취소** ends it early.
 - Once it ended, the next scheduled scan tells the result once more if the problem is still there.
 - Say what is wrong and how to fix it first. Hiding a result does not make the server safer.
 
