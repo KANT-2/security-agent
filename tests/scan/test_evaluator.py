@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
+from unittest.mock import create_autospec
 
 import pytest
 
 from agent.access import OperatingSystem
-from agent.checks import Author, Check, CheckError
+from agent.checks import Author, Check, CheckError, InterpretedLanguage, Interpreter
 from agent.packages import Inventory, Package
+from agent.probes import FactCatalog
 from agent.results import (
     CheckResult,
     Finding,
@@ -69,11 +71,30 @@ def test_check_that_misses_a_fact_is_unknown(evaluator):
 
 def test_checks_cannot_run_without_a_language(evaluator):
     without = Evaluator(evaluator.matcher, evaluator.checks)
-    with pytest.raises(CheckError, match="not designed"):
+    with pytest.raises(CheckError, match="no check language"):
         without.language.validate("source", {})
     result = without.run(CHECK, Snapshot("web1", COLLECTED_AT, DEBIAN))
     assert (result.status, result.unknown.reason) == (Status.UNKNOWN, UnknownReason.CHECK_FAILED)
-    assert result.unknown.detail == "The check language is not designed yet"
+    assert result.unknown.detail == "There is no check language to run checks with"
+
+
+def test_without_the_interpreter_only_checks_are_unknown(evaluator, tmp_path):
+    """CHK-03, AGT-03: matching goes on, and nothing the checks look at becomes OK."""
+    catalog = create_autospec(FactCatalog, instance=True)
+    catalog.all.return_value = []
+    language = InterpretedLanguage(Interpreter(tmp_path / "none"), catalog)
+    without = Evaluator(evaluator.matcher, evaluator.checks, language)
+    evaluator.checks.active_for.return_value = [CHECK]
+    matched = ServerReport("web1", unknowns=(Unknown("openssl", UnknownReason.NO_ADVISORY_DATA),))
+    evaluator.matcher.match.side_effect = None
+    evaluator.matcher.match.return_value = matched
+
+    report = without.evaluate(Snapshot("web1", COLLECTED_AT, DEBIAN))
+
+    [result] = report.check_results
+    assert (result.status, result.unknown.reason) == (Status.UNKNOWN, UnknownReason.CHECK_FAILED)
+    assert "not built" in result.unknown.detail
+    assert report.unknowns == matched.unknowns
 
 
 def test_failing_check_does_not_take_the_report_with_it(evaluator):

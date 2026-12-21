@@ -668,12 +668,12 @@ def test_an_empty_result_is_told_apart_from_no_answer(start, add_model):
 
 
 def test_a_rejected_call_fails_with_its_reason(start, add_model, checks):
-    checks.get.side_effect = CheckError("There is no check named nope")
+    checks.active.side_effect = CheckError("No version of nope is active on web1")
     call = {"name": "run_check", "args": {"name": "nope", "server": "web1"}, "id": "1"}
     model = add_model("a", AIMessage("", tool_calls=[call]), AIMessage("There is no such check"))
     streamed = events(start(model).stream_ask("t", "Run nope"))
     assert tool_results(add_model.sent[-1]) == {
-        "run_check": ("Rejected: There is no check named nope", "error")
+        "run_check": ("Rejected: No version of nope is active on web1", "error")
     }
     assert outcomes(streamed) == {"run_check": ToolOutcome.FAILED}
 

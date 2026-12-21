@@ -127,7 +127,7 @@
     "remember_preference": "답변 설정 저장",
     "read_guide": "사용 안내 읽기",
     "write_check": "점검 작성과 예시 검증",
-    "run_check": "점검 시험 판정",
+    "run_check": "점검 판정",
     "request_activation": "활성화 요청",
     "propose_fact": "사실 목록에 항목 제안"
   },
@@ -328,6 +328,7 @@
     "not collected": "수집하지 않음",
     "collection failed": "수집 실패",
     "check failed": "점검 실패",
+    "undecided": "점검이 판단하지 않음",
     "not covered": "점검하지 않음"
   },
   "verdict": {

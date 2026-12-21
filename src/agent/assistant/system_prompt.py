@@ -80,9 +80,12 @@ TOOL_RULES = {
         "see. Give a vulnerable and a safe example with every check. A saved check stays a draft "
         "until an administrator activates it."
     ),
-    "run_check": "See the verdict of a saved check on the latest snapshot of a server.",
+    "run_check": (
+        "See the verdict of a check that is active on a server, on its latest snapshot. You cannot "
+        "run a draft: an administrator tries it before activating it."
+    ),
     "request_activation": (
-        "Ask for activation only after running the check on that server. Never say a check is "
+        "Ask for activation of a draft on the server the user asked about. Never say a check is "
         "active unless a tool said so."
     ),
     "propose_fact": (

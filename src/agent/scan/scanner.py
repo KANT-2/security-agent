@@ -83,7 +83,8 @@ class Scanner:
     def run_check(self, check: Check, server_name: str) -> CheckResult:
         """Run one version of a check, active or not, on the latest snapshot of a server.
 
-        It never connects, so drafts need no activation to be tried (SRV-04).
+        It never connects, so an administrator can try a draft before activating it (SRV-04). The
+        model may run active versions only (AGT-04).
         """
         server = self.servers.get(server_name)
         snapshot = self.snapshots.latest(server.name)
@@ -114,5 +115,6 @@ class Scanner:
             )
         except AdvisoryError as error:
             outdated = (Unknown("advisories", UnknownReason.ADVISORIES_OUTDATED, str(error)),)
-        reports = [self.evaluator.evaluate(snapshot) for snapshot in snapshots]
+        # Every check runs a program (CHK-03). In a thread, the web page answers meanwhile.
+        reports = [await asyncio.to_thread(self.evaluator.evaluate, each) for each in snapshots]
         return [replace(report, unknowns=report.unknowns + outdated) for report in reports]

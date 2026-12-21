@@ -32,8 +32,9 @@ from psycopg.conninfo import make_conninfo
 
 from agent.access import OperatingSystem, SshSession
 from agent.access.commands import os_release
-from agent.checks import CheckLanguage
+from agent.checks import CheckLanguage, InterpretedLanguage, Interpreter
 from agent.models import PROVIDERS, ModelProvider
+from agent.probes import FactCatalog
 from agent.results import CheckResult, Status, UnknownError, UnknownReason
 from agent.servers import Server, ServerError, ServerStore, check_key_file
 from agent.storage import Database, upgrade
@@ -727,7 +728,7 @@ def osv():
 
 
 class FactLanguage(CheckLanguage):
-    """A stand-in for the check language, which is on hold (CHK-03).
+    """A stand-in for the check language, for tests of what is around it (CHK-03).
 
     A check is `fact == value`: VULNERABLE if the fact's repr is the value, else OK. So a value
     read back as another type (1 for True, a list for a tuple) changes the verdict. A missing fact
@@ -755,6 +756,27 @@ class FactLanguage(CheckLanguage):
         vulnerable = repr(value) == expected if operator else value < int(expected)
         status = Status.VULNERABLE if vulnerable else Status.OK
         return CheckResult(snapshot.server, check.name, status, version=check.version)
+
+
+@pytest.fixture(scope="session")
+def interpreter():
+    """The check language's interpreter. Tests that need it are skipped where it is not built."""
+    built = Interpreter()
+    if not built.built:
+        pytest.skip("CHK-03: the check interpreter is not built (lake build in check-language)")
+    return built
+
+
+@pytest.fixture
+def language(interpreter):
+    """Make the real check language over a catalog of the given entries."""
+
+    def make(*specs) -> InterpretedLanguage:
+        catalog = create_autospec(FactCatalog, instance=True)
+        catalog.all.return_value = list(specs)
+        return InterpretedLanguage(interpreter, catalog)
+
+    return make
 
 
 @pytest.fixture

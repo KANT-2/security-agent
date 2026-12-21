@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from langsmith import Client
 from langsmith.utils import LangSmithError
 
+from agent.checks import Interpreter
 from agent.models import PROVIDERS
 from agent.notify import CHANNELS
 from agent.settings import (
@@ -38,6 +39,10 @@ def main() -> int:
             missing = option.missing_setting()
             state = f"{missing} is not set" if missing else f"ready, sends to: {option.destination}"
             print(f"  {option.label}: {state}")
+
+    print("Check language")
+    built = Interpreter().built
+    print(f"  interpreter: {'ready' if built else 'not built, run lake build in check-language'}")
 
     print("Web page")
     try:
