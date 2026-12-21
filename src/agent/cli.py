@@ -11,6 +11,7 @@ import uvicorn
 from dotenv import find_dotenv, load_dotenv
 
 from agent.access import HostKey, render_sudo_rules
+from agent.advisories import AdvisoryError
 from agent.application import Application
 from agent.assistant import ModelCallLog, RunbookExplainer, configure_tracing
 from agent.checks import CheckError
@@ -264,6 +265,16 @@ def _main_conversations(users: int) -> str:
     return f"the main conversations of {users} users"
 
 
+async def update_nvd(app: Application, args: argparse.Namespace) -> None:
+    """Download NVD's records, for software OSV does not cover (#108). Nothing is matched yet."""
+    downloaded = await app.nvd_updater.update()
+    print(
+        f"The NVD data is up to date: downloaded {len(downloaded)} files, and"
+        f" {app.nvd.count()} CVEs with an application CPE are kept."
+    )
+    print("This product uses data from the NVD but is not endorsed or certified by the NVD.")
+
+
 async def upgrade_database(app: Application, args: argparse.Namespace) -> None:
     owner_url = database_owner_url()
     upgrade(owner_url, database_app_role())
@@ -499,6 +510,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="apply migrations, create the coming monthly partitions and archive old ones",
     ).set_defaults(handler=upgrade_database)
 
+    nvd = commands.add_parser("nvd", help="manage the NVD vulnerability data")
+    actions = nvd.add_subparsers(required=True, metavar="ACTION")
+    actions.add_parser(
+        "update", help="download NVD's records for software OSV does not cover"
+    ).set_defaults(handler=update_nvd)
+
     user = commands.add_parser("user", help="manage users of the web page")
     actions = user.add_subparsers(required=True, metavar="ACTION")
     admin = actions.add_parser(
@@ -551,6 +568,7 @@ def main() -> int:
         finally:
             database.close()
     except (
+        AdvisoryError,
         ServerError,
         UnknownError,
         CheckError,

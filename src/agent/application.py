@@ -12,6 +12,9 @@ from agent.advisories import (
     AdvisoryUpdater,
     KevClient,
     KevStore,
+    NvdClient,
+    NvdStore,
+    NvdUpdater,
     OsvClient,
 )
 from agent.assistant import (
@@ -117,6 +120,10 @@ class Application:
             self.conversation_records, ToolCallLog(database, redactor), ModelCallLog(database)
         )
         self.advisories = advisories = AdvisoryStore(data / "advisories.db")
+        # NVD's records, for software OSV does not cover, beside the OSV data (#108). Not yet
+        # matched: until it is, it is downloaded only when asked for (vuln-agent nvd update).
+        self.nvd = NvdStore(data / "advisories.db")
+        self.nvd_updater = NvdUpdater(NvdClient(), self.nvd)
         self.scanner = Scanner(
             self.servers,
             Collector(self.facts, self.grants),

@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 설계안 **(제안)**. 2026-12-20에 썼다. 코드는 없다 |
+| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)를 만들었고, 대조(2단계)는 아직이다 |
 | 관련 이슈 | #108, #13 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -91,16 +91,65 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 2. 배포판 밖 저장소의 deb, rpm을 대응표로 대조한다. 시험용 SSH 서버에 nginx.org 패키지를 둔 시험을 더한다.
 3. (선택) `/opt`의 경로 이름에서 버전을 읽어 대조한다.
 
-## 정할 것
+## 정한 것 (2026-12-21, #108)
 
-1. 범위: 배포판 밖 저장소의 deb, rpm부터 할지(추천), `/opt` 경로 이름의 버전까지 할지
-2. 이름을 CPE로 맞추는 방법: 검토한 대응표(추천)
-3. 처음 대응표에 넣을 제품
-4. "모든 버전" 기록과, 운영체제가 아닌 다른 제품이 함께 있어야 하는 조건을 어떻게 볼지
-5. `versionEndExcluding`을 수정본으로 보일지
-6. CPE가 없는 CVE를 놓친다는 것을 보고서에 어떻게 알릴지
-7. 저장 범위: 응용 프로그램의 CPE 전부, 또는 대응표의 제품만
-8. 출처 표시 문구와 위치
+#108에서 권장안대로 정했다.
+
+| # | 정할 것 | 정한 것 |
+|---|---|---|
+| 1 | 범위 | 배포판 밖 저장소의 deb와 rpm만. `/opt` 경로 이름의 버전은 다음에 |
+| 2 | 이름을 CPE로 맞추는 방법 | A. 검토한 대응표. 표에 없으면 지금처럼 "Not checked" |
+| 3 | 첫 대응표의 제품 | nginx(nginx.org), PostgreSQL(PGDG), MariaDB, MySQL(Oracle 저장소), Redis, docker-ce와 containerd.io. Docker Engine의 CPE는 `docker:docker`와 `mobyproject:moby`로 나뉘어 있어 표를 만들 때 확인한다 |
+| 4a | 버전이 `*`이고 범위도 없는 "모든 버전" 기록 | 취약, 수정본 없음. 발견에 "NVD에 버전 범위가 없다"를 붙인다. 잘못된 경고가 얼마나 나오는지 2단계 결과를 보고 다시 본다 |
+| 4b | 운영체제가 아닌 다른 제품이 함께 있어야 하는 조건 | 확인 불가. 이유는 "다른 제품이 함께 있어야 해당하는데 확인할 수 없다" (CHK-04) |
+| 5 | `versionEndExcluding`을 수정본으로 볼지 | 본다. "업스트림에서 고친 버전"으로 표시하고, 작업 지시서에 "그 저장소에 아직 없을 수 있다"를 붙인다 |
+| 6 | CPE가 없는 CVE를 놓친다는 것을 알리는 방법 | NVD로 대조한 패키지가 있는 서버 보고서에 한 줄 안내. 서버 상태는 바꾸지 않는다 |
+| 7 | 저장 범위 | 응용 프로그램(`a:`) CPE가 있는 기록 전부. 1단계에서 크기를 재고(아래), 너무 크면 대응표의 제품만 저장하도록 바꾼다 |
+| 8 | 출처 표시 | README와 웹 화면의 정보 칸에 NVD 문구. 아래 "출처 표시"를 본다 |
+
+## 1단계: 받기와 저장
+
+`advisories` 모듈에 만들었다.
+
+- **`NvdClient`:** `https://nvd.nist.gov/feeds/json/cve/2.0/`에서 `nvdcve-2.0-<연도 또는 modified>.meta`와 `.json.gz`를 받는다. 요청에는 파일 이름만 들어간다.
+  - 받은 파일을 풀어 `.meta`의 크기, SHA-256과 비교한다. SHA-256은 압축을 푼 JSON의 것이다(2026-12-21 확인). 다르면 버리고 `AdvisoryError`를 낸다.
+  - 새해 초에 그해 파일이 아직 없으면(404) 그 해만 건너뛴다. 다른 파일이 없으면 실패다.
+- **`NvdUpdater`:**
+  - 처음, 자료 형식(`FORMAT`)이 바뀌었을 때, 마지막 갱신이 7일보다 오래되었을 때는 2002년부터 올해까지의 연도별 파일과 `modified`를 본다. 그 밖에는 `modified`만 본다. `modified`는 최근 8일의 변경을 담으므로 하루의 여유를 두었다.
+  - 파일마다 지난번에 넣은 `.meta`의 SHA-256을 기억한다. 같으면 받지 않는다.
+  - 받은 파일은 임시 폴더에 두고, 저장은 이벤트 루프 밖의 스레드에서 한다.
+- **`NvdStore`:** `advisories.db`에 `nvd_` 표를 따로 둔다. OSV의 표와 섞이지 않는다.
+  - `nvd_cves`: CVE마다 NVD의 마지막 수정 시각과, 영어 설명, 공개 시각, 설정(노드와 CPE와 버전 범위)을 JSON으로 둔다. CVSS 점수와 참고 링크는 버린다.
+  - `nvd_products`: 취약한(`vulnerable: true`) 응용 프로그램 CPE의 vendor와 product. 2단계가 대응표의 제품으로 기록을 찾는다(`NvdStore.find`).
+  - 한 번의 갱신은 한 트랜잭션이다. 파일을 읽지 못하거나 저장하지 못하면 되돌려 이전 자료가 남는다.
+  - 같은 CVE의 두 사본 중 NVD가 나중에 고친 것을 남긴다. 연도별 파일은 하루에 한 번, `modified`는 2시간마다 갱신되어 연도별 파일이 더 오래된 사본을 가질 수 있기 때문이다.
+  - 철회된(`Rejected`) 기록과 응용 프로그램 CPE가 없는 기록은 내용 없이 수정 시각만 남긴다. 더 오래된 사본이 그 기록을 되살리지 못하게 하기 위해서다.
+- 파일은 수백 MB의 JSON이라 통째로 읽지 않고 `ijson`으로 기록 하나씩 읽는다. 의존성에 `ijson`을 더했다.
+- **언제 받나:** 아직 대조하지 않으므로 점검할 때 받지 않는다. `vuln-agent nvd update`로만 받는다. 2단계에서 대조를 붙일 때 OSV와 함께 점검할 때 받게 한다.
+
+### 크기 (2026-12-21)
+
+2026-12-21에 연도별 파일 25개(2002~2026년)와 `modified`를 모두 받아 쟀다.
+
+| 항목 | 값 |
+|---|---|
+| 받은 양 | 압축으로 약 266MB (팀장님 확인) |
+| 처음 받기와 저장 | 26개 파일, 약 5분 (이 PC, Windows) |
+| 바로 다시 갱신 | 0.7초. `modified`의 `.meta`가 같아 아무것도 받지 않았다 |
+| 기록 | 450,702개 중 251,487개를 남겼다. 나머지는 철회되었거나 응용 프로그램 CPE가 없다 |
+| 제품 | 취약한 응용 프로그램 CPE 333,487줄, 서로 다른 vendor:product 65,963개 |
+| `advisories.db` 크기 | **336MB** (NVD 표만). 그중 기록의 JSON이 233MB다 |
+
+- 큰 몫은 설정이다. 커널, 펌웨어처럼 한 CVE에 CPE가 수백 개인 기록이 있다.
+- 대응표의 제품만 남기면 훨씬 작아진다. 그 대신 표에 제품을 더할 때마다 연도별 파일을 다시 받아야 한다(약 5분).
+- 첫 대응표 후보의 기록 수: `oracle:mysql` 1,328, `mariadb:mariadb` 430, `postgresql:postgresql` 212, `redis:redis` 46, `f5:nginx` 41, `docker:docker` 37, `mobyproject:moby` 21, `nginx:nginx` 2. nginx는 예전 기록도 대부분 F5 이름으로 바뀌어 있다. 2단계에서 표를 만들 때 본다.
+
+### 출처 표시
+
+- NVD 이용 약관의 문구는 API를 쓰는 서비스에 대한 것이다: "This product uses the NVD API but is not endorsed or certified by the NVD." 파일을 받는 경우는 따로 적혀 있지 않다(2026-12-21 확인).
+- 그래서 API 대신 자료를 쓴다는 뜻으로 "This product uses data from the NVD but is not endorsed or certified by the NVD."를 README와 `vuln-agent nvd update`의 출력에 넣었다.
+- 웹 화면에는 아직 정보 칸이 없고 NVD 자료가 화면에 나오지도 않는다. 2단계에서 NVD로 찾은 발견이 화면에 나올 때 함께 넣는다.
+- NVD의 이름은 출처를 밝히는 데만 쓴다. 약관은 NVD의 이름으로 보증을 암시하지 말고, 내용을 바꿨다면 NVD를 출처로 적지 말라고 한다. 저장할 때 필드를 고르기만 하고 내용은 바꾸지 않는다.
 
 ## 참고
 
