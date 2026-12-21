@@ -123,9 +123,11 @@ TOOL_RULES = {
         "Before answering a product how-to question, call this tool if a listed guide matches. "
         "For server registration, including questions about importing or registering in bulk, "
         "read server-registration. For instructions on using an already registered server, "
-        "read live-server-usage without starting a scan. Do not call it for unrelated questions, "
-        "scan results, vulnerabilities or writing checks. Use only documented steps. If an option "
-        "is not covered, say so without suggesting an unverified menu or feature."
+        "read live-server-usage without starting a scan. For where scheduled scan results arrive, "
+        "how to stop or receive them, or how alerts are set up, read scan-results. Do not call it "
+        "for unrelated questions, what a scan found, vulnerabilities or writing checks. Use only "
+        "documented steps. If an option is not covered, say so without suggesting an unverified "
+        "menu or feature."
     ),
     "remember_preference": (
         "Save a setting only when the user asks in their own words for how answers should be "
