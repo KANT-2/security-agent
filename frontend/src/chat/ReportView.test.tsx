@@ -1,0 +1,114 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it } from 'vitest'
+import type { ServerReport } from '../api/client'
+import { ReportView } from './ReportView'
+
+type Finding = ServerReport['findings'][number]
+
+function finding(n: number, name: string, fix: Finding['fix'], fixedVersion: string | null = null): Finding {
+  return {
+    server: 'web1',
+    advisory_id: `CVE-${n}`,
+    ecosystem: 'Debian:13',
+    package: name,
+    version: '1',
+    fix,
+    fixed_version: fixedVersion,
+    location: null,
+    malicious: false,
+  }
+}
+
+function many(count: number, make: (n: number) => Finding): Finding[] {
+  return Array.from({ length: count }, (_, n) => make(n))
+}
+
+function show(report: Partial<ServerReport>) {
+  const full = {
+    server: 'web1',
+    findings: [],
+    check_results: [],
+    unknowns: [],
+    collected_at: null,
+    not_covered: [],
+    nvd_checked: [],
+    only_checks: false,
+    ...report,
+  } as ServerReport
+  return render(<ReportView report={full} />)
+}
+
+/** The first scheduled scan of 2026-12-22, in small. */
+const FIRST_SCAN = [
+  ...many(1526, (n) => finding(n, 'aaa', 'none')),
+  ...many(293, (n) => finding(10_000 + n, 'linux', 'available', '6.12.122-1')),
+  ...many(5, (n) => finding(20_000 + n, 'sudo', 'available', '1.9.16p2-3+deb13u1')),
+]
+
+it('sums up a long result with counts and packages, and folds the list', async () => {
+  show({ findings: FIRST_SCAN })
+  expect(screen.getByText('악성 0 · 고칠 수 있음 298 · 고친 버전 없음 1,526')).toBeInTheDocument()
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Debian:13/linux 293건 · 6.12.122-1에서 고쳐짐',
+    'Debian:13/sudo 5건 · 1.9.16p2-3+deb13u1에서 고쳐짐',
+  ])
+
+  const fold = screen.getByRole('button', { name: '새 취약점 1,824건' })
+  expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(fold)
+  expect(fold).toHaveAttribute('aria-expanded', 'true')
+  const items = screen.getAllByRole('listitem')
+  expect(items).toHaveLength(2 + 1824)
+  // What can be fixed comes first.
+  expect(items[2]).toHaveTextContent('Debian:13/linux 1 CVE-10000 · 6.12.122-1에서 고쳐짐')
+
+  await userEvent.click(fold)
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+}, 30_000)
+
+it('shows a short list as it is, without summing it up again', () => {
+  show({ findings: [finding(1, 'openssl', 'available', '3.0.2'), finding(2, 'bash', 'available')] })
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.queryByText('고칠 수 있는 것 (패키지와 고친 버전별)')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Debian:13/bash 1 CVE-2 · 고쳐졌지만 고친 버전이 적혀 있지 않음',
+    'Debian:13/openssl 1 CVE-1 · 3.0.2에서 고쳐짐',
+  ])
+})
+
+it('never folds malicious packages and checks', () => {
+  const malicious = many(8, (n) => ({ ...finding(n, `evil${n}`, 'none'), malicious: true }))
+  const checks = many(8, (n) => finding(n, 'x', 'none')).map((_, n) => ({
+    server: 'web1',
+    check: `check${n}`,
+    version: 1,
+    status: 'vulnerable',
+    detail: '',
+    unknown: null,
+  }))
+  show({ findings: malicious, check_results: checks as ServerReport['check_results'] })
+  expect(screen.getByText('악성 8 · 고칠 수 있음 0 · 점검 8')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(16)
+})
+
+it('does not say zero were found where nothing could be read', () => {
+  // CHK-04: an unreachable server has no findings, which does not make it free of them.
+  show({ unknowns: [{ subject: 'web1', reason: 'connection failed', detail: '' }] as ServerReport['unknowns'] })
+  expect(screen.getByText('확인 불가 1')).toBeInTheDocument()
+  expect(screen.queryByText(/악성 0/)).not.toBeInTheDocument()
+})
+
+it('folds what is left after the ten packages with the most to fix', async () => {
+  const findings = Array.from({ length: 12 }, (_, p) =>
+    many(12 - p, (n) => finding(p * 100 + n, `p${String(p).padStart(2, '0')}`, 'available', '2')),
+  ).flat()
+  show({ findings })
+  const shown = screen.getAllByRole('listitem')
+  expect(shown).toHaveLength(10)
+  expect(shown[0]).toHaveTextContent('Debian:13/p00 12건 · 2에서 고쳐짐')
+  await userEvent.click(screen.getByRole('button', { name: '고칠 수 있는 패키지 2개 더' }))
+  const lists = screen.getAllByRole('list')
+  expect(within(lists[1]).getAllByRole('listitem')).toHaveLength(2)
+})

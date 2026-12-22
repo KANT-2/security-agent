@@ -57,7 +57,7 @@ it('shows names the model wrote as text, even inside a translated sentence (SEC-
   )
 
   const title = screen.getByRole('heading', { level: 3 })
-  expect(title).toHaveTextContent('점검 <strong>bold</strong> 2판을 적용할까요?')
+  expect(title).toHaveTextContent('점검 <strong>bold</strong> 2버전을 적용할까요?')
   expect(title.querySelector('code')).toHaveTextContent('<strong>bold</strong>')
   expect(await screen.findByRole('button', { name: '<i>web1</i>에 적용' })).toBeInTheDocument()
   expect(document.querySelector('article strong, article i')).toBeNull()
@@ -92,14 +92,14 @@ function show(detail: object | Response, world: World = {}, source = 'fact("teln
 
 it('compares with the version in use, and says where it is used (SRV-04)', async () => {
   show({ replaces: { version: 1, source: 'fact("telnet.port_open")', advisories: [], servers: ['db1', 'web1'] } })
-  expect(await screen.findByText('db1, web1에 적용 중인 1판에서 바뀐 점')).toBeInTheDocument()
+  expect(await screen.findByText('db1, web1에 적용 중인 1버전에서 바뀐 점')).toBeInTheDocument()
   expect(screen.getByText('fact("telnet.port_open")').closest('.line')).toHaveClass('line-removed')
   expect(screen.getByText('fact("telnet.open")').closest('.line')).toHaveClass('line-added')
 })
 
 it('shows the whole source when no version is in use, though older ones exist', async () => {
   show({})
-  expect(await screen.findByText('적용 중인 이전 판이 없습니다')).toBeInTheDocument()
+  expect(await screen.findByText('적용 중인 이전 버전이 없습니다')).toBeInTheDocument()
   expect(document.querySelector('.line-added, .line-removed')).toBeNull()
 })
 
@@ -129,7 +129,7 @@ it('says that a check runs only where one of its vulnerabilities is found (CHK-0
 it('says that a check without vulnerabilities runs on patched servers too, unlike the version in use', async () => {
   show({ replaces: { version: 1, source: 'fact("telnet.open")', advisories: ['CVE-2024-6387'], servers: ['web1'] } })
   expect(await screen.findByText('취약점 번호가 없어, 적용한 서버에서 설치된 버전과 상관없이 늘 점검합니다.')).toBeInTheDocument()
-  expect(screen.getByText(/^적용 중인 1판:/)).toHaveTextContent('나온 서버에서만 점검합니다: CVE-2024-6387')
+  expect(screen.getByText(/^적용 중인 1버전:/)).toHaveTextContent('나온 서버에서만 점검합니다: CVE-2024-6387')
 })
 
 it('does not repeat where it runs when the version in use runs there too', async () => {
@@ -138,7 +138,7 @@ it('does not repeat where it runs when the version in use runs there too', async
     replaces: { version: 1, source: 'x', advisories: ['CVE-2024-6387'], servers: ['web1'] },
   })
   expect(await screen.findByText(/나온 서버에서만 점검합니다/)).toBeInTheDocument()
-  expect(screen.queryByText(/^적용 중인 1판:/)).toBeNull()
+  expect(screen.queryByText(/^적용 중인 1버전:/)).toBeNull()
 })
 
 it('cannot be applied until the comparison and the examples are on the screen', async () => {
