@@ -628,6 +628,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/collected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Collected
+         * @description What the last snapshot of a server holds, without connecting to it (CHK-06).
+         *
+         *     Every accepted fact is told: its value, or why there is none (CHK-04).
+         */
+        get: operations["read_collected_api_servers__name__collected_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{name}/history": {
         parameters: {
             query?: never;
@@ -1651,6 +1673,58 @@ export interface components {
              * @default false
              */
             data_changed: boolean;
+        };
+        /**
+         * CollectedFact
+         * @description One entry of the fact catalog as the last snapshot of a server has it (CHK-06).
+         *
+         *     `value` is None exactly if it was not read, and `missing` then says why (CHK-04). A text value
+         *     comes from the server: show it as text only (SEC-06).
+         */
+        CollectedFact: {
+            /** Name */
+            name: string;
+            /** About */
+            about: string;
+            /** Root */
+            root: boolean;
+            /** Octal */
+            octal: boolean;
+            /** Value */
+            value?: boolean | number | string | (boolean | number | string)[] | null;
+            missing?: components["schemas"]["UnknownReason"] | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+        };
+        /**
+         * CollectedView
+         * @description What was last collected from a server, for administrators (CHK-06).
+         *
+         *     `collected_at` is None if nothing has been, and the rest is then empty. `packages` counts the
+         *     packages found, by where they come from, such as Debian:12 or npm.
+         */
+        CollectedView: {
+            /** Collected At */
+            collected_at?: string | null;
+            /** System */
+            system?: string | null;
+            /** Kernel */
+            kernel?: string | null;
+            /**
+             * Packages
+             * @default {}
+             */
+            packages: {
+                [key: string]: number;
+            };
+            /**
+             * Facts
+             * @default []
+             */
+            facts: components["schemas"]["CollectedFact"][];
         };
         /**
          * ConnectionTest
@@ -4141,6 +4215,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoredResults"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_collected_api_servers__name__collected_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectedView"];
                 };
             };
             /** @description Validation Error */

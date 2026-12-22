@@ -3,6 +3,7 @@ import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CheckDetail } from '../api/client'
 import { Verdict } from '../chat/Verdict'
+import { factValue } from './factValue'
 import { SourceView } from './SourceView'
 import { countOf, tally } from './tally'
 import { withHiddenShown } from './withHiddenShown'
@@ -98,7 +99,7 @@ export function CheckContent({ source, detail, open, compare = true }: Props) {
                     {Object.keys(example.facts).length === 0 && <span className="none">{t('activation.noFacts')}</span>}
                     {Object.entries(example.facts).map(([key, value]) => (
                       <div key={key}>
-                        <code>{key}</code> = <code>{shown(value, example.octal?.includes(key) ?? false)}</code>
+                        <code>{key}</code> = <code>{factValue(value, example.octal?.includes(key) ?? false)}</code>
                       </div>
                     ))}
                   </td>
@@ -137,9 +138,4 @@ function Scope({ advisories }: { advisories: string[] }) {
       ))}
     </>
   )
-}
-
-/** A fact's value as people read it: permission bits in octal, such as 0o640 (2026-12-19). */
-function shown(value: unknown, octal: boolean): string {
-  return octal && typeof value === 'number' ? `0o${value.toString(8)}` : withHiddenShown(JSON.stringify(value))
 }
