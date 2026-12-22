@@ -4,6 +4,7 @@ from datetime import datetime
 from agent.results.check_result import CheckResult
 from agent.results.finding import Finding
 from agent.results.status import Status
+from agent.results.suppressed_result import SuppressedResult
 from agent.results.unknown import Unknown
 
 
@@ -20,6 +21,9 @@ class ServerReport:
 
     `only_checks` marks a report of a check run by itself: nothing else on the server was looked
     at, so its status is that check's and says nothing of the server as a whole (CHK-04).
+
+    `suppressed` tells which of the findings and vulnerable checks an administrator hides from the
+    alerts (AGT-04). They are still among them, and still count for the status.
     """
 
     server: str
@@ -30,6 +34,7 @@ class ServerReport:
     not_covered: tuple[Unknown, ...] = ()
     nvd_checked: tuple[str, ...] = ()
     only_checks: bool = False
+    suppressed: tuple[SuppressedResult, ...] = ()
 
     @property
     def status(self) -> Status:

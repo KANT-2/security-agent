@@ -1,5 +1,6 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from unittest.mock import create_autospec
 
 import pytest
 
@@ -7,7 +8,17 @@ from agent.access import RootRequest
 from agent.advisories import AdvisoryError
 from agent.checks import Author, Check
 from agent.packages import Inventory, Package
-from agent.results import CheckResult, Status, UnknownReason, format_report
+from agent.results import (
+    CheckResult,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    SuppressedResult,
+    UnknownReason,
+    format_report,
+)
+from agent.scan import SuppressionStore
 from agent.servers import ServerError
 from agent.snapshots import ServerChange, ServerChangeKind, Snapshot
 from agent.storage import DatabaseError
@@ -110,6 +121,32 @@ def test_report_of_one_check_says_it_is_of_that_check_alone(scanner):
     )
     scanner.snapshots.latest.return_value = None
     assert scanner.check_report(DRAFT, "web1").only_checks
+
+
+def test_reports_people_ask_for_tell_what_is_suppressed(scanner):
+    """AGT-04: apart from the verdicts, which stay. Scheduled scans leave it out themselves."""
+    until = COLLECTED_AT + timedelta(days=30)
+    cve = SuppressedResult("advisory", "CVE-1", until, "Accepted risk", "jina")
+    ports = SuppressedResult("check", "ports", until, "Firewall", "jina")
+    gone = SuppressedResult("advisory", "CVE-2", until, "Accepted risk", "jina")
+    scanner.suppressions = create_autospec(SuppressionStore, instance=True)
+    scanner.suppressions.notes_for.side_effect = {"web1": [cve, gone, ports], "db1": []}.get
+    scanner.evaluator.matcher.match.side_effect = lambda server, found: ServerReport(
+        server, (Finding(server, "CVE-1", "Debian:12", "openssh", "1", FixStatus.NONE),)
+    )
+
+    web1, db1 = asyncio.run(scanner.scan(["web1", "db1"]))
+
+    assert (web1.status, web1.suppressed) == (Status.VULNERABLE, (cve,))
+    assert [finding.advisory_id for finding in web1.findings] == ["CVE-1"]
+    assert db1.suppressed == ()
+
+    scanner.snapshots.latest.return_value = Snapshot("web1", COLLECTED_AT)
+    scanner.language.evaluate.return_value = CheckResult("web1", "ports", Status.VULNERABLE)
+    assert scanner.check_report(DRAFT, "web1").suppressed == (ports,)
+    scanner.language.evaluate.return_value = CheckResult("web1", "ports", Status.OK)
+    assert scanner.check_report(DRAFT, "web1").suppressed == ()
+    assert [report.suppressed for report in asyncio.run(scanner.reevaluate(["web1"]))] == [()]
 
 
 def test_server_named_twice_is_collected_once(scanner):

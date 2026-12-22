@@ -2172,6 +2172,9 @@ export interface components {
          *
          *     `only_checks` marks a report of a check run by itself: nothing else on the server was looked
          *     at, so its status is that check's and says nothing of the server as a whole (CHK-04).
+         *
+         *     `suppressed` tells which of the findings and vulnerable checks an administrator hides from the
+         *     alerts (AGT-04). They are still among them, and still count for the status.
          */
         ServerReport: {
             /** Server */
@@ -2208,6 +2211,11 @@ export interface components {
              * @default false
              */
             only_checks: boolean;
+            /**
+             * Suppressed
+             * @default []
+             */
+            suppressed: components["schemas"]["SuppressedResult"][];
         };
         /**
          * ServerSummary
@@ -2300,6 +2308,38 @@ export interface components {
             file: string;
             /** Rules */
             rules: string;
+        };
+        /**
+         * SuppressedResult
+         * @description What an administrator hides from the alerts on a server until a date (AGT-04).
+         *
+         *     It covers the findings of an advisory, by its id, or the vulnerable verdict of a check, by its
+         *     name. A suppression changes no verdict: what it covers stays in the report, and is only shown
+         *     apart, with who hid it, why and until when.
+         */
+        SuppressedResult: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "advisory" | "check";
+            /** Target */
+            target: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Suppressed By
+             * @default
+             */
+            suppressed_by: string;
         };
         /**
          * SuppressionForm

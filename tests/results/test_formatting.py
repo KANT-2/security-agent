@@ -6,6 +6,7 @@ from agent.results import (
     FixStatus,
     ServerReport,
     Status,
+    SuppressedResult,
     Unknown,
     UnknownReason,
     format_report,
@@ -92,6 +93,44 @@ def test_unknowns_are_listed_with_their_reasons():
         "Could not check:",
         "  advisories: advisories outdated (download failed)",
         "  check shadow (version 2): root required (not allowed)",
+    ]
+
+
+def test_suppressed_results_are_listed_apart_and_change_no_verdict():
+    """AGT-04: with why, until when and by whom. A check that is ok is not suppressed."""
+    until = datetime(2027, 1, 10, 9, 0, tzinfo=UTC)
+    malicious = finding(
+        "MAL-1", "colors", ecosystem="npm", version="1", malicious=True, fix=FixStatus.NONE
+    )
+    report = ServerReport(
+        "web1",
+        findings=(finding("CVE-2024-6387"), finding("CVE-2024-6387", "openssh-client"), malicious),
+        check_results=(
+            CheckResult("web1", "ports", Status.VULNERABLE, "telnet is open", version=3),
+            CheckResult("web1", "root", Status.OK, version=1),
+        ),
+        collected_at=COLLECTED_AT,
+        suppressed=(
+            SuppressedResult("advisory", "CVE-2024-6387", until, "Not\nreachable", "jina"),
+            SuppressedResult("advisory", "MAL-1", until, "Removed on Friday", "jina"),
+            SuppressedResult("check", "ports", until),
+            SuppressedResult("check", "root", until, "Not needed", "jina"),
+        ),
+    )
+    assert format_report(report).splitlines() == [
+        "web1: vulnerable (snapshot taken 2026-12-16 10:00 UTC)",
+        "",
+        "Checks:",
+        "  root (version 1): ok",
+        "",
+        "Suppressed by an administrator, still vulnerable:",
+        "  advisory CVE-2024-6387 (until 2027-01-10 09:00 UTC, by jina): Not reachable",
+        f"    Debian:12 openssh {OPENSSH}: fixed in {FIXED}",
+        f"    Debian:12 openssh-client {OPENSSH}: fixed in {FIXED}",
+        "  advisory MAL-1 (until 2027-01-10 09:00 UTC, by jina): Removed on Friday",
+        "    npm colors 1: malicious",
+        "  check ports (until 2027-01-10 09:00 UTC)",
+        "    ports (version 3): vulnerable. telnet is open",
     ]
 
 

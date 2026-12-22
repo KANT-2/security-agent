@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from langchain.tools import ToolRuntime, tool
@@ -402,10 +403,12 @@ async def answered(work: Awaitable[str]) -> str:
 async def _reported(work: Awaitable[ServerReport]) -> tuple[str, ServerReport | None]:
     """The text of a report for the model, and the report itself for the reply (AGT-03).
 
-    A rejected request fails the call, as in answered.
+    The model reads what is suppressed and until when, but not why or by whom: an administrator
+    wrote that for the people here (SEC-04). A rejected request fails the call, as in answered.
     """
     try:
         report = await work
     except (ServerError, CheckError, FactError) as error:
         raise ToolException(f"Rejected: {error}") from None
-    return format_report(report), report
+    told = tuple(replace(each, reason="", suppressed_by="") for each in report.suppressed)
+    return format_report(replace(report, suppressed=told)), report

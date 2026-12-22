@@ -84,7 +84,9 @@ results posted and the alerts for up to 90 days. Other users do not see the page
 3. Press **무시**.
 
 - It changes only what is told. The server is still judged vulnerable, the result stays in the
-  record, and you still see it when you scan the server or read its results.
+  record, and you still see it when you scan the server or read its results. The **점검 결과** card
+  under your answer lists it apart, under **무시됨**, with the reason, the end and who hid it. You
+  are told only that it is suppressed and until when: for the reason, point to the card.
 - It covers only the servers picked, not servers registered later.
 - **무시됨** shows what is hidden now, with the reason, the end and who hid it.
   **무시 취소** ends it early.

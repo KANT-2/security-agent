@@ -34,6 +34,7 @@ function show(report: Partial<ServerReport>) {
     not_covered: [],
     nvd_checked: [],
     only_checks: false,
+    suppressed: [],
     ...report,
   } as ServerReport
   return render(<ReportView report={full} />)
@@ -91,6 +92,42 @@ it('never folds malicious packages and checks', () => {
   expect(screen.getByText('악성 8 · 고칠 수 있음 0 · 점검 8')).toBeInTheDocument()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
   expect(screen.getAllByRole('listitem')).toHaveLength(16)
+})
+
+it('lists what an administrator suppressed apart, and keeps the verdict (AGT-04)', () => {
+  const until = '2027-01-10T09:00:00Z'
+  const reason = 'Only <b>reachable</b> from the office'
+  show({
+    findings: [finding(1, 'openssh', 'available', '2'), finding(2, 'zlib', 'none')],
+    check_results: [
+      { server: 'web1', check: 'ports', version: 3, status: 'vulnerable', detail: 'telnet is open', unknown: null },
+      { server: 'web1', check: 'root', version: 1, status: 'ok', detail: '', unknown: null },
+    ],
+    suppressed: [
+      { kind: 'advisory', target: 'CVE-1', until, reason, suppressed_by: 'jina' },
+      { kind: 'check', target: 'ports', until, reason: 'Firewall', suppressed_by: 'kim' },
+      { kind: 'check', target: 'root', until, reason: 'Not needed', suppressed_by: 'kim' },
+    ],
+  })
+  expect(screen.getByText('악성 0 · 고칠 수 있음 0 · 고친 버전 없음 1 · 점검 1 · 무시됨 2')).toBeInTheDocument()
+  expect(screen.getByRole('heading')).toHaveTextContent('web1 취약')
+  const items = screen.getAllByRole('listitem').map((item) => item.textContent)
+  expect(items.slice(0, 2)).toEqual(['Debian:13/zlib 1 CVE-2 · 아직 고친 버전 없음', 'root@1 양호'])
+  expect(items).toHaveLength(4)
+  expect(items[2]).toContain('CVE-1 취약점 · Debian:13/openssh 12027년 1월 10일')
+  expect(items[2]).toContain(`무시한 사람 jina사유: ${reason}`)
+  expect(items[3]).toContain('ports 점검 · ports@3 (telnet is open)')
+  expect(screen.getByText(/고쳐진 것은 아니며/)).toBeInTheDocument()
+})
+
+it('is still vulnerable when all that was found is suppressed (AGT-04)', () => {
+  const until = '2027-01-10T09:00:00Z'
+  show({
+    findings: [finding(1, 'openssh', 'available', '2')],
+    suppressed: [{ kind: 'advisory', target: 'CVE-1', until, reason: 'Accepted', suppressed_by: 'jina' }],
+  })
+  expect(screen.getByRole('heading')).toHaveTextContent('web1 취약')
+  expect(screen.getByText('무시됨 1')).toBeInTheDocument()
 })
 
 it('does not say zero were found where nothing could be read', () => {

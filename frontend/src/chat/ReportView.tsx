@@ -5,6 +5,8 @@ import type { ServerReport } from '../api/client'
 import { byUrgency, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
 import { Fold } from './Fold'
 import { formatTime, reportStatus } from './resultText'
+import { SuppressedItem } from './SuppressedItem'
+import { splitSuppressed } from './suppressedResults'
 import { Verdict } from './Verdict'
 
 /** A list with more items than this is folded, so one scan does not fill the chat. */
@@ -19,12 +21,16 @@ const MOST_GROUPS = 10
  *
  * Counts come first and long lists are folded. Malicious packages and checks are never folded, and
  * what can be fixed in a folded list is summed up by package and fixed version (2026-12-22).
+ *
+ * What an administrator suppressed is listed apart from the rest, folded when long, malicious or
+ * not. How much there is always shows, and the server's verdict stays as it is (AGT-04).
  */
 export function ReportView({ report }: { report: ServerReport }) {
   const { t, i18n } = useTranslation()
-  const malicious = report.findings.filter((finding) => finding.malicious)
-  const vulnerable = byUrgency(report.findings.filter((finding) => !finding.malicious))
-  const groups = fixableGroups(report.findings)
+  const { shown, groups: suppressed } = splitSuppressed(report)
+  const malicious = shown.findings.filter((finding) => finding.malicious)
+  const vulnerable = byUrgency(shown.findings.filter((finding) => !finding.malicious))
+  const groups = fixableGroups(shown.findings)
   return (
     <section className="result-server">
       <h4>
@@ -40,7 +46,7 @@ export function ReportView({ report }: { report: ServerReport }) {
           </span>
         )}
       </h4>
-      <Counts report={report} />
+      <Counts report={shown} suppressed={suppressed.length} />
       {malicious.length > 0 && (
         <List title={t('result.malicious')}>
           {malicious.map((finding) => (
@@ -83,9 +89,9 @@ export function ReportView({ report }: { report: ServerReport }) {
           </li>
         )}
       </LongList>
-      {report.check_results.length > 0 && (
+      {shown.check_results.length > 0 && (
         <List title={t('result.checks')}>
-          {report.check_results.map((result) => (
+          {shown.check_results.map((result) => (
             <li key={`${result.check}@${result.version}`}>
               <code>
                 {result.check}@{result.version}
@@ -105,6 +111,14 @@ export function ReportView({ report }: { report: ServerReport }) {
           </li>
         )}
       </LongList>
+      {suppressed.length > 0 && (
+        <>
+          <LongList title={t('result.suppressed')} items={suppressed}>
+            {(group) => <SuppressedItem key={`${group.suppressed.kind} ${group.suppressed.target}`} group={group} />}
+          </LongList>
+          <p className="result-note">{t('result.suppressedNote')}</p>
+        </>
+      )}
       {report.nvd_checked.length > 0 && (
         <>
           <LongList title={t('result.nvdChecked')} items={report.nvd_checked}>
@@ -132,8 +146,11 @@ export function ReportView({ report }: { report: ServerReport }) {
   )
 }
 
-/** One line of how many of each there are, counted by code. Nothing found is not told as zero. */
-function Counts({ report }: { report: ServerReport }) {
+/**
+ * One line of how many of each there are, counted by code. Nothing found is not told as zero, and
+ * what is suppressed is counted apart.
+ */
+function Counts({ report, suppressed }: { report: ServerReport; suppressed: number }) {
   const { t, i18n } = useTranslation()
   const counts = report.findings.length > 0 ? kindCounts(report.findings) : []
   const parts = [
@@ -144,6 +161,7 @@ function Counts({ report }: { report: ServerReport }) {
     ...(report.unknowns.length > 0
       ? [t('result.counts.unknowns', { n: number(report.unknowns.length, i18n.language) })]
       : []),
+    ...(suppressed > 0 ? [t('result.counts.suppressed', { n: number(suppressed, i18n.language) })] : []),
   ]
   if (parts.length === 0) return null
   return <p className="result-counts">{parts.join(' · ')}</p>

@@ -2998,6 +2998,12 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* Until when, by whom and why a result is hidden from the alerts (AGT-04). */
+.result-suppressed {
+  display: block;
+  color: var(--ink-soft);
+}
+
 /* What NVD's findings cannot cover, and its notice (#108). */
 .result-note {
   margin: 0.25rem 0 0;

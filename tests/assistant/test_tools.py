@@ -24,7 +24,15 @@ from agent.packages import Inventory, Package
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.probes.nginx_probe import NGINX_KEYS
 from agent.probes.samba_probe import SAMBA_KEYS
-from agent.results import ServerReport, Status, Unknown, UnknownReason
+from agent.results import (
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    SuppressedResult,
+    Unknown,
+    UnknownReason,
+)
 from agent.scan import Evaluator, Scanner
 from agent.servers import Server, ServerError, ServerStore
 from agent.snapshots import Collector, Snapshot, SnapshotStore
@@ -80,6 +88,27 @@ def test_unregistered_server_is_rejected(parts, call):
         ("run_check", {"name": "ports"}),
     ):
         assert call(name, server="10.0.0.1", **arguments) == "Rejected: Unknown server '10.0.0.1'"
+
+
+def test_the_model_reads_what_is_suppressed_but_not_why_or_by_whom(parts):
+    """AGT-04, SEC-04: the reply's card tells people the reason and the administrator."""
+    until = datetime(2027, 1, 10, 9, 0, tzinfo=UTC)
+    report = ServerReport(
+        "web1",
+        (Finding("web1", "CVE-1", "Debian:12", "openssh", "1", FixStatus.NONE),),
+        suppressed=(SuppressedResult("advisory", "CVE-1", until, "Closed by Kim", "jina"),),
+    )
+    *_, scanner = parts
+    scanner.scan.return_value = [report]
+    [scan] = [tool for tool in build_tools(*parts) if tool.name == "scan_server"]
+
+    reply = asyncio.run(scan.ainvoke(tool_call("scan_server", server="web1").tool_calls[0]))
+
+    assert "advisory CVE-1 (until 2027-01-10 09:00 UTC)" in reply.content
+    assert "still vulnerable" in reply.content
+    assert "Kim" not in reply.content
+    assert "jina" not in reply.content
+    assert reply.artifact == report
 
 
 def test_written_checks_are_verified_drafts_by_the_model(parts, call):

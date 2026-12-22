@@ -548,11 +548,16 @@
       "none": "고친 버전 없음 {{n}}",
       "no version range": "버전 범위 없음 {{n}}",
       "checks": "점검 {{n}}",
-      "unknowns": "확인 불가 {{n}}"
+      "unknowns": "확인 불가 {{n}}",
+      "suppressed": "무시됨 {{n}}"
     },
     "checks": "점검",
     "onlyChecks": "이 점검만 돌렸습니다. 서버 전체의 판정이 아닙니다.",
     "unknowns": "확인하지 못한 것",
+    "suppressed": "무시됨",
+    "suppressedUntil": "{{until}}까지 · 무시한 사람 {{login}}",
+    "suppressedReason": "사유: {{reason}}",
+    "suppressedNote": "관리자가 정한 날까지 알림에서 뺀 결과입니다. 고쳐진 것은 아니며, 서버의 판정에는 그대로 들어갑니다.",
     "notCovered": "점검하지 않은 소프트웨어",
     "collected": "{{time}}에 수집",
     "fixedIn": "{{version}}에서 고쳐짐",

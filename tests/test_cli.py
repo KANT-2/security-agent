@@ -3,7 +3,7 @@ import re
 import socket
 import sys
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, create_autospec
 
@@ -34,7 +34,7 @@ from agent.notify import Delivery
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.remediation import Impact, Restart, ServerImpact
 from agent.results import CheckResult, FixStatus, Status, Unknown, UnknownError, UnknownReason
-from agent.scan import scheduled_scan
+from agent.scan import SuppressionTarget, scheduled_scan
 from agent.servers import Server, ServerError
 from agent.snapshots import Snapshot
 from agent.storage import PostgresCheckpointer
@@ -348,6 +348,37 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "containers and images",
         "software outside package managers",
     ]
+
+
+def test_scan_lists_what_an_administrator_suppressed_apart(app, run, capsys, lab, osv):
+    """AGT-04: with the reason, the end and who did it. The server is still vulnerable."""
+    lab.answers[str(commands.list_dpkg_packages())] = (
+        0,
+        "install ok installed\topenssh-server\t1:9.2p1-2+deb12u2\topenssh\t1:9.2p1-2+deb12u2\n",
+    )
+    fixed = "1:9.2p1-2+deb12u3"
+    osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
+    app.scanner.updater.client = OsvClient(osv.transport)
+    until = datetime.now(UTC) + timedelta(days=7)
+    with lab.serving() as server:
+        app.register(server)
+        app.suppressions.suppress(
+            SuppressionTarget.ADVISORY,
+            "DEBIAN-CVE-2024-6387",
+            "Only reachable from the office",
+            until,
+            actor=app.users.create_admin("jina").id,
+        )
+        assert run("scan", "web1") == 0
+    text = capsys.readouterr().out
+    assert text.startswith("web1: vulnerable (snapshot taken ")
+    assert "Vulnerable packages:" not in text
+    assert (
+        "\nSuppressed by an administrator, still vulnerable:\n"
+        f"  advisory DEBIAN-CVE-2024-6387 (until {until:%Y-%m-%d %H:%M} UTC, by jina):"
+        " Only reachable from the office\n"
+        f"    Debian:12 openssh 1:9.2p1-2+deb12u2: fixed in {fixed}\n"
+    ) in text
 
 
 def test_a_scan_runs_to_the_end_without_any_model_key(

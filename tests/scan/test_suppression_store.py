@@ -5,6 +5,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from agent.results import SuppressedResult
 from agent.scan import MAX_SUPPRESSION, SuppressionStore, SuppressionTarget
 from agent.servers import Server, ServerError, ServerStore
 from agent.users import UserStore
@@ -100,6 +101,25 @@ def test_suppressions_of_a_server_include_ended_ones(store, servers, admin):
     servers.remove("web1")
     servers.add(_server("web1"))
     assert store.for_server("web1") == []
+
+
+def test_a_report_is_told_what_is_suppressed_on_its_server_now(store, servers, admin):
+    """AGT-04: until when, why and by whom. Of two for one result, the one that ends last."""
+    sooner = LATER - timedelta(days=1)
+    store.suppress(ADVISORY, "CVE-1", "Accepted risk", LATER, ["web1"], actor=admin)
+    store.suppress(ADVISORY, "CVE-1", "Until Friday", sooner, ["web1"], actor=admin)
+    store.suppress(SuppressionTarget.CHECK, "ports", "Firewall", LATER, actor=admin)
+    ended = store.suppress(ADVISORY, "CVE-2", "Accepted risk", LATER, ["web1"], actor=admin)
+    store.revoke(ended.id, actor=admin)
+    ports = SuppressedResult("check", "ports", LATER, "Firewall", "admin")
+    assert store.notes_for("web1") == [
+        SuppressedResult("advisory", "CVE-1", LATER, "Accepted risk", "admin"),
+        ports,
+    ]
+    assert store.notes_for("db1") == [ports]
+    servers.remove("web1")
+    servers.add(_server("web1"))
+    assert store.notes_for("web1") == []
 
 
 def test_server_registered_again_is_another_server(store, servers, admin):

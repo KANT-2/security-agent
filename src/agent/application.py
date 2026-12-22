@@ -173,6 +173,7 @@ class Application:
                 self.checks,
                 language or InterpretedLanguage(Interpreter(), self.facts),
             ),
+            self.suppressions,
         )
         # New vulnerabilities and their classification (AGT-05): CISA's KEV list beside the
         # vulnerability data, the events (#63), and the history with administrators' answers.
