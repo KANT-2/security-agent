@@ -31,23 +31,36 @@ def test_default_effort_of_each_task():
     }
 
 
+HOSTED = ["anthropic:claude-opus-5-5", "openai:gpt-5.4", "google_genai:gemini-3-pro-preview"]
+
+
+@pytest.mark.parametrize("spec", HOSTED)
 @pytest.mark.parametrize(
-    ("spec", "task", "expected"),
+    ("task", "profile", "expected"),
     [
-        ("anthropic:claude-opus-5-5", ModelTask.WRITE_CHECK, {"reasoning_effort": "high"}),
-        ("openai:gpt-5", ModelTask.CLASSIFY, {"reasoning_effort": "low"}),
-        ("google_genai:gemini-3-pro-preview", ModelTask.WRITE_CHECK, {"reasoning_effort": "high"}),
-        # The profile lists only low and high for this model.
-        ("google_genai:gemini-3-pro-preview", ModelTask.EXPLAIN, {}),
-        # The profile has no effort levels for these models, so nothing is sent.
-        ("anthropic:claude-haiku-5-5", ModelTask.EXPLAIN, {}),
-        ("openai:gpt-4.1", ModelTask.EXPLAIN, {}),
+        (ModelTask.CLASSIFY, {"reasoning_effort_levels": ["low", "high"]}, "low"),
+        (ModelTask.WRITE_CHECK, {"reasoning_effort_levels": ["low", "high"]}, "high"),
+        # The model does not take the task's level, or no level is known for it.
+        (ModelTask.EXPLAIN, {"reasoning_effort_levels": ["low", "high"]}, None),
+        (ModelTask.EXPLAIN, {"reasoning_output": True}, None),
+        (ModelTask.EXPLAIN, None, None),
         # A conversation has no task default: the user picks its effort.
-        ("anthropic:claude-opus-5-5", ModelTask.CHAT, {}),
+        (ModelTask.CHAT, {"reasoning_effort_levels": ["low", "medium", "high"]}, None),
     ],
 )
-def test_effort_is_sent_only_when_the_model_lists_it(spec, task, expected):
-    assert effort_settings(spec, create_model(spec), task) == expected
+def test_effort_is_sent_only_when_the_model_lists_it(spec, task, profile, expected):
+    """The profile is given here, as LangChain's releases change what they know of a model."""
+    model = create_model(spec)
+    model.profile = profile
+    assert effort_settings(spec, model, task) == (
+        {"reasoning_effort": expected} if expected else {}
+    )
+
+
+@pytest.mark.parametrize("spec", HOSTED)
+def test_langchain_lists_the_effort_levels_of_a_model(spec):
+    """Under the name read here. If it is renamed, no effort is sent and nothing else tells."""
+    assert {"low", "high"} <= set(create_model(spec).profile["reasoning_effort_levels"])
 
 
 def test_each_provider_turns_the_effort_into_its_own_option():
