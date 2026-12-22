@@ -597,9 +597,10 @@ _PROGRAM_PLACE = (
 # Reads what `unzip -l` lists of an archive, then `#exit <code>`. Info-ZIP's and busybox's unzip
 # both print a size, a date and a time before each name, between two lines of dashes; busybox
 # before 1.25 starts the first line of dashes with a space. Names come from whoever built the
-# archive. Info-ZIP shows a control character in a name as ^ and a letter, so a jar name with ^ is
-# skipped too. Skipped names count toward the limit as well, so this list has no more lines than
-# it. 126 and 127 are the shell's: unzip could not run.
+# archive. Info-ZIP shows a control character in a name as ^ and a letter, and the unzip of Fedora
+# and of busybox shows it, or a letter outside ASCII, as ?. So a jar name with ^ or ? is skipped
+# too: it may not be the jar's real name. Skipped names count toward the limit as well, so this
+# list has no more lines than it. 126 and 127 are the shell's: unzip could not run.
 _JAVA_LIST = r"""
             /^#exit [0-9]+$/ { code = $2 + 0; next }
             listing == 0 && /^ ?-+ +-+ +-+ +-+$/ { listing = 1; next }
@@ -614,7 +615,7 @@ _JAVA_LIST = r"""
                 if ($0 !~ /^META-INF\/maven\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pom\.properties$/) {
                   print "#skipped"; next
                 }
-              } else if ($0 !~ /^[ -~]+$/ || index($0, "^") || NAME < length($0)) {
+              } else if ($0 !~ /^[ -~]+$/ || /[?^]/ || NAME < length($0)) {
                 print "#skipped"; next
               }
               print kind $0

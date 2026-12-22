@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 확정 |
 | 구현 단계 | 3b, 7 |
-| 구현 상황 | 일부. Python(PEP 440), npm(SemVer 2.0), Ruby(`Gem::Version`), PHP(Composer), .NET(NuGet.Versioning), Go와 Rust(SemVer 2.0), Java(Maven `ComparableVersion`) 완료. 다른 생태계는 VUL-03을 따라 넓힌다 |
+| 구현 상황 | 완료. Python(PEP 440), npm(SemVer 2.0), Ruby(`Gem::Version`), PHP(Composer), .NET(NuGet.Versioning), Go와 Rust(SemVer 2.0), Java(Maven `ComparableVersion`) 규칙으로 비교한다 |
 
 ## 요구사항
 

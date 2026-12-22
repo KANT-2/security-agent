@@ -197,6 +197,7 @@ HOSTILE_ENTRIES = [
     "BOOT-INF/lib/a\x1b[2Jb-1.0.jar",
     "BOOT-INF/lib/a\x7fb-1.0.jar",
     "BOOT-INF/lib/caf\u00e9-1.0.jar",
+    "BOOT-INF/lib/a?b-1.0.jar",
     "BOOT-INF/lib/" + "x" * 2000 + "-1.0.jar",
     "META-INF/maven/*/*/pom.properties",
     "META-INF/maven/a?/b/pom.properties",
