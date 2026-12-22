@@ -769,3 +769,12 @@ it('closes the sidebar with Escape only where it lies over the page', async () =
   await user.keyboard('{Escape}')
   expect(screen.queryByLabelText('사이드바')).toBeNull()
 })
+
+it('says that a turn was stopped, not that a model has to be changed, at the call limit', async () => {
+  serve((path) => (path.endsWith('/messages') ? sse(['model_failure', { kind: 'limit', reason: 'called 40 times' }]) : undefined))
+  await start('Hi')
+  const notice = await screen.findByRole('alert')
+  expect(notice).toHaveTextContent(/너무 여러 번 써서 멈췄습니다/)
+  expect(notice).not.toHaveTextContent('다른 모델')
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
+})

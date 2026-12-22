@@ -52,6 +52,15 @@ def available_providers() -> list[ModelProvider]:
     return [provider for provider in PROVIDERS.values() if provider.missing_setting() is None]
 
 
+def is_offered(spec: str) -> bool:
+    """Whether a model is one the user can pick: of a configured provider, and in its list."""
+    name, _, model = spec.partition(":")
+    return any(
+        provider.name == name and any(option.id == model for option in provider.models())
+        for provider in available_providers()
+    )
+
+
 def create_model(spec: str, **kwargs: Any) -> BaseChatModel:
     """Create a model from '<provider>:<model ID>', e.g. anthropic:claude-opus-5-5."""
     provider, model = _parse(spec)

@@ -150,3 +150,16 @@ def test_the_publication_date_is_kept_in_utc(osv, published, expected):
     osv.add("Debian", osv.record("DSA-1", "Debian:12", "openssh", "1:2", **fields))
     [advisory] = asyncio.run(collect(OsvClient(osv.transport).fetch_all("Debian")))
     assert advisory.published == expected
+
+
+@pytest.mark.parametrize("limit", ["MOST_RECORD_BYTES", "MOST_ARCHIVE_BYTES"])
+def test_data_larger_than_it_can_be_is_not_read(osv, monkeypatch, limit):
+    """SEC-06: neither one record, alone or in the archive, nor the archive itself."""
+    osv.add("Debian", osv.record("X", "Debian:12", "a", summary="long " * 100))
+    monkeypatch.setattr(f"agent.advisories.osv_client.{limit}", 100)
+    client = OsvClient(osv.transport)
+    with pytest.raises(AdvisoryError, match="larger than"):
+        asyncio.run(collect(client.fetch_all("Debian")))
+    if limit == "MOST_RECORD_BYTES":
+        with pytest.raises(AdvisoryError, match="larger than"):
+            asyncio.run(collect(client.fetch("Debian", ["X"])))

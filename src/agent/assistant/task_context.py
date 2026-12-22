@@ -17,7 +17,8 @@ class TaskContext:
     `user` is the user of the turn, or None, and `preferences` their saved answer
     settings (#47). The model can read the settings in the prompt but never choose the user.
     `model_calls` and `tool_calls` measure every call of the turn, by tool call id for the tools,
-    so the turn can be stored when it ends (#69).
+    so the turn can be stored when it ends (#69). `calls` counts the model calls started in a
+    conversation's turn (ModelCallsMiddleware).
     """
 
     reports: list[ServerReport] = field(default_factory=list)
@@ -25,6 +26,7 @@ class TaskContext:
     preferences: dict[str, str] = field(default_factory=dict)
     input_tokens: int = 0
     output_tokens: int = 0
+    calls: int = 0
     model_calls: list[ModelCallTiming] = field(default_factory=list)
     tool_calls: dict[str, ToolCallTiming] = field(default_factory=dict)
 

@@ -3,12 +3,15 @@ import re
 import httpx
 
 from agent.advisories.advisory_error import AdvisoryError
+from agent.advisories.limited_download import limited_get
 
 # CISA's Known Exploited Vulnerabilities catalog, as cisagov/kev-data publishes it (AGT-05).
 KEV_URL = (
     "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 )
 TIMEOUT = httpx.Timeout(60.0, connect=30.0)
+# The list has about 2 MiB (2026-12).
+MOST_BYTES = 64 * 1024**2
 _CVE = re.compile(r"CVE-\d{4}-\d{4,}")
 
 
@@ -27,7 +30,7 @@ class KevClient:
         replaces the one kept before (proposal)."""
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT, transport=self._transport) as client:
-                response = await client.get(KEV_URL)
+                response = await limited_get(client, KEV_URL, MOST_BYTES)
         except httpx.HTTPError as error:
             raise AdvisoryError(
                 f"Could not download the KEV list ({type(error).__name__})"

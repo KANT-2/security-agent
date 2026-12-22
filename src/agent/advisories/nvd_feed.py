@@ -33,6 +33,8 @@ def verify(feed: str, path: Path, meta: NvdFeedMeta) -> None:
             while chunk := file.read(CHUNK):
                 digest.update(chunk)
                 size += len(chunk)
+                if size > meta.size:
+                    break
     except (OSError, EOFError, zlib.error) as error:
         raise AdvisoryError(
             f"The NVD {feed} file cannot be read ({type(error).__name__})"

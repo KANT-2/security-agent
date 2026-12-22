@@ -16,6 +16,7 @@ from agent.models.registry import (
     create_model,
     create_task_model,
     effort_settings,
+    is_offered,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "create_model",
     "create_task_model",
     "effort_settings",
+    "is_offered",
 ]

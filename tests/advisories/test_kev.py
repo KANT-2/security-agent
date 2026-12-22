@@ -80,3 +80,10 @@ def test_a_kept_list_that_cannot_be_read_is_none(tmp_path):
     store = KevStore(tmp_path / "kev.json")
     store.path.write_text("{broken")
     assert store.load() is None
+
+
+def test_a_list_too_large_to_hold_is_not_read(monkeypatch):
+    """SEC-06"""
+    monkeypatch.setattr("agent.advisories.kev_client.MOST_BYTES", 100)
+    with pytest.raises(AdvisoryError, match="larger than"):
+        asyncio.run(KevClient(transport(httpx.Response(200, json=CATALOG))).fetch())

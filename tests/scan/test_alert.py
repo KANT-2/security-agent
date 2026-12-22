@@ -172,3 +172,18 @@ def test_one_long_name_does_not_fill_the_alert():
     finding = replace(EVIL, location="/srv/" + "a" * 100_000)
     alert = build_alert([ServerReport("web1", (finding,))])
     assert len(alert.body) < 2_000
+
+
+def test_one_server_cannot_push_the_others_out_of_a_cut_list():
+    """SEC-06: a server with hundreds of urgent findings leaves room for what others have."""
+    many = tuple(
+        Finding("loud", f"CVE-1-{n:03}", "Debian:13", "linux", "1", FixStatus.AVAILABLE, "2")
+        for n in range(300)
+    )
+    quiet = Finding("quiet", "CVE-2", "Debian:13", "bash", "1", FixStatus.NONE)
+    body = build_alert([ServerReport("loud", many), ServerReport("quiet", (quiet,))]).body
+    listed = body.split("most urgent first:\n")[1].splitlines()
+    assert len(listed) == MOST_LINES + 1
+    assert "- quiet: Debian:13/bash 1 (CVE-2), no fix yet" in listed
+    assert listed[0].startswith("- loud: Debian:13/linux 1 (CVE-1-000)")
+    assert listed[-1].startswith(f"- and {301 - MOST_LINES} more")
