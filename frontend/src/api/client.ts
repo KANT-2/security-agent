@@ -21,6 +21,7 @@ export type WorkCommandSummary = components['schemas']['WorkCommandSummary']
 export type RunbookList = components['schemas']['RunbookList']
 export type RunbookView = components['schemas']['RunbookView']
 export type RunbookCommandView = components['schemas']['RunbookCommandView']
+export type TerminalInfo = components['schemas']['TerminalInfo']
 export type WorkOutputText = components['schemas']['WorkOutputText']
 export type ServerForm = components['schemas']['ServerForm']
 export type ServerRegistration = components['schemas']['ServerRegistration']
@@ -110,6 +111,13 @@ export async function postEmpty(path: string, body: unknown = {}): Promise<void>
 /** Start a request whose answer is a stream of server-sent events. */
 export async function postStream(path: string, body: unknown, signal?: AbortSignal) {
   const response = await post(path, body, signal)
+  if (!response.ok || !response.body) throw await apiError(response)
+  return response
+}
+
+/** Read a stream of server-sent events. */
+export async function getStream(path: string, signal: AbortSignal) {
+  const response = await reached(fetch(path, { signal }))
   if (!response.ok || !response.body) throw await apiError(response)
   return response
 }

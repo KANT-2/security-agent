@@ -66,10 +66,12 @@ from agent.remediation import (
     NoUpgradeTester,
     Remediation,
     RunbookWriter,
+    TerminalLog,
     UpgradeAnalyzer,
     UpgradeTestStore,
     WorkCommandStore,
     WorkRunner,
+    WorkTerminals,
     upgrade_tester,
 )
 from agent.scan import (
@@ -220,6 +222,10 @@ class Application:
         self.work_keys = UnlockedKeys()
         self.work_commands = WorkCommandStore(database)
         self.work = WorkRunner(self.work_commands, self.servers, self.work_accounts, self.work_keys)
+        # The shells administrators type in themselves (REM-02), for the same API alone.
+        self.terminals = WorkTerminals(
+            TerminalLog(database), self.servers, self.work_accounts, self.work_keys
+        )
 
     def classification_job(self, max_asked: int | None = None) -> ClassificationJob:
         """The job that classifies new vulnerabilities and has checks written (AGT-05), asking

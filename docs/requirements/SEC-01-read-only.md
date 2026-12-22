@@ -9,7 +9,7 @@
 
 ## 요구사항
 
-점검은 대상 서버를 바꾸지 않아야 한다. 관리자가 명령마다 승인하는 조치 모드(REM-01)만 예외다.
+점검은 대상 서버를 바꾸지 않아야 한다. 관리자가 명령마다 승인하는 조치 모드(REM-01)와 관리자가 직접 입력하는 셸(REM-02)만 예외다.
 
 ## 이유
 
@@ -37,3 +37,4 @@
 - [CHK-03](CHK-03-check-language.md): 점검 언어
 - [AGT-02](AGT-02-explain-results.md): 조치는 안내만 한다
 - [REM-01](REM-01-approved-commands.md): 관리자가 승인한 명령 실행
+- [REM-02](REM-02-administrator-shell.md): 관리자 셸

@@ -23,6 +23,7 @@ from agent.web import create_app
 from agent.web.page_access import BROWSER_COOKIE, SESSION_COOKIE
 
 GUARD = {"X-Vuln-Agent": "1"}
+TERMINAL = "00000000-0000-4000-8000-000000000000"
 PASSWORD = "correct horse battery"
 NEW_PASSWORD = "staple of another horse"
 
@@ -92,6 +93,7 @@ def test_every_api_but_signing_in_needs_a_session(application):
             advisory_id="GHSA-1",
             suppression_id=1,
             command_id=1,
+            terminal_id=TERMINAL,
         )
         for method in operations:
             status = client.request(method.upper(), path).status_code
@@ -295,6 +297,11 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("POST", "/api/commands/1/deny"),
         ("GET", "/api/commands/1/output"),
         ("POST", "/api/commands/1/send"),
+        ("POST", "/api/servers/web1/terminals"),
+        ("GET", f"/api/terminals/{TERMINAL}/output"),
+        ("POST", f"/api/terminals/{TERMINAL}/input"),
+        ("POST", f"/api/terminals/{TERMINAL}/size"),
+        ("DELETE", f"/api/terminals/{TERMINAL}"),
     ]
     for method, path in refused:
         assert kim.request(method, path, json={}).status_code == 403, path

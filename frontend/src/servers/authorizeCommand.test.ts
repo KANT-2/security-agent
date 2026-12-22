@@ -9,7 +9,8 @@ it('adds the line as the scan account, so the file is its own (#115)', () => {
   )
   expect(authorizeCommand('svc.scan-01', LINE)).toContain('-u svc.scan-01 ')
   // The key of a work account (REM-01).
-  expect(authorizeCommand('fixer', `${LINE}-work`)).toContain(`"${LINE}-work"`)
+  const work = `${LINE.replace('restrict', 'restrict,pty')}-work`
+  expect(authorizeCommand('fixer', work)).toContain(`"${work}"`)
 })
 
 it.each([
@@ -19,6 +20,7 @@ it.each([
   ['a line with a quote', 'scan', `${LINE}"`],
   ['a line with a command', 'scan', LINE.replace('vuln-agent', '$(id)')],
   ['a line without restrict', 'scan', LINE.replace('restrict ', '')],
+  ['a scan key with a terminal', 'scan', LINE.replace('restrict', 'restrict,pty')],
   ['a line of another key type', 'scan', LINE.replace('ssh-ed25519', 'ssh-rsa')],
   ['two lines', 'scan', `${LINE}\n${LINE}`],
 ])('builds no command for %s', (_, user, line) => {

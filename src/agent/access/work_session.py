@@ -6,6 +6,8 @@ import asyncssh
 
 from agent.access.ssh_session import SshSession
 from agent.access.work_output import WorkOutput
+from agent.access.work_terminal import WorkTerminal
+from agent.results import UnknownReason
 from agent.servers import Server, WorkAccount
 
 # A connection that stopped answering is noticed within two minutes: a command has no time limit.
@@ -14,10 +16,12 @@ KEEPALIVE_MISSES = 3
 
 
 class WorkSession(SshSession):
-    """A connection to a server as its work account, to run one approved command (REM-01).
+    """A connection to a server as its work account: for one approved command (REM-01), or for
+    the shell an administrator types in (REM-02).
 
     It checks the server as every connection does (SRV-02), and logs in with the key an
-    administrator unlocked. Only WorkRunner opens one: scans and the model never do (SEC-01).
+    administrator unlocked. Only WorkRunner and WorkTerminals open one: scans and the model never
+    do (SEC-01).
     """
 
     def __init__(self, server: Server, account: WorkAccount, key: asyncssh.SSHKey) -> None:
@@ -46,6 +50,22 @@ class WorkSession(SshSession):
         except (asyncssh.Error, OSError):
             return None
         return channel.get_returncode()
+
+    async def open_terminal(self, columns: int, rows: int) -> WorkTerminal:
+        """Start the account's login shell in a terminal of this size (REM-02).
+
+        Raises UnknownError if the server gives none, as when authorized_keys allows no terminal.
+        """
+        connection = await self._connect()
+        try:
+            process = await connection.create_process(
+                term_type="xterm-256color", term_size=(columns, rows), encoding=None
+            )
+        except (asyncssh.Error, OSError):
+            raise self._unknown(
+                UnknownReason.PERMISSION_DENIED, "the server gave the work account no terminal"
+            ) from None
+        return WorkTerminal(process)
 
     def _client_keys(self) -> Sequence[asyncssh.SSHKeyPair]:
         return asyncssh.load_keypairs(self._key)

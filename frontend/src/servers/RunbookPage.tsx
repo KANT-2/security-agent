@@ -14,7 +14,7 @@ const SEARCHED = 10
  * notes and the commands from what the last scans found; an administrator runs each command
  * through the same approval as one a model proposed.
  */
-export function RunbookPage({ server }: { server: string }) {
+export function RunbookPage({ server, onShell }: { server: string; onShell?: (server: string) => void }) {
   const { t } = useTranslation()
   const [asked, setAsked] = useState('')
   const list = useQuery({
@@ -30,7 +30,7 @@ export function RunbookPage({ server }: { server: string }) {
         <h1>{t('runbook.title')}</h1>
         <p className="page-lead">{t('runbook.lead')}</p>
       </div>
-      <WorkBar server={server} runbook />
+      <WorkBar server={server} runbook onShell={onShell} />
       <section>
         <h2>{t('runbook.vulnerabilities')}</h2>
         {list.isError && (

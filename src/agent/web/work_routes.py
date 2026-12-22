@@ -137,9 +137,11 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
         return account(name, admin)
 
     @router.post("/servers/{name}/work-account/lock")
-    def lock(name: str, admin: Actor) -> WorkAccountSummary:
+    async def lock(name: str, admin: Actor) -> WorkAccountSummary:
+        """Forget the open key, and end the shells this administrator opened with it (REM-02)."""
         application.work_keys.lock(name, actor=admin)
-        return account(name, admin)
+        await application.terminals.close_all(name, actor=admin)
+        return await run_in_threadpool(account, name, admin)
 
     @router.get("/servers/{name}/runbooks")
     def list_runbooks(name: str, admin: Actor) -> RunbookList:

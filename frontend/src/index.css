@@ -519,6 +519,78 @@ textarea {
   display: none;
 }
 
+/* The page, and beside it the administrator's shell (REM-02). Below it when there is no room. */
+.workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.terminal-panel {
+  display: flex;
+  flex: 0 0 45%;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border-left: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: var(--step--1);
+}
+
+/* The development notice lies over the bottom right corner, where an editor has its status line. */
+.dev-banner ~ .app .terminal-panel {
+  padding-bottom: 3.75rem;
+}
+
+.terminal-panel header {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.terminal-panel h2 {
+  flex: 1;
+  font-size: var(--step-0);
+}
+
+.terminal-lead {
+  color: var(--ink-soft);
+}
+
+.terminal-over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  padding: 0.5rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #2a1f25;
+}
+
+@media (max-width: 80rem) {
+  .workspace {
+    flex-direction: column;
+  }
+
+  .terminal-panel {
+    flex: 0 0 50%;
+    min-height: 0;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+
+  .workspace > .main {
+    min-height: 0;
+  }
+}
+
 .main {
   display: flex;
   flex: 1;
