@@ -25,7 +25,6 @@ PASSWORDS = FactSpec(
     "/etc/ssh/sshd_config",
     FactType.BOOLEAN,
     key="PasswordAuthentication",
-    parser="sshd_config",
 )
 SHADOW_MODE = FactSpec("shadow.mode", "file", "/etc/shadow", FactType.NUMBER, key="mode")
 

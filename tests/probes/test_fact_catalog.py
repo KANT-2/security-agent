@@ -9,7 +9,7 @@ from agent.probes import FactCatalog, FactError, FactSpec, FactType
 from agent.probes.fact_catalog import _validate
 from agent.users import UserStore
 
-PORT = FactSpec("sshd.port", "file", "/etc/ssh/sshd_config", FactType.NUMBER, "Port", "sshd")
+PORT = FactSpec("sshd.port", "tcp", "22", FactType.BOOLEAN, "open")
 
 
 @pytest.fixture
@@ -31,19 +31,22 @@ def test_proposal_is_not_collected_until_accepted(catalog):
 
 
 def test_entry_reads_back_as_written(database, catalog):
-    spec = FactSpec(
-        "nginx.protocols",
+    kind = FactSpec(
+        "run.php_fpm.type",
         "file",
-        "/etc/nginx/nginx.conf",
+        "/run/php/php-fpm.sock",
         FactType.CHOICE,
-        "ssl_protocols",
-        "nginx",
-        ("TLSv1.2", "TLSv1.3"),
-        many=True,
+        "type",
+        ("socket", "file"),
+        reason="r",
         root=True,
     )
-    catalog.add(spec)
-    assert FactCatalog(database).get("nginx.protocols") == spec
+    modules = FactSpec(
+        "kernel.modules", "kernel", "", FactType.TEXT, "modules", many=True, reason="loaded"
+    )
+    for spec in (kind, modules):
+        catalog.add(spec)
+        assert FactCatalog(database).get(spec.name) == spec
 
 
 @pytest.mark.parametrize(
@@ -57,7 +60,7 @@ def test_entry_reads_back_as_written(database, catalog):
         ("text without reason", FactSpec("a.b", "file", "/x", FactType.TEXT, "mode"), "reason"),
         (
             "choice without choices",
-            FactSpec("a.b", "file", "/x", FactType.CHOICE, "k", "ini"),
+            FactSpec("a.b", "file", "/x", FactType.CHOICE, "type"),
             "choices",
         ),
         ("name shape", FactSpec("A b", "file", "/x", FactType.BOOLEAN, "exists"), "A fact name"),
@@ -145,14 +148,14 @@ def test_invalid_entry_is_refused(catalog, case, spec, message):
 @pytest.mark.parametrize(
     "spec",
     [
-        FactSpec("shadow.root", "file", "/etc/shadow", FactType.TEXT, "root", "passwd", reason="r"),
+        FactSpec("shadow.root", "file", "/etc/shadow", FactType.TEXT, "root", reason="r"),
         FactSpec("app.secret", "file", "/srv/app/.env", FactType.TEXT, "SECRET", reason="r"),
         # POSIX keeps two leading slashes as they are, yet they name the same file.
-        FactSpec("shadow.two", "file", "//etc/shadow", FactType.TEXT, "root", "passwd", reason="r"),
+        FactSpec("shadow.two", "file", "//etc/shadow", FactType.TEXT, "root", reason="r"),
     ],
 )
 def test_contents_of_secret_files_cannot_be_read(catalog, spec):
-    """An entry with a parser on a secret file is refused."""
+    """An entry that reads anything but the attributes of a secret file is refused."""
     with pytest.raises(FactError, match="may hold secrets"):
         catalog.add(spec)
 
@@ -313,7 +316,6 @@ def test_the_first_catalog_is_accepted_as_chosen(database, empty_database, postg
     assert by_name["telnet.port_open"].subject == "23"
     assert by_name["nfs_server.running"].subject == "nfs-server"
     # Attributes only: no entry reads the contents of a file.
-    assert not any(entry.parser for entry in entries)
     assert catalog.proposals() == []
 
 
@@ -353,7 +355,6 @@ def test_the_facts_for_known_vulnerabilities_are_accepted_as_chosen(
     assert entries["sshd.ciphers"] == mine
     assert entries["sshd.macs"].many
     assert entries["net.ipv4.tcp_sack"].subject == "net.ipv4.tcp_sack"
-    assert not any(entry.parser for entry in entries.values())
 
 
 def test_the_facts_of_program_settings_are_accepted_as_chosen(
@@ -388,7 +389,7 @@ def test_the_facts_of_program_settings_are_accepted_as_chosen(
         "nginx.php_unchecked_path_info": ("nginx", "php_unchecked_path_info", FactType.BOOLEAN),
     }
     assert entries["samba.server_schannel"].choices == ("yes", "no", "auto")
-    assert not any(entry.root or entry.parser or entry.subject for entry in entries.values())
+    assert not any(entry.root or entry.subject for entry in entries.values())
 
 
 @pytest.mark.parametrize(
@@ -396,7 +397,6 @@ def test_the_facts_of_program_settings_are_accepted_as_chosen(
     [
         # Where it is read from is the probe's to say, never an entry's.
         {"subject": "/srv/app/nginx.conf"},
-        {"parser": "nginx"},
         {"key": "ssl_certificate_key"},
         {"type": FactType.NUMBER},
         {"many": True},
@@ -409,3 +409,36 @@ def test_a_program_setting_is_one_its_probe_reads(changes):
     _validate(entry)
     with pytest.raises(FactError):
         _validate(replace(entry, **changes))
+
+
+def test_entries_that_asked_for_the_contents_of_a_file_are_never_read(
+    database, empty_database, postgres, monkeypatch
+):
+    """CHK-06 (2026-12-22): a proposal with a parser is turned down. An accepted one cannot be
+    changed, so the catalog leaves it out, and its name stays taken."""
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for name, state in (("app.debug", "proposed"), ("app.port", "accepted")):
+            owner.execute(
+                "INSERT INTO facts (name, probe, subject, type, key, parser, choices, many,"
+                " reason, root, state) VALUES (%s, 'file', '/srv/app/settings.ini', 'text',"
+                " 'mode', 'ini', '{}', false, 'r', false, %s)",
+                (name, state),
+            )
+    module = migration("0031_unreadable_facts")
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    module.upgrade()
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in statements * 2:
+            owner.execute(statement)
+        states = dict(owner.execute("SELECT name, state FROM facts ORDER BY name").fetchall())
+    assert states == {"app.debug": "rejected", "app.port": "accepted"}
+    catalog = FactCatalog(database)
+    # Read as it is written, it would be the mode of the file, which it never meant.
+    assert catalog.all() == catalog.proposals() == []
+    with pytest.raises(FactError):
+        catalog.get("app.port")
+    with pytest.raises(FactError, match="already used"):
+        catalog.add(FactSpec("app.port", "file", "/srv/app/settings.ini", FactType.NUMBER, "mode"))
+    catalog.add(FactSpec("app.mode", "file", "/srv/app/settings.ini", FactType.NUMBER, "mode"))
+    assert [entry.name for entry in catalog.all()] == ["app.mode"]

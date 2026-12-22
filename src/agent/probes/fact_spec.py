@@ -15,7 +15,8 @@ class FactSpec:
     - `name`: how checks refer to the fact, such as sshd.password_authentication.
     - `probe`, `subject`: the probe that reads it, and from where (a path, a service, a port or an
       HTTP path).
-    - `key`: the attribute or setting to keep. `parser` names the parser for settings files.
+    - `key`: the attribute, state or setting to keep. No entry reads the contents of a file: a
+      program's settings have a probe of that program (2026-12-21).
     - `type`, `choices`, `many`: the shape of the value. TEXT needs a `reason`.
     - `root`: it is read as root, through a sudo rule (SRV-05). Only an administrator sets it.
 
@@ -27,7 +28,6 @@ class FactSpec:
     subject: str
     type: FactType
     key: str = ""
-    parser: str = ""
     choices: tuple[str, ...] = ()
     many: bool = False
     reason: str = ""
@@ -39,7 +39,7 @@ class FactSpec:
 
         A file's mode is kept as the number of its bits, so checks compare bits (2026-12-19).
         """
-        file_mode = self.probe == "file" and not self.parser and self.key == "mode"
+        file_mode = self.probe == "file" and self.key == "mode"
         return file_mode and self.type is FactType.NUMBER
 
     @property

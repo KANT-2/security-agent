@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java, Go, Rust 앱, 컨테이너 안, 설정 점검은 아직 동작하지 않습니다.** 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java, Go, Rust 앱과 컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
 
 ## 하는 일
 
@@ -125,7 +125,7 @@ pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 
 ### 서버 점검
 
-`vuln-agent` 명령의 사용 방법입니다. 서버 등록, 목록, 접속 시험, 삭제와 배포판 패키지 점검은 동작합니다. 점검 활성화, 수집 항목, 정기 점검은 채우는 중이라 `NotImplementedError`가 날 수 있습니다.
+`vuln-agent` 명령의 사용 방법입니다.
 
 ```bash
 # 서버 등록. 호스트 키 지문을 확인한 뒤 저장하고, 바로 접속 시험을 합니다.
@@ -286,7 +286,7 @@ DB 테스트는 `TEST_DATABASE_URL`(역할과 DB를 만들 수 있는 계정)이
 
 ### 빈칸 채우기
 
-`NotImplementedError`인 곳을 채우면 됩니다. 지켜야 할 조건은 각 함수의 설명에 요구사항 번호와 함께 있습니다.
+`NotImplementedError`인 곳을 채우면 됩니다. 지켜야 할 조건은 각 함수의 설명에 요구사항 번호와 함께 있습니다. 처음 둔 빈칸은 2026-12-22에 모두 채웠고, 새 빈칸을 둘 때도 같은 방법을 씁니다.
 
 ```bash
 grep -rn "raise NotImplementedError" src   # 채울 곳

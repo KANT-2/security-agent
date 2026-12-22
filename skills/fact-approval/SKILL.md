@@ -32,9 +32,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 - Read it carefully first. There is no command to change or remove a fact once accepted, and its
   name can never be used for another one, also after rejecting it.
-- A proposal for a setting inside a file cannot be read, so accepting it gives only unknown. Of a
-  file, only its existence, kind, owner, group and permissions are read. The settings of Samba and
-  nginx that can be read are on the list already.
+- Nothing inside a file can be proposed. Of a file, only its existence, kind, owner, group and
+  permissions are read. The settings of Samba and nginx that can be read are on the list already.
 
 ## Facts that need root
 

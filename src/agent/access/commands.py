@@ -542,11 +542,6 @@ def file_status(path: str) -> ReadCommand:
     )
 
 
-def read_file(path: str) -> ReadCommand:
-    """Read a file. Its contents must not leave the probe that parses it (CHK-06)."""
-    raise NotImplementedError
-
-
 def samba_settings() -> ReadCommand:
     """Read the settings Samba uses that facts are about, as testparm tells them (CHK-01).
 

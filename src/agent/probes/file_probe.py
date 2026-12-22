@@ -38,26 +38,18 @@ class FileProbe(Probe):
     label = "File attributes and settings"
 
     async def read(self, target: Target, spec: FactSpec) -> Value:
-        """Read an attribute of the file at `spec.subject`, or one of its settings.
+        """Read an attribute of the file at `spec.subject`: exists, type, owner, group or mode.
 
-        Without a parser, `spec.key` is one of exists, type, owner, group and mode. With a parser,
-        the contents are parsed in memory, only the value of `spec.key` is kept, and the contents
-        are dropped (CHK-06). Secret files are never read, only their attributes: refuse contents
-        when `spec.secret` or when the path resolved on the server is secret, so a link to a secret
-        file is not followed.
+        Its contents are never read (CHK-06). A setting a program reads from several files, with
+        defaults of its own, has a probe of that program, such as SambaProbe and NginxProbe
+        (CHK-01, 2026-12-21).
 
         Use target.root only when the spec needs root or the scan account has no permission (SRV-05),
         with RootRequest(target.server.name, spec.name, spec.subject): the user decides on exactly
         that request.
 
-        Links are followed. A file that is not there exists not, and has no other attribute. There
-        are no parsers: a setting a program reads from several files, with defaults of its own,
-        has a probe of that program, such as SambaProbe and NginxProbe (CHK-01, 2026-12-21).
+        Links are followed. A file that is not there exists not, and has no other attribute.
         """
-        if spec.parser:
-            # Checked before anything runs: no command reads the contents of a file (CHK-06).
-            detail = "a secret file is never read" if spec.secret else "there are no parsers"
-            raise UnknownError(spec.name, UnknownReason.NOT_COLLECTED, detail)
         if spec.key not in FILE_ATTRIBUTES:
             raise UnknownError(spec.name, UnknownReason.COLLECTION_FAILED, "not a file attribute")
         status = await _status(target, spec)

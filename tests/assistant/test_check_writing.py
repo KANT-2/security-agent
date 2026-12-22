@@ -49,7 +49,7 @@ def first_catalog():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return [
-        FactSpec(name, probe, subject, FactType(kind), key, "", tuple(choices), False, why, root)
+        FactSpec(name, probe, subject, FactType(kind), key, tuple(choices), False, why, root)
         for name, probe, subject, kind, key, choices, why, root in module.ENTRIES
     ]
 
