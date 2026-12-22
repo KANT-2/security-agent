@@ -9,10 +9,19 @@ import pytest
 
 from agent.access import OperatingSystem, RootReader, SshSession, Target
 from agent.packages import COLLECTORS
-from agent.results import UnknownReason
+from agent.results import UnknownError, UnknownReason
 
 DEBIAN = OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64")
 SEARCHES = ("python", "npm", "ruby", "php", "dotnet", "programs", "java", "hand_installed")
+
+
+def no_root():
+    """A server without the sudo rule for looking into folders the scan account cannot read."""
+    reader = create_autospec(RootReader, instance=True)
+    reader.run.side_effect = UnknownError(
+        "library names", UnknownReason.ROOT_REQUIRED, "no sudo rule"
+    )
+    return reader
 
 
 def libraries(root):
@@ -36,7 +45,7 @@ def collect(openssh, roots, names=SEARCHES):
 
     async def run():
         async with SshSession(server) as session:
-            target = Target(server, session, create_autospec(RootReader, instance=True))
+            target = Target(server, session, no_root())
             return [await COLLECTORS[name].collect(target, DEBIAN) for name in names]
 
     return asyncio.run(run())

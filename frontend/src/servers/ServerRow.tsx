@@ -91,6 +91,7 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
         logins={server.sshd_logins ?? null}
         settings={server.sshd_settings ?? null}
         containers={server.containers ?? null}
+        libraries={server.libraries ?? null}
         onDecide={onDecideRoot}
       />
       <WorkAccount server={server.name} />

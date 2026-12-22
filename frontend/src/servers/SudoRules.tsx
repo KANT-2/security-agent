@@ -6,7 +6,7 @@ import { getJson, type RootDecision, type SudoRulesText } from '../api/client'
 import { CopyText } from './CopyText'
 
 /** What is read as root besides files, each with its own decision on the server. */
-export type RootUse = 'sshd' | 'settings' | 'containers'
+export type RootUse = 'sshd' | 'settings' | 'containers' | 'libraries'
 
 interface Props {
   server: string
@@ -16,6 +16,8 @@ interface Props {
   settings: RootDecision | null
   /** Whether scans may read the package lists of running containers; null until decided. */
   containers: RootDecision | null
+  /** Whether scans may look for library names in folders the scan account cannot read; null until decided. */
+  libraries: RootDecision | null
   onDecide: (use: RootUse, decision: RootDecision) => Promise<void>
 }
 
@@ -36,7 +38,7 @@ function stateOf(decision: RootDecision | null): State {
  * arguments. The administrator reviews them and puts them on the server with visudo: nothing
  * is installed (SRV-05).
  */
-export function SudoRules({ server, logins, settings, containers, onDecide }: Props) {
+export function SudoRules({ server, logins, settings, containers, libraries, onDecide }: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const rules = useQuery({
@@ -53,6 +55,7 @@ export function SudoRules({ server, logins, settings, containers, onDecide }: Pr
         <span className="server-helper-state">{t(`servers.sudo.state.${stateOf(logins)}`)}</span>
         <span className="server-helper-state">{t(`servers.sudo.settingsState.${stateOf(settings)}`)}</span>
         <span className="server-helper-state">{t(`servers.sudo.containersState.${stateOf(containers)}`)}</span>
+        <span className="server-helper-state">{t(`servers.sudo.librariesState.${stateOf(libraries)}`)}</span>
       </summary>
       <p className="server-key-lead">{t('servers.sudo.lead')}</p>
       {rules.isSuccess ? (
@@ -80,6 +83,7 @@ export function SudoRules({ server, logins, settings, containers, onDecide }: Pr
       <RootUseDecision server={server} use="sshd" state={stateOf(logins)} onDecide={onDecide} />
       <RootUseDecision server={server} use="settings" state={stateOf(settings)} onDecide={onDecide} />
       <RootUseDecision server={server} use="containers" state={stateOf(containers)} onDecide={onDecide} />
+      <RootUseDecision server={server} use="libraries" state={stateOf(libraries)} onDecide={onDecide} />
     </details>
   )
 }

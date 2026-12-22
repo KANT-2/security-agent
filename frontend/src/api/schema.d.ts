@@ -808,6 +808,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Libraries
+         * @description Save whether scans may look for library names as root where the scan account cannot.
+         *
+         *     One decision covers every library search place of the server (SRV-05, VUL-03). Every scan
+         *     searches them, scheduled ones too, so the choice is always or deny.
+         */
+        post: operations["decide_libraries_api_servers__name__libraries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -2723,6 +2746,7 @@ export interface components {
             sshd_logins?: components["schemas"]["RootDecision"] | null;
             sshd_settings?: components["schemas"]["RootDecision"] | null;
             containers?: components["schemas"]["RootDecision"] | null;
+            libraries?: components["schemas"]["RootDecision"] | null;
         };
         /**
          * ServiceState
@@ -4483,6 +4507,41 @@ export interface operations {
         };
     };
     decide_containers_api_servers__name__containers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RootChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootGrantSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_libraries_api_servers__name__libraries_post: {
         parameters: {
             query?: never;
             header?: never;

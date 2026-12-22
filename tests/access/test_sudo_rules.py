@@ -33,6 +33,7 @@ PROGRAMS = (
     commands.GREP,
     commands.DOCKER,
     commands.PODMAN,
+    commands.FIND,
 )
 
 
@@ -45,16 +46,18 @@ def test_each_rule_names_one_program_and_all_its_arguments():
     text = render_sudo_rules(SERVER, FILES)
     lines = rule_lines(text)
     assert lines[0] == "Defaults:scan !requiretty"
-    rules = sudo_rules(FILES)
-    assert len(lines[1:]) == len(rules) == 12
+    rules = sudo_rules(FILES, SERVER.library_roots)
+    assert len(lines[1:]) == len(rules) == 18
     for line, rule in zip(lines[1:], rules, strict=True):
         prefix = "scan ALL=(root) NOPASSWD: "
         assert line.startswith(prefix)
         command = line.removeprefix(prefix)
-        assert not set(command) & set("*?[]!,"), line
+        assert not set(command) & set("?[]!,"), line
+        # sudo takes `\\*` for the character: no rule has a wildcard.
+        assert "*" not in command.replace("\\*", ""), line
         assert ":" not in command.replace("\\:", ""), line
         assert not rule[1].startswith("^"), line
-        assert command.replace("\\=", "=").replace("\\:", ":") == " ".join(rule)
+        assert command.replace("\\=", "=").replace("\\:", ":").replace("\\*", "*") == " ".join(rule)
         assert rule[0] in PROGRAMS
     # Containers are read by grep alone, which prints lines of the keys it is given and follows no
     # link (-r, not -R), and asked for by the names and images of those that run.
@@ -64,9 +67,14 @@ def test_each_rule_names_one_program_and_all_its_arguments():
         (commands.PODMAN, "mount"),
     ]
     assert all(rule[1] == "-r" and "-e" in rule for rule in rules if rule[0] == commands.GREP)
+    # Each search place once, for names alone: find runs, deletes and writes nothing.
+    searches = rules[10:16]
+    assert [rule[1] for rule in searches] == sorted(SERVER.library_roots)
+    assert all(rule[0] == commands.FIND and rule[-1] == "-print0" for rule in searches)
+    assert not {"-exec", "-delete", "-fprint", "-L"} & {word for rule in searches for word in rule}
     # Each file once, and only its attributes: nothing reads a server file's contents as root.
-    assert [rule[-1] for rule in rules[10:]] == ["/etc/passwd", "/etc/shadow"]
-    assert {rule[0] for rule in rules[10:]} == {commands.STAT}
+    assert [rule[-1] for rule in rules[16:]] == ["/etc/passwd", "/etc/shadow"]
+    assert {rule[0] for rule in rules[16:]} == {commands.STAT}
     # The address is not needed, so it is not in them.
     assert "web1.internal" not in text
     assert SUDO_FILE in text
@@ -92,8 +100,9 @@ def test_every_command_run_as_root_runs_its_rule_through_sudo():
         commands.docker_containers(),
         commands.podman_containers(),
         commands.podman_mounts(),
+        commands.root_library_names("/home"),
     ):
-        assert command.sudo in sudo_rules(["/etc/shadow"])
+        assert command.sudo in sudo_rules(["/etc/shadow"], ["/home", "/srv/a b"])
         words = ("sudo", "-n", *command.sudo)
         if command.arguments[:2] == ("sh", "-c"):
             assert shlex.join(words) in command.arguments[2]

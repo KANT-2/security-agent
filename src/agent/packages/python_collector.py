@@ -9,6 +9,7 @@ from agent.packages.inventory import Inventory
 from agent.packages.library_search import LibrarySearch
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
+from agent.packages.root_library_names import with_root_names
 from agent.results import UnknownError, UnknownReason
 
 # Where distributions install Python packages. Their package managers list those, and the
@@ -30,16 +31,23 @@ class PythonCollector(PackageCollector):
         """Search the server's library roots, including every virtual environment (VUL-03).
 
         Leave out packages installed by the distribution (VUL-04). Report each place that could not
-        be searched as an INCOMPLETE unknown.
+        be searched as an INCOMPLETE unknown. In folders the scan account may not read, look for
+        names as root if the user allowed it (SRV-05).
         """
         roots = target.server.library_roots
         result = await target.session.run(commands.find_python_packages(roots))
-        # In a thread: a large server's output takes seconds to read, and the web page answers
+        # In threads: a large server's output takes seconds to read, and the web page answers
         # meanwhile.
-        return await asyncio.to_thread(self._inventory, roots, result)
+        search = await asyncio.to_thread(LibrarySearch.parse, result.stdout)
+        if search.denied:
+            search = await with_root_names(
+                target, search, lambda path: path.endswith((".dist-info", ".egg-info"))
+            )
+        return await asyncio.to_thread(self._inventory, roots, result, search)
 
-    def _inventory(self, roots: tuple[str, ...], result: CommandResult) -> Inventory:
-        search = LibrarySearch.parse(result.stdout)
+    def _inventory(
+        self, roots: tuple[str, ...], result: CommandResult, search: LibrarySearch
+    ) -> Inventory:
         if result.exit_code not in (0, 124) and not search.searched:
             detail = f"the search exited with {result.exit_code}"
             raise UnknownError(self.label, UnknownReason.COLLECTION_FAILED, detail)
