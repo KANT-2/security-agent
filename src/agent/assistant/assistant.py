@@ -306,6 +306,7 @@ class Assistant:
                 output_tokens=sum(u["output_tokens"] for u in usage) + context.output_tokens,
                 failure=error.kind if isinstance(error, ModelFailureError) else None,
                 error=type(error).__name__ if error and not model_failed else "",
+                answer=replies[-1].text if outcome is TaskOutcome.ANSWER and replies else "",
             )
 
         task = CURRENT_TASK.set(context)

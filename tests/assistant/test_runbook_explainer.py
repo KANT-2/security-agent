@@ -3,10 +3,11 @@
 import asyncio
 from unittest.mock import create_autospec
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from agent.assistant import ModelCallLog, ModelCallOutcome, RunbookExplainer
-from agent.assistant.runbook_explainer import NO_MODEL
+from agent.assistant.runbook_explainer import NO_MODEL, SAFETY_CLAIM
 from agent.models import ModelTask
 from agent.remediation import (
     Impact,
@@ -69,6 +70,25 @@ def test_explanation_is_kept_apart_and_changes_no_command(add_model):
         before.check,
     )
     assert "> An attacker can run code as root." in runbook.markdown()
+
+
+def test_an_explanation_that_calls_the_server_safe_now_is_left_out(add_model):
+    """AGT-02: a runbook is about a vulnerability that is there."""
+    model = add_model("a", AIMessage("This server is not affected, so nothing to fix."))
+    runbook = _explain(model)
+    assert (runbook.explanation, runbook.explanation_note) == ("", SAFETY_CLAIM)
+    assert runbook.steps[0].upgrade, "the commands are there without it"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요.",
+        "공격자가 코드를 실행할 수 있어요. 재시작해도 열려 있는 접속에는 영향이 없어요.",
+    ],
+)
+def test_an_explanation_may_speak_of_the_fix_and_its_work(add_model, text):
+    assert _explain(add_model("a", AIMessage(text))).explanation == text
 
 
 def test_request_to_the_model_holds_no_server(add_model):

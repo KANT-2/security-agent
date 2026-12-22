@@ -3,6 +3,7 @@ from collections.abc import Callable, Sequence
 
 from agent.assistant.result_summary import ResultSummary
 from agent.assistant.result_summary_prompt import RESULT_SUMMARY_PROMPT
+from agent.assistant.safety_claims import SafetyClaims
 from agent.assistant.task_agent import TaskAgent
 from agent.assistant.task_budget import TaskBudget
 from agent.assistant.task_result_kind import TaskResultKind
@@ -44,6 +45,10 @@ NOTES = {
 }
 
 
+# A summary that calls something safe that the results did not is left out (AGT-02).
+SAFETY_CLAIM = "the summary called something safe that the results did not"
+
+
 class ResultSummarizer:
     """Has the model for automatic tasks summarize new results for the user (WEB-02).
 
@@ -52,7 +57,9 @@ class ResultSummarizer:
     sees no server name or address, installed version or place: only advisory ids, packages,
     fixes, checks and what could not be checked, each with how many servers it is on (SEC-04).
     A missing or failing model leaves the results without a summary and says why; no other
-    model is tried (MDL-04). `agent` makes the task agent for a budget.
+    model is tried (MDL-04). A summary that calls something safe that the results judged
+    vulnerable or could not check is left out too (AGT-02). `agent` makes the task agent for a
+    budget.
     """
 
     def __init__(self, agent: Callable[[TaskBudget], TaskAgent], tokens: Callable[[], int]) -> None:
@@ -76,6 +83,8 @@ class ResultSummarizer:
             return WrittenSummary(note=f"the summary used {used} tokens, more than {tokens}")
         if result.kind is TaskResultKind.ANSWER and isinstance(result.answer, ResultSummary):
             if text := result.answer.summary.strip():
+                if SafetyClaims.of(reports).find(text):
+                    return WrittenSummary(note=SAFETY_CLAIM)
                 return WrittenSummary(text, spec=agent.spec)
             return WrittenSummary(note="the model wrote nothing")
         return WrittenSummary(note=NOTES[result.kind])

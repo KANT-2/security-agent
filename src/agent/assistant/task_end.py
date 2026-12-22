@@ -13,6 +13,8 @@ class TaskEnd:
     `tools` are the tools the model asked for, in order, including ones that were rejected or
     never ran, such as a call in a reply that ended a task run (#142).
     `reports` are the verdicts the tools produced, made by code, never by the model (AGT-03).
+    `answer` is the text of a conversation's answer, for checks such as `SafetyClaimHook`. It is
+    the model's own text: a hook must not log it (SEC-05).
     `failure` is set when the model refused or failed; `error` is the type name of any other
     error. The error message is never kept, as it may hold a secret.
     """
@@ -26,3 +28,4 @@ class TaskEnd:
     stop_reason: str = ""
     failure: FailureKind | None = None
     error: str = ""
+    answer: str = ""

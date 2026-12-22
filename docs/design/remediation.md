@@ -221,6 +221,7 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 - 작업은 `explain`이고, 모델은 `VULN_AGENT_TASK_MODEL`이다.
 - 모델의 답은 `explanation`에 글로만 남는다. 명령과 판정은 바꾸지 않는다. Markdown에서는 "Explanation written by a model" 아래 인용으로 넣는다.
 - 모델이 없거나 거부하거나 실패하면 설명 없이 지시서가 나온다. `explanation_note`가 이유를 말하고, 다른 모델은 쓰지 않는다(MDL-04). 오류는 종류만 남긴다.
+- 설명이 그 취약점이나 패키지, 서버가 지금 안전하다고 말하면(`SafetyClaims`, AGT-02) 설명을 버리고 이유를 남긴다. "올리면 안전해요"처럼 고친 뒤를 말하거나, "재시작해도 접속에는 영향이 없어요"처럼 작업을 말하는 문장은 괜찮다.
 - `ModelCallLog`를 주면 호출의 사용량을 본문 없이 남긴다(#69).
 
 ## CLI와 에이전트 연결 (`Remediation`)
