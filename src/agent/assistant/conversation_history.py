@@ -11,6 +11,7 @@ from agent.assistant.conversation_summary import ConversationSummary
 from agent.assistant.logged_message import LoggedMessage
 from agent.assistant.posted_result import PostedResult
 from agent.assistant.results_message import result_ids
+from agent.assistant.safety_claims import SafetyClaims
 from agent.assistant.system_prompt_middleware import SUMMARY_SOURCE
 from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.transcript import Transcript
@@ -270,4 +271,11 @@ def _entries(messages: list[AnyMessage]) -> tuple[TranscriptEntry, ...]:
                 entries[-1] = replace(entries[-1], parts=entries[-1].parts + tuple(parts))
             elif parts:
                 entries.append(TranscriptEntry("agent", tuple(parts)))
-    return tuple(entries)
+    return tuple(replace(entry, contradicts=_contradicts(entry)) for entry in entries)
+
+
+def _contradicts(entry: TranscriptEntry) -> bool:
+    """As Assistant.stream tells it of a turn: by the text the answer ends with (AGT-02)."""
+    if not entry.reports or not entry.parts or entry.parts[-1].kind != "text":
+        return False
+    return bool(SafetyClaims.of(entry.reports).find(entry.parts[-1].text))

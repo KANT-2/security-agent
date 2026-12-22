@@ -172,8 +172,8 @@ export function useConversations(choice: ModelChoice) {
           case 'end': {
             finished = true
             // The verdicts of code, shown under the answer whatever the model wrote (AGT-03).
-            const { reports } = event.data
-            if (reports.length > 0) updateTurn(id, turn, (t) => ({ ...t, reports }))
+            const { reports, contradicts } = event.data
+            if (reports.length > 0) updateTurn(id, turn, (t) => ({ ...t, reports, contradicts }))
             const reason = event.data.stop_reason
             // A hook stopped the turn before the model, for example as a duplicate.
             if (reason) updateTurn(id, turn, (t) => ({ ...t, error: reason }))

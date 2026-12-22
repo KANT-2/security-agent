@@ -125,6 +125,7 @@ def test_transcript_shows_the_verdicts_code_made_with_the_answer(chat):
 
     # The model wrote "Safe"; the verdict shown with its answer is the one code made (AGT-03).
     assert answer.reports == (CHECKED,)
+    assert answer.contradicts
     assert [part.text for part in answer.parts if part.kind == "text"] == ["Safe"]
     assert chat.sent[-1][-1].content == "web1: openssl 3.0.1 is vulnerable (CVE-2026-1)"
     # The checkpoint keeps the report as plain JSON values, not objects.

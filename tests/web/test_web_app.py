@@ -34,7 +34,7 @@ from agent.web import create_app
 from agent.web.go_address_filter import GoAddressFilter
 
 GUARD = {"X-Vuln-Agent": "1"}
-END = ("end", {"reports": [], "stop_reason": ""})
+END = ("end", {"reports": [], "stop_reason": "", "contradicts": False})
 DATABASE_UNAVAILABLE = {
     "detail": "Could not reach the database. Try again later.",
     "code": "database_unavailable",

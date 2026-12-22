@@ -63,7 +63,8 @@ export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest |
  * The events of a conversation stream, in the order the server sends them (WEB-01).
  *
  * `end` always comes last, unless an `error` stopped the turn. It carries the verdicts code made
- * (AGT-03) and why a hook stopped the turn, if one did.
+ * (AGT-03), whether the answer seems to call something safe that they do not (AGT-02), and why a
+ * hook stopped the turn, if one did.
  */
 export type ChatEvent =
   | { event: 'text'; data: { text: string } }
@@ -71,7 +72,7 @@ export type ChatEvent =
   | { event: 'tool_end'; data: { tool: string; outcome?: ToolOutcome | null } }
   | { event: 'activation_request'; data: { requests: PendingRequest[] } }
   | { event: 'model_failure'; data: { kind: string; reason: string } }
-  | { event: 'end'; data: { reports: ServerReport[]; stop_reason: string } }
+  | { event: 'end'; data: { reports: ServerReport[]; stop_reason: string; contradicts?: boolean } }
   | { event: 'error'; data: { detail: string; code?: string } }
 
 /** Read server-sent events from a response as they arrive. */
