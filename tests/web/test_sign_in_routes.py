@@ -91,6 +91,7 @@ def test_every_api_but_signing_in_needs_a_session(application):
             address="a",
             advisory_id="GHSA-1",
             suppression_id=1,
+            command_id=1,
         )
         for method in operations:
             status = client.request(method.upper(), path).status_code
@@ -279,6 +280,16 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("GET", "/api/suppressions/open-results"),
         ("POST", "/api/suppressions"),
         ("POST", "/api/suppressions/1/revoke"),
+        ("GET", "/api/servers/web1/work-account"),
+        ("POST", "/api/servers/web1/work-account"),
+        ("DELETE", "/api/servers/web1/work-account"),
+        ("POST", "/api/servers/web1/work-account/unlock"),
+        ("POST", "/api/servers/web1/work-account/lock"),
+        ("GET", "/api/servers/web1/commands"),
+        ("GET", "/api/commands/1"),
+        ("POST", "/api/commands/1/run"),
+        ("POST", "/api/commands/1/deny"),
+        ("GET", "/api/commands/1/output"),
     ]
     for method, path in refused:
         assert kim.request(method, path, json={}).status_code == 403, path

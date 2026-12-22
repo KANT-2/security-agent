@@ -8,6 +8,8 @@ it('adds the line as the scan account, so the file is its own (#115)', () => {
     `sudo -H -u scan sh -c 'umask 077; mkdir -p ~/.ssh; echo "${LINE}" >> ~/.ssh/authorized_keys'`,
   )
   expect(authorizeCommand('svc.scan-01', LINE)).toContain('-u svc.scan-01 ')
+  // The key of a work account (REM-01).
+  expect(authorizeCommand('fixer', `${LINE}-work`)).toContain(`"${LINE}-work"`)
 })
 
 it.each([

@@ -76,6 +76,8 @@ let decided = '결정하지 않았습니다'
 // A made-up public line, as the agent shows for a key it made (#115). mail1 stands for a server
 // registered on the command line with a key of its own, which has no line to show.
 const LINE = 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHByZXZpZXcta2V5LW5vdC1yZWFsLWF0LWFsbC0wMQ vuln-agent'
+const workAccounts = new Map([['db1', 'fixer']])
+
 let servers = ['web1', 'db1', 'mail1'].map((name) => ({
   name,
   user: 'scan',
@@ -333,6 +335,17 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
       return json({ detail: 'A server name is up to 63 letters, digits, dots, dashes and underscores', code: 'server_name_invalid' }, 400)
     }
     return json(HOST_KEY)
+  }
+  const work = /^\/api\/servers\/([^/]+)\/work-account$/.exec(path)
+  if (work) {
+    const name = decodeURIComponent(work[1])
+    if (method === 'POST') workAccounts.set(name, String(body.user))
+    if (method === 'DELETE') {
+      workAccounts.delete(name)
+      return new Response(null, { status: 204 })
+    }
+    const user = workAccounts.get(name)
+    return json({ user: user ?? null, authorized_key: user ? `${LINE}-work` : null, unlocked: false })
   }
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {

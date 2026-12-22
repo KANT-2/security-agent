@@ -317,5 +317,5 @@ pytest -rs                                 # 건너뛴 테스트 = 아직 만족
 - [제품 안내 설계](docs/design/product-guides.md): 사용법 질문에 필요할 때만 읽는 안내 글
 - [연결 지도와 방화벽 계산 설계](docs/design/connection-map.md): 취약한 서버에서 어디까지 닿는지. 정한 것만 있고 코드는 없다
 - [관리자가 점검하는 흐름 설계](docs/design/admin-scan.md): 웹 화면의 지금 점검, 점검 이력, 조치 필요 사항과 서버 안의 파급효과. 정한 것만 있고 코드는 없다
-- [조치 모드 설계](docs/design/remediation-mode.md): 관리자가 승인한 bash를 작업 계정으로 실행하기. 정한 것만 있고 코드는 없다
+- [조치 모드 설계](docs/design/remediation-mode.md): 관리자가 승인한 bash를 작업 계정으로 실행하기. 작업 계정과 실행까지 만들었고, 조치 대화와 승인 화면은 아직 없다
 - [AGENTS.md](AGENTS.md): 코드 규칙과 코딩 에이전트용 안내

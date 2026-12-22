@@ -7,6 +7,7 @@ dependencies = [
     "alembic>=1.16,<2",
     "argon2-cffi>=25,<26",
     "asyncssh>=2.24,<3",
+    "bcrypt>=4,<6",
     "cryptography>=44",
     "fastapi>=0.168,<1",
     "httpx>=0.28,<1",

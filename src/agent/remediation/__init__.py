@@ -1,10 +1,12 @@
 """What it takes to fix what was found: impact, upgrade tests and runbooks (#34).
 
-Everything here is made by code from stored findings and snapshots. Nothing connects to a server
-or runs a fix: the administrator does (AGT-02, SEC-01).
+Impact and runbooks are made by code from stored findings and snapshots, and connect to no server
+(AGT-02, SEC-01). WorkRunner is apart from them: it runs the commands an administrator approved
+one by one, with the server's work account (REM-01).
 """
 
 from agent.remediation.change_kind import ChangeKind
+from agent.remediation.command_text import check_command, has_long_gap, unusual_characters
 from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.impact import Impact
@@ -29,6 +31,11 @@ from agent.remediation.upgrade_target import UpgradeTarget
 from agent.remediation.upgrade_test import UpgradeTest
 from agent.remediation.upgrade_test_store import UpgradeTestStore
 from agent.remediation.upgrade_tester import UpgradeTester
+from agent.remediation.work_command import WorkCommand
+from agent.remediation.work_command_state import WorkCommandState
+from agent.remediation.work_command_store import WorkCommandStore
+from agent.remediation.work_result import WorkResult
+from agent.remediation.work_runner import WorkRunner
 
 __all__ = [
     "NOT_IN_CONVERSATION",
@@ -54,8 +61,16 @@ __all__ = [
     "UpgradeTest",
     "UpgradeTestStore",
     "UpgradeTester",
+    "WorkCommand",
+    "WorkCommandState",
+    "WorkCommandStore",
+    "WorkResult",
+    "WorkRunner",
+    "check_command",
     "format_impact",
+    "has_long_gap",
     "is_safe_package",
     "package_manager",
+    "unusual_characters",
     "upgrade_tester",
 ]

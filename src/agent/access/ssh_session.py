@@ -1,5 +1,6 @@
 import asyncio
 import socket
+from collections.abc import Sequence
 from typing import Self
 
 import asyncssh
@@ -111,13 +112,7 @@ class SshSession:
             raise self._unknown(
                 UnknownReason.CONNECTION_FAILED, "the stored host key cannot be read"
             ) from None
-        # Loaded here rather than by connect, so a key that cannot be used is not mistaken for a
-        # server that cannot be reached. An encrypted key is refused: nobody is there to type its
-        # passphrase. What the file holds is never put in a message.
-        try:
-            client_keys = asyncssh.load_keypairs(str(server.key_path))
-        except (OSError, asyncssh.KeyImportError, ValueError):
-            client_keys = []
+        client_keys = self._client_keys()
         if not client_keys:
             raise self._unknown(
                 UnknownReason.CONNECTION_FAILED,
@@ -164,6 +159,18 @@ class SshSession:
             raise self._unknown(
                 UnknownReason.CONNECTION_FAILED, connection_problem(error)
             ) from None
+
+    def _client_keys(self) -> Sequence[asyncssh.SSHKeyPair]:
+        """The registered key, or nothing if it cannot be used.
+
+        Loaded here rather than by connect, so a key that cannot be used is not mistaken for a
+        server that cannot be reached. An encrypted key is refused: nobody is there to type its
+        passphrase. What the file holds is never put in a message.
+        """
+        try:
+            return asyncssh.load_keypairs(str(self.server.key_path))
+        except (OSError, asyncssh.KeyImportError, ValueError):
+            return []
 
     async def _drop(self) -> None:
         connection, self._connection = self._connection, None
