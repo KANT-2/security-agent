@@ -744,3 +744,27 @@ it('goes on with a remediation conversation once its command is over, with no ap
   expect(await screen.findByText('All right, not that one')).toBeInTheDocument()
   expect(sent(fetch, '/resume').body).toMatchObject({ answers: {} })
 })
+
+it('counts what waits for the administrator beside the pages, and names the tab after the page', async () => {
+  const people = [{ status: 'pending' }, { status: 'approved' }, { status: 'pending' }]
+  serve((path) => (path === '/api/users' ? json(people) : path === '/api/checks/drafts' ? json([]) : undefined))
+  const user = userEvent.setup()
+  show()
+  expect(await screen.findByRole('button', { name: /^사용자 ?2건 대기$/ })).toBeInTheDocument()
+  // Nothing waits there: no zero.
+  expect(screen.getByRole('button', { name: '점검' })).toBeInTheDocument()
+  expect(document.title).toBe('vuln-agent')
+  await user.click(screen.getByRole('button', { name: '서버' }))
+  expect(document.title).toBe('서버 - vuln-agent')
+})
+
+it('closes the sidebar with Escape only where it lies over the page', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  show()
+  await user.keyboard('{Escape}')
+  expect(screen.getByLabelText('사이드바')).toBeInTheDocument()
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByLabelText('사이드바')).toBeNull()
+})

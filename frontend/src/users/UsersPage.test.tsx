@@ -117,3 +117,10 @@ it('shows requests to ordinary users as the administrator deciding', async () =>
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/checks/telnet/2'])
   expect(screen.queryByRole('button', { name: /이번만|계속|거부/ })).toBeNull()
 })
+
+it('lists those who wait for an approval first', async () => {
+  serve()
+  show(<UsersPage me="admin" />)
+  await screen.findByRole('listitem', { name: 'lee' })
+  expect(screen.getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual(['lee', 'admin', 'park'])
+})

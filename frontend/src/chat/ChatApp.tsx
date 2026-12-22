@@ -18,6 +18,7 @@ import { type ListedConversation, Sidebar } from './Sidebar'
 import { TerminalPanel } from './TerminalPanel'
 import { ThreadView } from './ThreadView'
 import { useConversations } from './useConversations'
+import { useWaiting } from './useWaiting'
 import { markSeen, seenResult, useMainConversation } from './useMainConversation'
 import { type Route, useRoute } from './useRoute'
 import { Welcome } from './Welcome'
@@ -99,6 +100,34 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     [listed.data, own, mainId],
   )
 
+  const waiting = useWaiting(admin && sidebar)
+
+  // The tab says what is open, so several tabs can be told apart.
+  const title =
+    route.page === 'fix'
+      ? t('runbook.title', { server: route.server })
+      : route.page !== 'chat'
+        ? t(`${route.page}.title`)
+        : isMain
+          ? t('main.title')
+          : (thread?.title ?? '')
+  useEffect(() => {
+    document.title = title ? `${title} - ${t('app.name')}` : t('app.name')
+    return () => {
+      document.title = t('app.name')
+    }
+  }, [title, t])
+
+  // Over the page on a narrow screen, the sidebar closes with Escape as with a press beside it.
+  useEffect(() => {
+    if (!sidebar) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !window.matchMedia?.(WIDE).matches) setSidebar(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [sidebar])
+
   function openShell(server: string) {
     if (shell && shell !== server && !window.confirm(t('terminal.confirmClose'))) return
     setShell(server)
@@ -109,33 +138,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
-  function showServers() {
-    go({ page: 'servers' })
-    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
-  }
-
-  function showSettings() {
-    go({ page: 'settings' })
-    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
-  }
-
-  function showUsers() {
-    go({ page: 'users' })
-    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
-  }
-
-  function showClassifications() {
-    go({ page: 'classifications' })
-    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
-  }
-
-  function showChecks() {
-    go({ page: 'checks' })
-    if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
-  }
-
-  function showSuppressions() {
-    go({ page: 'suppressions' })
+  function show(page: 'servers' | 'settings' | 'users' | 'classifications' | 'checks' | 'suppressions') {
+    go({ page })
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
@@ -165,23 +169,24 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             main={mainId ? { id: mainId, unread: !isMain && !!latestResult && latestResult > seenResult() } : null}
             onMain={() => mainId && navigate(mainId)}
             current={current}
-            serversOpen={route.page === 'servers'}
+            serversOpen={route.page === 'servers' || route.page === 'fix'}
+            waiting={waiting}
             settingsOpen={route.page === 'settings'}
             usersOpen={route.page === 'users'}
             classificationsOpen={route.page === 'classifications'}
             checksOpen={route.page === 'checks'}
             suppressionsOpen={route.page === 'suppressions'}
-            onSettings={showSettings}
-            onUsers={admin ? showUsers : undefined}
-            onClassifications={admin ? showClassifications : undefined}
-            onChecks={admin ? showChecks : undefined}
-            onSuppressions={admin ? showSuppressions : undefined}
+            onSettings={() => show('settings')}
+            onUsers={admin ? () => show('users') : undefined}
+            onClassifications={admin ? () => show('classifications') : undefined}
+            onChecks={admin ? () => show('checks') : undefined}
+            onSuppressions={admin ? () => show('suppressions') : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
             failed={listed.isError ? listed.error.message : null}
             loading={listed.isPending}
             onNew={() => navigate(null)}
-            onServers={admin ? showServers : undefined}
+            onServers={admin ? () => show('servers') : undefined}
             onOpen={navigate}
             onDelete={remove}
             onClose={() => setSidebar(false)}

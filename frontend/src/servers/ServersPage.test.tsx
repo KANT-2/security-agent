@@ -458,3 +458,12 @@ it('lets every scan read sshd settings with one decision, always or deny (CHK-01
   expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')).toHaveLength(0)
   expect(within(row).getByText('sshd 기록: 계속 허용')).toBeInTheDocument()
 })
+
+it('leads from a server to fixing it, and from the list to the form below it', async () => {
+  serve([WEB1])
+  const user = userEvent.setup()
+  show()
+  expect(await screen.findByRole('link', { name: 'web1 조치' })).toHaveAttribute('href', '#/fix/web1')
+  await user.click(screen.getByRole('button', { name: '서버 등록' }))
+  expect(screen.getByLabelText('이름')).toHaveFocus()
+})

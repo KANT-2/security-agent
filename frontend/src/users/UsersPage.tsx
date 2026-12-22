@@ -79,7 +79,7 @@ export function UsersPage({ me }: { me: string | null }) {
       )}
       {users.isSuccess && (
         <ul className="server-list user-list">
-          {users.data.map((user) => (
+          {waitingFirst(users.data).map((user) => (
             <li key={user.id} className="server-row user-row" aria-label={user.login}>
               <div className="server-head">
                 <div className="server-id">
@@ -123,4 +123,9 @@ export function UsersPage({ me }: { me: string | null }) {
       )}
     </div>
   )
+}
+
+/** Those who wait for an approval first; the others stay in the order the API gives. */
+function waitingFirst(users: UserSummary[]): UserSummary[] {
+  return [...users].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'))
 }

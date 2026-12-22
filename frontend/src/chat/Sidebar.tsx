@@ -44,6 +44,8 @@ interface Props {
   suppressionsOpen?: boolean
   /** The suppressions page, for administrators only (AGT-04). */
   onSuppressions?: () => void
+  /** How many sign-ups and drafts of checks wait for the administrator. */
+  waiting?: { users: number; checks: number }
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -131,6 +133,7 @@ export function Sidebar(props: Props) {
             <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
               <Users size={16} aria-hidden="true" />
               {t('sidebar.users')}
+              <Waiting count={props.waiting?.users} />
             </button>
           )}
           {props.onClassifications && (
@@ -148,6 +151,7 @@ export function Sidebar(props: Props) {
             <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
               <FileCheck size={16} aria-hidden="true" />
               {t('sidebar.checks')}
+              <Waiting count={props.waiting?.checks} />
             </button>
           )}
           {props.onSuppressions && (
@@ -214,6 +218,18 @@ export function Sidebar(props: Props) {
         <p className="sidebar-note">{t('sidebar.note')}</p>
       </div>
     </aside>
+  )
+}
+
+/** How many things on a page wait for the administrator; nothing when none does. */
+function Waiting({ count = 0 }: { count?: number }) {
+  const { t } = useTranslation()
+  if (!count) return null
+  return (
+    <span className="waiting" title={t('sidebar.waiting', { count })}>
+      <span aria-hidden="true">{count > 99 ? '99+' : count}</span>
+      <span className="visually-hidden">{t('sidebar.waiting', { count })}</span>
+    </span>
   )
 }
 

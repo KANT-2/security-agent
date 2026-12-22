@@ -51,11 +51,13 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
           {t('work.failed', { reason: account.error.message })}
         </p>
       ) : account.isSuccess && !user ? (
-        <p className="ask-error">{t('work.noAccount')}</p>
+        <p className="ask-error">
+          {t('work.noAccount')} <a href="#/servers">{t('work.toServers')}</a>
+        </p>
       ) : account.isSuccess && unlocked ? (
         <p className="work-bar-key" role="status">
           <LockOpen size={16} aria-hidden="true" />
-          {t('work.open')}
+          <span className="work-bar-state">{t('work.open')}</span>
           <button type="button" className="button button-quiet" disabled={saving} onClick={() => void change('lock', {})}>
             {t('work.lock')}
           </button>

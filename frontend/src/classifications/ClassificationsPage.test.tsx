@@ -493,3 +493,19 @@ it('says when there is nothing to show yet (AGT-05)', async () => {
   expect(await screen.findByText(/보일 취약점이 없습니다/)).toHaveTextContent('아직 분류를 돌리지 않았거나')
   expect(document.querySelector('.server-list')).toBeNull()
 })
+
+it('finds a vulnerability in a long list by its number or a server', async () => {
+  const many = Array.from({ length: 11 }, (_, i) => ({ ...ANSWERED, advisory_id: `CVE-2026-20${10 + i}`, servers: [i === 3 ? 'mail1' : 'web1'] }))
+  vi.stubGlobal('fetch', vi.fn(async () => json(many)))
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ClassificationsPage />
+    </QueryClientProvider>,
+  )
+  const box = await screen.findByRole('searchbox', { name: '취약점 번호나 서버 이름으로 찾기' })
+  await userEvent.type(box, 'MAIL')
+  expect(screen.getByText('CVE-2026-2013')).toBeInTheDocument()
+  expect(screen.queryByText('CVE-2026-2012')).toBeNull()
+  await userEvent.type(box, 'x')
+  expect(screen.getByText('맞는 취약점이 없습니다.')).toBeInTheDocument()
+})

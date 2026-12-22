@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type RunbookList } from '../api/client'
 import { WorkBar } from '../chat/WorkBar'
 import { RunbookDetails } from './RunbookDetails'
+import { useWorkConversation } from './useWorkConversation'
+import { workAccountQuery } from './workAccountQuery'
 
 /** How many vulnerabilities are listed before there is a box to look for one. */
 const SEARCHED = 10
@@ -21,14 +23,32 @@ export function RunbookPage({ server, onShell }: { server: string; onShell?: (se
     queryKey: ['runbooks', server],
     queryFn: () => getJson<RunbookList>(`/api/servers/${encodeURIComponent(server)}/runbooks`),
   })
+  const account = useQuery(workAccountQuery(server))
+  const work = useWorkConversation(server)
   const all = list.data?.vulnerabilities ?? []
   const words = asked.trim().toLowerCase()
   const shown = all.filter((v) => [v.advisory_id, ...v.packages].some((text) => text.toLowerCase().includes(words)))
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{t('runbook.title')}</h1>
+        <a className="page-back" href="#/servers">
+          <ArrowLeft size={15} aria-hidden="true" />
+          {t('servers.title')}
+        </a>
+        <div className="section-head">
+          <h1>{t('runbook.title', { server })}</h1>
+          {account.data?.user && (
+            <button type="button" className="button" disabled={work.starting} onClick={() => void work.start()}>
+              {t('servers.work.start')}
+            </button>
+          )}
+        </div>
         <p className="page-lead">{t('runbook.lead')}</p>
+        {work.error && (
+          <p role="alert" className="page-error">
+            {work.error}
+          </p>
+        )}
       </div>
       <WorkBar server={server} runbook onShell={onShell} />
       <section>

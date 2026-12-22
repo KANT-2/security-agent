@@ -96,10 +96,10 @@ it('asks before the tab closes, only while the shell is open', async () => {
   const leaves = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   show()
   await waitFor(() => expect(screen.queryByText('셸을 여는 중입니다.')).toBeNull())
-  expect(leaves()).toBe(false)
+  await waitFor(() => expect(leaves()).toBe(false))
   say('closed', { reason: 'ended' })
   await screen.findByText('셸이 끝났습니다.')
-  expect(leaves()).toBe(true)
+  await waitFor(() => expect(leaves()).toBe(true))
 })
 
 it('says what to change when the server allows no terminal', async () => {
