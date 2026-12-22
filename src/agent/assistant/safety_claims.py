@@ -97,7 +97,8 @@ _ASIDES = _any(
     r"(고칠|수정할|해결할|패치할|업그레이드할)\s*수\s*있는\s*(알려진\s*)?취약점",
     r"(고친|수정|패치|업데이트)[^.,]{0,14}?(있는|없는|나온|않은)\s*취약점",
     r"(새|새로운|새로\s*(나온|발견된|찾은|생긴)|악성|추가)\s*(취약점|문제|이상|위험)",
-    r"\bno\s+(known\s+)?vulnerabilities\s+(with|that|can|have|having|for\s+which)\b[^.,;]{0,40}?"
+    r"\bno\s+(known\s+)?vulnerabilities\s+((currently|yet|now)\s+)?"
+    r"(with|that|can|have|having|for\s+which)\b[^.,;]{0,40}?"
     r"\b(fix|patch|upgrade)\w*",
     # Advice on how to work: "it is safer to make a backup first".
     r"(는|은)\s*(게|것이|편이|쪽이)\s*(더\s*|가장\s*|훨씬\s*)?안전\S*",
