@@ -12,6 +12,7 @@ from agent.assistant.post_hook import PostHook
 from agent.assistant.pre_decision import PreDecision
 from agent.assistant.pre_hook import PreHook
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
+from agent.assistant.run_log_hook import RunLogHook
 from agent.assistant.task_end import TaskEnd
 from agent.assistant.task_outcome import TaskOutcome
 from agent.assistant.task_runner import TaskRunner
@@ -122,7 +123,7 @@ def test_hooks_get_nothing_that_can_change_the_system():
 
 def test_run_log_never_logs_at_warning(caplog):
     caplog.set_level(logging.INFO)
-    [hook] = POST_HOOKS[ModelTask.CHAT]
+    [hook] = [hook for hook in POST_HOOKS[ModelTask.CHAT] if isinstance(hook, RunLogHook)]
     asyncio.run(hook.after(TaskEnd(START, TaskOutcome.ANSWER), None))
     [record] = caplog.records
     assert (record.name, record.levelno) == ("agent.runs", logging.INFO)

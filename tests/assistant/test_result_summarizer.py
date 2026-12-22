@@ -7,7 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from agent.assistant import Redactor, ResultSummarizer, TaskAgent
-from agent.assistant.result_summarizer import summary_input
+from agent.assistant.result_summarizer import SAFETY_CLAIM, summary_input
 from agent.assistant.task_agent import ANSWER_TOOL
 from agent.results import (
     CheckResult,
@@ -125,6 +125,25 @@ def test_without_a_summary_the_note_says_why(summarizer, add_model, spec, replie
     add_model("a", *replies)
     summary = asyncio.run(summarizer(spec).summarize(REPORTS))
     assert (summary.text, summary.note, summary.spec) == ("", note, None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Nothing to worry about: the servers are safe.", "openssh-server는 이상 없어요."],
+)
+def test_a_summary_that_calls_safe_what_the_results_did_not_is_left_out(
+    summarizer, add_model, text
+):
+    """AGT-02: the results are posted without it, and say why."""
+    add_model("a", answer(text))
+    summary = asyncio.run(summarizer("a:m1").summarize(REPORTS))
+    assert (summary.text, summary.note) == ("", SAFETY_CLAIM)
+
+
+def test_a_summary_may_say_what_makes_a_server_safe(summarizer, add_model):
+    text = "Upgrade openssh-server on 2 servers. Once a new scan shows it fixed, they are safe."
+    add_model("a", answer(text))
+    assert asyncio.run(summarizer("a:m1").summarize(REPORTS)).text == text
 
 
 def test_a_call_that_would_go_over_the_tokens_is_not_made(summarizer, add_model):

@@ -483,6 +483,7 @@ def test_reply_carries_the_verdicts_of_code(start, add_model, scanner, recorder,
         ("ports", 2, Status.VULNERABLE)
     ]
     assert recorder.ends[0].reports == reply.reports
+    assert recorder.ends[0].answer == "All safe", "a posthook can check it (AGT-02)"
     assert add_model.sent[-1][-1].content == "web1: ports is vulnerable"
 
 

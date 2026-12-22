@@ -6,7 +6,7 @@ from unittest.mock import create_autospec
 from langchain_core.messages import AIMessage
 
 from agent.assistant import ModelCallLog, ModelCallOutcome, RunbookExplainer
-from agent.assistant.runbook_explainer import NO_MODEL
+from agent.assistant.runbook_explainer import NO_MODEL, SAFETY_CLAIM
 from agent.models import ModelTask
 from agent.remediation import (
     Impact,
@@ -69,6 +69,19 @@ def test_explanation_is_kept_apart_and_changes_no_command(add_model):
         before.check,
     )
     assert "> An attacker can run code as root." in runbook.markdown()
+
+
+def test_an_explanation_that_calls_the_server_safe_now_is_left_out(add_model):
+    """AGT-02: a runbook is about a vulnerability that is there."""
+    model = add_model("a", AIMessage("This server is not affected, so nothing to fix."))
+    runbook = _explain(model)
+    assert (runbook.explanation, runbook.explanation_note) == ("", SAFETY_CLAIM)
+    assert runbook.steps[0].upgrade, "the commands are there without it"
+
+
+def test_an_explanation_may_say_the_upgrade_makes_it_safe(add_model):
+    model = add_model("a", AIMessage("openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요."))
+    assert _explain(model).explanation == "openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요."
 
 
 def test_request_to_the_model_holds_no_server(add_model):

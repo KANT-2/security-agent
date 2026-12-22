@@ -12,6 +12,7 @@ from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
 from agent.assistant.refusal import refusal_reason
 from agent.assistant.runbook_prompt import RUNBOOK_PROMPT
+from agent.assistant.safety_claims import SafetyClaims
 from agent.assistant.visible_text import visible_text
 from agent.models import ModelTask, create_task_model
 from agent.remediation import Runbook
@@ -19,6 +20,7 @@ from agent.remediation import Runbook
 logger = logging.getLogger(__name__)
 
 NO_MODEL = "no model is set for explanations (VULN_AGENT_TASK_MODEL)"
+SAFETY_CLAIM = "the explanation called something safe that the runbook is about"
 
 
 class RunbookExplainer:
@@ -28,7 +30,8 @@ class RunbookExplainer:
     fix status and upgrade test. Never the server's name or address, its facts or file contents
     (SEC-04). Its answer is kept as text beside the runbook and changes no command or verdict
     (AGT-03). Without a model, or when it refuses or fails, the runbook comes without an
-    explanation and a note says why; no other model is tried (MDL-04).
+    explanation and a note says why; no other model is tried (MDL-04). So does an explanation that
+    calls the vulnerability's packages or the server safe now (AGT-02).
     """
 
     def __init__(self, spec: str | None, calls: ModelCallLog | None = None) -> None:
@@ -55,9 +58,13 @@ class RunbookExplainer:
             self._keep(at, started, ModelCallOutcome.REFUSAL, reply)
             return runbook.explained(note=f"the model refused: {refused}")
         self._keep(at, started, ModelCallOutcome.ANSWER, reply)
-        if not reply.text.strip():
+        if not (text := reply.text.strip()):
             return runbook.explained(note="the model wrote nothing")
-        return runbook.explained(reply.text.strip())
+        # A runbook is about a vulnerability that is there now (AGT-02).
+        items = [runbook.advisory_id, *(step.package for step in runbook.steps)]
+        if SafetyClaims.vulnerable(items).find(text):
+            return runbook.explained(note=SAFETY_CLAIM)
+        return runbook.explained(text)
 
     def _keep(
         self,
