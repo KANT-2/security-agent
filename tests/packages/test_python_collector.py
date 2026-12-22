@@ -37,10 +37,19 @@ find: '/home/dave/tmp/gone': No such file or directory
 """
 
 
+def no_root():
+    """A server without the sudo rule for looking into folders the scan account cannot read."""
+    reader = create_autospec(RootReader, instance=True)
+    reader.run.side_effect = UnknownError(
+        "library names", UnknownReason.ROOT_REQUIRED, "no sudo rule"
+    )
+    return reader
+
+
 def collect(stdout, exit_code=0):
     session = create_autospec(SshSession, instance=True)
     session.run.return_value = CommandResult(exit_code, stdout, "")
-    target = Target(SERVER, session, create_autospec(RootReader, instance=True))
+    target = Target(SERVER, session, no_root())
     inventory = asyncio.run(COLLECTORS["python"].collect(target, DEBIAN))
     return inventory, [call.args[0] for call in session.run.call_args_list]
 

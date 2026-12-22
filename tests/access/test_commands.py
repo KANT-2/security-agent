@@ -30,6 +30,7 @@ REVIEWED = {
     "list_containers": "sh",
     "container_packages": "env",
     "docker_layers": "env",
+    "root_library_names": "env",
     "docker_containers": "env",
     "podman_containers": "env",
     "podman_mounts": "env",

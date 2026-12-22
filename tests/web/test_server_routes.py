@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from agent.access import SUDO_FILE, ContainerLists, RootRequest, render_sudo_rules
 from agent.application import Application
+from agent.packages import library_names_request
 from agent.probes import FactSpec, FactType
 from agent.web import create_app
 
@@ -85,6 +86,7 @@ def test_server_is_listed_and_tested_after_its_host_key_is_compared(
             "sshd_logins": None,
             "sshd_settings": None,
             "containers": None,
+            "libraries": None,
         }
         assert saved.json() == listed
         assert client.get("/api/servers").json() == [listed]
@@ -384,7 +386,21 @@ def test_containers_are_allowed_for_every_scan_with_one_decision(client, applica
     assert client.get("/api/servers").json()[0]["containers"] == "deny"
 
 
-@pytest.mark.parametrize("path", ["sudo-rules", "sshd-logins", "sshd-settings", "containers"])
+def test_library_names_are_allowed_for_every_scan_with_one_decision(client, application, lab):
+    """SRV-05, #5: one decision for every search place, apart from the others."""
+    with lab.serving() as server:
+        client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
+    once = client.post("/api/servers/web1/libraries", json={"decision": "once"})
+    assert once.status_code == 400
+    client.post("/api/servers/web1/libraries", json={"decision": "always"})
+    listed = client.get("/api/servers").json()[0]
+    assert (listed["libraries"], listed["containers"]) == ("always", None)
+    assert application.grants.use(library_names_request("web1"), scheduled=True)
+
+
+@pytest.mark.parametrize(
+    "path", ["sudo-rules", "sshd-logins", "sshd-settings", "containers", "libraries"]
+)
 def test_reading_as_root_names_only_a_registered_server(client, path):
     if path == "sudo-rules":
         response = client.get(f"/api/servers/10.0.0.9/{path}")
@@ -400,7 +416,7 @@ def test_sshd_records_are_allowed_only_with_the_header(application, lab, client)
     with lab.serving() as server:
         client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
     bare = TestClient(create_app(application, hosts=["testserver"], production=False))
-    for path in ("sshd-logins", "sshd-settings", "containers"):
+    for path in ("sshd-logins", "sshd-settings", "containers", "libraries"):
         response = bare.post(f"/api/servers/web1/{path}", json={"decision": "always"})
         assert response.status_code == 403
     listed = client.get("/api/servers").json()[0]

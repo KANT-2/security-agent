@@ -22,3 +22,6 @@ class ServerSummary(BaseModel):
     # Whether scans may read the package lists of running containers as root (CHK-07, SRV-05).
     # None until decided.
     containers: RootDecision | None = None
+    # Whether scans may look for library names as root where the scan account cannot (VUL-03, SRV-05).
+    # None until decided.
+    libraries: RootDecision | None = None

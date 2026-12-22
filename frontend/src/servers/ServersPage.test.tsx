@@ -454,6 +454,30 @@ it('lets every scan read the packages of containers with one decision (CHK-07, S
   expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(0)
 })
 
+it('lets every scan look for library names as root with one decision (VUL-03, SRV-05)', async () => {
+  const servers: ServerSummary[] = [{ ...WEB1, sshd_settings: 'always', libraries: null }]
+  const fetch = serve(servers, (path, init) => {
+    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
+    if (path === '/api/servers/web1/libraries' && init?.method === 'POST') {
+      const { decision } = JSON.parse(String(init.body))
+      servers[0] = { ...servers[0], libraries: decision }
+      return json({ server: 'web1', fact: 'library names', path: 'names', decision })
+    }
+  })
+  const user = userEvent.setup()
+  show()
+  const row = await screen.findByRole('listitem', { name: 'web1' })
+  const panel = sudoPanel(row)
+  await user.click(within(panel).getByText('sudo 규칙'))
+  const libraries = within(panel).getByRole('region', { name: '읽지 못하는 폴더에서 라이브러리 찾기' })
+  expect(libraries).toHaveTextContent('정하지 않았습니다. 읽지 못한 폴더는 확인 불가로 보고합니다.')
+  await user.click(within(libraries).getByRole('button', { name: '계속 허용' }))
+  expect(await within(libraries).findByText(/계속 허용했습니다/)).toBeInTheDocument()
+  expect(within(row).getByText('라이브러리: 계속 허용')).toBeInTheDocument()
+  expect(calls(fetch, 'POST', '/api/servers/web1/libraries')).toHaveLength(1)
+  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(0)
+})
+
 it('lets every scan read sshd settings with one decision, always or deny (CHK-01, SRV-05)', async () => {
   const servers: ServerSummary[] = [{ ...WEB1, sshd_logins: 'always', sshd_settings: null }]
   const fetch = serve(servers, (path, init) => {

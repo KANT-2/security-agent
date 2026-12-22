@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 컨테이너 안(라)은 2026-12-22에 정하고 만들었다(#200). 라이브러리(가, 나, 다)는 2026-12-20의 설계안 **(제안)**이고 코드는 없다 |
+| 상태 | 컨테이너 안(라)은 2026-12-22에 정하고 만들었다(#200). 이름만 찾기(가)도 2026-12-22에 만들었다(#5). 나와 다는 2026-12-20의 설계안 **(제안)**이고 코드는 없다 |
 | 관련 이슈 | #5, #13, #108, #200 |
 | 관련 요구사항 | [SRV-05](../requirements/SRV-05-root-access-request.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [SEC-01](../requirements/SEC-01-read-only.md) |
 
@@ -36,24 +36,23 @@
 
 ## 안
 
-### 가. root로 이름만 찾는다 (추천)
+### 가. root로 이름만 찾는다 (2026-12-22 정함, 만듦)
 
-탐색 위치마다, 이름으로 찾는 생태계마다 `find` 규칙을 하나씩 둔다. 인자가 모두 고정되어 있어 `-exec`, `-delete` 같은 동작을 붙일 수 없고, 파일 내용은 읽지 않는다.
+탐색 위치마다 `find` 규칙을 하나씩 둔다. 인자가 모두 고정되어 있어 `-exec`, `-delete` 같은 동작을 붙일 수 없고, 파일을 열지 않는다. 그래서 결정 1, 2, 3을 모두 지킨다.
 
 ```
-scan ALL=(root) NOPASSWD: /usr/bin/find /home -xdev -name \*.dist-info -print -prune
-scan ALL=(root) NOPASSWD: /usr/bin/find /home -xdev -name \*.egg-info -print -prune
-scan ALL=(root) NOPASSWD: /usr/bin/find /home -xdev -name \*.gemspec -path \*/specifications/\* -print
+scan ALL=(root) NOPASSWD: /usr/bin/find /home ( -fstype nfs -o … ) -prune -o ( -name \*.dist-info -o -name \*.egg-info -o -path \*/specifications/\*.gemspec ) -print0
 ```
 
-- 인자의 `*`는 `\*`로 적어 sudo가 글자 그대로 맞추게 한다. 그래서 규칙에 와일드카드가 없다(결정 2). 위 줄은 `visudo -cf -`가 받아들인다(2026-12-20 확인). sudo가 `\*`를 글자 그대로 맞추는지는 시험용 SSH 서버에서 실제 sudo로 확인해야 한다.
-- 점검 계정은 `sudo -n /usr/bin/find …`의 출력을 지금의 탐색 스크립트처럼 받아 거른다. root로는 `find`만 돈다. sshd 인증 기록을 점검 계정의 awk로 받는 것과 같다.
-- 폴더 이름에 줄바꿈이 있으면 `-print`의 출력에서 다른 줄로 보인다. 점검 계정의 탐색은 그런 폴더를 건너뛰고 개수를 남긴다(SEC-06). root 규칙도 같게 해야 하므로, 만들 때 `-print` 대신 이름 사이에 NUL을 두는 `-print0`을 쓰고 받는 쪽에서 거른다 **(제안)**.
-- 규칙의 수는 탐색 위치 × 3이다. 기본 위치 여섯 곳이면 18줄이다. 탐색 위치가 바뀌면 규칙도 바뀐다(사실 목록의 파일이 바뀌면 `stat` 규칙이 바뀌는 것과 같다).
-- 점검 계정으로 먼저 찾고, 읽을 수 없는 디렉터리가 있던 위치만 root로 다시 찾는다. 규칙이 있는지는 지금처럼 `sudo -n -l <명령>`으로 묻는다.
-- 모든 점검이 라이브러리를 찾으므로 sshd 설정처럼 **계속**과 **거부** 중에서만 고른다. 서버 화면의 **sudo 규칙**에서 정한다.
-- 경로(다른 사용자의 홈 아래 폴더 이름)는 지금처럼 라이브러리의 위치로 스냅숏에 남는다. 내용은 없다.
-- npm, Packagist, NuGet, Maven은 그대로 `확인 불가`다. 이유에 "root로는 이름만 찾으므로 내용이 필요한 npm, PHP, .NET, Java 라이브러리는 점검하지 못했다"를 더한다.
+- 인자의 `*`는 `\*`로 적는다. sudo는 이것을 와일드카드가 아니라 글자 `*`로 맞춘다. `visudo -cf`가 받아들이는 것은 확인했고, 실제 sudo로 실행해 보지는 않았다.
+- 점검 계정으로 먼저 찾고, 읽을 수 없는 디렉터리가 있던 위치만 root로 다시 찾는다. 결과에서는 그 디렉터리 안의 것만 쓴다.
+- 처음 안의 `-xdev`는 쓰지 않는다. `/home/alice`가 다른 디스크면 들어가지 않고도 성공으로 끝나, 찾지 않은 곳을 찾은 것으로 보게 된다(CHK-04). 대신 네트워크 드라이브와 `proc`, `sysfs`를 종류로 뺀다.
+- 경로 사이에 NUL을 둔다(`-print0`). 이름에 제어 문자가 있는 것은 버리고 개수를 `확인 불가`로 남긴다(SEC-06).
+- 링크는 따라가지 않는다. 탐색 위치가 링크면 root로는 찾지 않아 `확인 불가`로 남는다. root도 읽지 못한 디렉터리(사용자가 마운트한 FUSE 등)도 `확인 불가`다.
+- `/usr/local`을 뺀 `/usr` 아래는 root로 찾은 것을 쓰지 않는다. 배포판이 설치한 것인지 이름만으로 모르기 때문이다.
+- 규칙에 적을 수 없는 글자(공백 등)가 든 탐색 위치는 규칙을 만들지 않는다. 탐색 위치가 바뀌면 규칙도 바뀐다.
+- 모든 점검이 라이브러리를 찾으므로 **계속**과 **거부** 중에서만 고른다. 서버 화면의 **sudo 규칙**에서 정한다.
+- npm, Packagist, NuGet, Go, Rust, Maven은 내용을 읽어야 해서 그대로 `확인 불가`다. 읽지 못한 폴더가 있는 서버는 이 규칙을 넣어도 `확인 불가`로 남는다. 얻는 것은 그 폴더에 있는 Python과 Ruby의 취약점이다.
 
 ### 나. 관리자가 점검 계정에 읽기 권한을 준다 (ACL)
 
@@ -108,6 +107,4 @@ scan ALL=(root) NOPASSWD: /usr/bin/grep -r -a -s -H -Z --include\=status --inclu
 
 ## 정할 것
 
-1. 가(root로 이름만 찾기)를 받을지. 받으면 PyPI와 RubyGems만 읽을 수 없는 폴더 안까지 찾는다. #5
-2. 읽을 수 없는 폴더 안의 npm, PHP, .NET, Java를 `확인 불가`로 둘지, 나(ACL 안내)를 함께 둘지.
-3. 가의 허락을 **계속**과 **거부**로만 받을지(sshd 설정과 같게).
+1. 읽을 수 없는 폴더 안의 npm, PHP, .NET, Go, Rust, Java를 `확인 불가`로 둘지, 나(ACL 안내)를 함께 둘지. 지금은 `확인 불가`로 둔다.

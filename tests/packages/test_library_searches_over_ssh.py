@@ -13,7 +13,7 @@ from unittest.mock import create_autospec
 
 from agent.access import OperatingSystem, RootReader, SshSession, Target, commands
 from agent.packages import COLLECTORS, Package
-from agent.results import Unknown, UnknownReason
+from agent.results import Unknown, UnknownError, UnknownReason
 
 DEBIAN = OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64")
 
@@ -71,7 +71,12 @@ def collect(openssh, root, name):
 
     async def run():
         async with SshSession(server) as session:
-            target = Target(server, session, create_autospec(RootReader, instance=True))
+            # A server without the sudo rule for looking into folders the scan account cannot read.
+            reader = create_autospec(RootReader, instance=True)
+            reader.run.side_effect = UnknownError(
+                "library names", UnknownReason.ROOT_REQUIRED, "no sudo rule"
+            )
+            target = Target(server, session, reader)
             return await COLLECTORS[name].collect(target, DEBIAN)
 
     return asyncio.run(run())

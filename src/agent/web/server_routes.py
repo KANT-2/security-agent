@@ -17,6 +17,7 @@ from agent.access import (
     render_sudo_rules,
 )
 from agent.application import Application
+from agent.packages import library_names_request
 from agent.probes import FactError, FactSpec
 from agent.results import UnknownError, UnknownReason
 from agent.scan import ServerHistory
@@ -73,6 +74,7 @@ def server_router(
             sshd_logins=application.grants.decision(SshdLogins.request(server.name)),
             sshd_settings=application.grants.decision(SshdSettings.request(server.name)),
             containers=application.grants.decision(ContainerLists.request(server.name)),
+            libraries=application.grants.decision(library_names_request(server.name)),
         )
 
     @router.get("")
@@ -294,6 +296,21 @@ def server_router(
         if choice.decision == RootDecision.ONCE:
             raise ValueError("Every scan reads the containers, so they need always or deny")
         request = ContainerLists.request(application.servers.get(name).name)
+        application.grants.decide(request, choice.decision, actor=admin)
+        return RootGrantSummary(
+            server=request.server, fact=request.fact, path=request.path, decision=choice.decision
+        )
+
+    @router.post("/{name}/libraries")
+    def decide_libraries(name: str, choice: RootChoice, admin: Actor) -> RootGrantSummary:
+        """Save whether scans may look for library names as root where the scan account cannot.
+
+        One decision covers every library search place of the server (SRV-05, VUL-03). Every scan
+        searches them, scheduled ones too, so the choice is always or deny.
+        """
+        if choice.decision == RootDecision.ONCE:
+            raise ValueError("Every scan searches for libraries, so they need always or deny")
+        request = library_names_request(application.servers.get(name).name)
         application.grants.decide(request, choice.decision, actor=admin)
         return RootGrantSummary(
             server=request.server, fact=request.fact, path=request.path, decision=choice.decision

@@ -87,6 +87,7 @@ DOCKER_MOUNTS = "/var/lib/docker/image/overlay2/layerdb/mounts"
 
 # The programs that read of containers as root, by the paths distributions put them at.
 GREP = "/usr/bin/grep"
+FIND = "/usr/bin/find"
 DOCKER = "/usr/bin/docker"
 PODMAN = "/usr/bin/podman"
 _CONTAINER_FORMAT = "{{.ID}}%{{.Names}}%{{.Image}}"
@@ -460,6 +461,12 @@ def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
 
 # File systems of network drives, which library searches leave out (VUL-03).
 _NETWORK_FILESYSTEMS = "^(nfs|nfs4|cifs|smb3|smbfs|fuse[.]sshfs|fuse[.]s3fs|9p|ceph|glusterfs|afs)$"
+
+# The file systems a search as root leaves out: network drives, by the names above, and the kernel's.
+_NOT_SEARCHED_AS_ROOT = (
+    *("nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "fuse.s3fs", "9p", "ceph"),
+    *("glusterfs", "afs", "proc", "sysfs"),
+)
 
 _SEARCH = r"""
 command -v ionice >/dev/null 2>&1 && ionice -c 3 -p $$ >/dev/null 2>&1
@@ -1056,6 +1063,33 @@ def root_file_status(path: str) -> ReadCommand:
         raise ValueError("A file read as root must be a path a sudo rule can name")
     rule = (STAT, "-L", "-c", FILE_STATUS_FORMAT, "--", path)
     return ReadCommand(_as_root(rule), ROOT_FILE_TIMEOUT_SECONDS, rule)
+
+
+def root_library_names(root: str) -> ReadCommand:
+    """Find, as root, the names that tell of a Python package or a Ruby gem below a search place
+    (SRV-05, #5), each path followed by a NUL.
+
+    find prints paths and opens no file. It follows no link, the place itself included, and leaves
+    out network drives. The rule names the place, so one that SUDO_PATH does not match raises
+    ValueError. Run it only through RootReader.
+    """
+    if not SUDO_PATH.fullmatch(root):
+        raise ValueError("A place searched as root must be a path a sudo rule can name")
+    kinds = " -o ".join(f"-fstype {kind}" for kind in _NOT_SEARCHED_AS_ROOT).split()
+    names = [
+        "-name",
+        "*.dist-info",
+        "-o",
+        "-name",
+        "*.egg-info",
+        "-o",
+        "-path",
+        "*/specifications/*.gemspec",
+    ]
+    rule = (FIND, root, "(", *kinds, ")", "-prune", "-o", "(", *names, ")", "-print0")
+    return ReadCommand(
+        _as_root(rule), LIBRARY_SEARCH_SECONDS, rule, most_output=LIBRARY_SEARCH_OUTPUT
+    )
 
 
 def file_status(path: str) -> ReadCommand:
