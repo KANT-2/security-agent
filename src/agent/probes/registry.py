@@ -10,6 +10,7 @@ from agent.probes.samba_probe import SambaProbe
 from agent.probes.service_probe import ServiceProbe
 from agent.probes.sshd_probe import SshdProbe
 from agent.probes.tcp_probe import TcpProbe
+from agent.probes.tomcat_probe import TomcatProbe
 
 PROBES: dict[str, Probe] = {
     probe.name: probe
@@ -23,6 +24,7 @@ PROBES: dict[str, Probe] = {
         SambaProbe(),
         NginxProbe(),
         BindProbe(),
+        TomcatProbe(),
     )
 }
 

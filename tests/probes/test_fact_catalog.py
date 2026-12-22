@@ -392,23 +392,34 @@ def test_the_facts_of_program_settings_are_accepted_as_chosen(
     assert not any(entry.root or entry.subject for entry in entries.values())
 
 
-def test_the_fact_of_bind_is_accepted_as_chosen(database, empty_database, postgres, monkeypatch):
+@pytest.mark.parametrize(
+    ("version", "probe", "names"),
+    [
+        ("0037_bind_setting", "bind", ["named.dnssec_validation"]),
+        (
+            "0038_tomcat_settings",
+            "tomcat",
+            ["tomcat.ajp_without_secret", "tomcat.partial_put_writes"],
+        ),
+    ],
+)
+def test_the_facts_of_bind_and_tomcat_are_accepted_as_chosen(
+    database, empty_database, postgres, monkeypatch, version, probe, names
+):
     """CHK-06 (2026-12-22, #206): not read as root. Run again, it changes nothing."""
-    module = migration("0037_bind_setting")
+    module = migration(version)
     statements = []
     monkeypatch.setattr(module.op, "execute", statements.append)
     module.upgrade()
     with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
         for statement in statements * 2:
             owner.execute(statement)
-    [entry] = FactCatalog(database).all()
-    _validate(entry)
-    assert (entry.name, entry.probe, entry.key) == (
-        "named.dnssec_validation",
-        "bind",
-        "dnssec_validation",
-    )
-    assert (entry.type, entry.subject, entry.root) == (FactType.BOOLEAN, "", False)
+    entries = FactCatalog(database).all()
+    assert sorted(entry.name for entry in entries) == names
+    for entry in entries:
+        _validate(entry)
+        assert (entry.probe, entry.key) == (probe, entry.name.partition(".")[2])
+        assert (entry.type, entry.subject, entry.root) == (FactType.BOOLEAN, "", False)
 
 
 @pytest.mark.parametrize(
@@ -421,6 +432,7 @@ def test_the_fact_of_bind_is_accepted_as_chosen(database, empty_database, postgr
         {"many": True},
         {"probe": "samba"},
         {"probe": "bind"},
+        {"probe": "tomcat"},
         {"probe": "samba", "key": "server_schannel", "type": FactType.CHOICE, "choices": ("on",)},
     ],
 )

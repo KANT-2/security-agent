@@ -45,10 +45,8 @@ TYPES = {
     "usr.bin.pkexec.mode": FactType.NUMBER,
     "sudo.pwfeedback": FactType.BOOLEAN,
     "sudo.runas_all_but_root": FactType.BOOLEAN,
-    "ajp.port_open": FactType.BOOLEAN,
-    "tomcat.ajp_secret_required": FactType.BOOLEAN,
-    "tomcat.default_servlet_readonly": FactType.BOOLEAN,
-    "tomcat.partial_put": FactType.BOOLEAN,
+    "tomcat.ajp_without_secret": FactType.BOOLEAN,
+    "tomcat.partial_put_writes": FactType.BOOLEAN,
     "httpd.root_denied": FactType.BOOLEAN,
     "nginx.mp4": FactType.BOOLEAN,
     "nginx.http2": FactType.BOOLEAN,
@@ -164,15 +162,15 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2020-1938 Ghostcat",
-        'fact("ajp.port_open") && !fact("tomcat.ajp_secret_required")',
-        {"ajp.port_open": True, "tomcat.ajp_secret_required": False},
-        {"ajp.port_open": False},
+        'fact("tomcat.ajp_without_secret")',
+        {"tomcat.ajp_without_secret": True},
+        {"tomcat.ajp_without_secret": False},
     ),
     (
         "CVE-2025-24813 Tomcat PUT",
-        '!fact("tomcat.default_servlet_readonly") && fact("tomcat.partial_put")',
-        {"tomcat.default_servlet_readonly": False, "tomcat.partial_put": True},
-        {"tomcat.default_servlet_readonly": True, "tomcat.partial_put": True},
+        'fact("tomcat.partial_put_writes")',
+        {"tomcat.partial_put_writes": True},
+        {"tomcat.partial_put_writes": False},
     ),
     (
         "CVE-2021-41773/42013 httpd",
@@ -262,13 +260,14 @@ def test_check_tells_a_vulnerable_server_from_a_safe_one(language, source, vulne
 
 
 def test_facts_there_are_have_the_shape_the_checks_were_written_for():
-    """Checks of eighteen vulnerabilities can run with the catalog of 2026-12-22 (CHK-06)."""
+    """Checks of twenty vulnerabilities can run with the catalog of 2026-12-22 (CHK-06)."""
     shapes = {}
     for name in (
         "0017_first_fact_catalog",
         "0028_kernel_facts",
         "0030_program_settings",
         "0037_bind_setting",
+        "0038_tomcat_settings",
     ):
         path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
         spec = importlib.util.spec_from_file_location(f"written_{name}", path)
@@ -283,5 +282,5 @@ def test_facts_there_are_have_the_shape_the_checks_were_written_for():
         for title, source, _, _ in CHECKS
         if set(re.findall(r'fact\("([^"]+)"\)', source)) <= shapes.keys()
     ]
-    assert sum(title.startswith("CVE-") for title in runnable) == 18
-    assert len(runnable) == 22
+    assert sum(title.startswith("CVE-") for title in runnable) == 20
+    assert len(runnable) == 24

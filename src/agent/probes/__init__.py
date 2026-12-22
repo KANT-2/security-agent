@@ -18,6 +18,7 @@ from agent.probes.probe import Probe
 from agent.probes.registry import PROBES, get_probe
 from agent.probes.samba_probe import SAMBA_MEANINGS
 from agent.probes.sshd_probe import SSHD_ALIASES
+from agent.probes.tomcat_probe import TOMCAT_MEANINGS
 
 __all__ = [
     "BIND_MEANINGS",
@@ -26,6 +27,7 @@ __all__ = [
     "PROBES",
     "SAMBA_MEANINGS",
     "SSHD_ALIASES",
+    "TOMCAT_MEANINGS",
     "FactCatalog",
     "FactError",
     "FactSpec",

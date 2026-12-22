@@ -26,6 +26,7 @@ from agent.probes import (
     NGINX_MEANINGS,
     SAMBA_MEANINGS,
     SSHD_ALIASES,
+    TOMCAT_MEANINGS,
     FactCatalog,
     FactError,
     FactSpec,
@@ -43,6 +44,7 @@ MEANINGS = {
     "samba": SAMBA_MEANINGS,
     "nginx": NGINX_MEANINGS,
     "bind": BIND_MEANINGS,
+    "tomcat": TOMCAT_MEANINGS,
 }
 
 

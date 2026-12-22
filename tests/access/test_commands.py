@@ -42,6 +42,7 @@ REVIEWED = {
     "file_status": "env",
     "samba_settings": "sh",
     "bind_settings": "sh",
+    "tomcat_files": "sh",
     "nginx_files": "sh",
     "service_status": "sh",
     "kernel_setting": "env",
