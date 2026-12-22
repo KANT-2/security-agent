@@ -1,24 +1,26 @@
 /*
- * Tokens. Colour carries meaning: alarm red only for "vulnerable" and for errors, form blue for
- * requests, choices and focus.
+ * Tokens. Colour carries meaning: alarm red only for "vulnerable" and for errors, form plum (the
+ * brand, deepened from the logo's pink petals) for requests, choices and focus. The logo's pink, and
+ * the apricot of the logo image, appear only as pale tints (sidebar, hover, the user's bubble), never
+ * as a status.
  */
 :root {
-  --paper: #f3f5f4;
-  --side: #f3f5f4;
-  --hover: #e6ebed;
-  --bubble: #e8eef3;
-  --surface: #ffffff;
-  --ink: #1c2733;
-  --ink-soft: #5a6672;
-  --rule: #d5dcdf;
-  --form: #2b5c8a;
-  --form-tint: #e9eff4;
+  --paper: #fbf4ee;
+  --side: #fdeee4;
+  --hover: #f7e3ef;
+  --bubble: #f8e6f0;
+  --surface: #fffcfa;
+  --ink: #2a1f25;
+  --ink-soft: #6b5960;
+  --rule: #e7dbd5;
+  --form: #7d2b60;
+  --form-tint: #f5e9f2;
   --alarm: #bf2f2a;
-  --alarm-tint: #fbecea;
+  --alarm-tint: #fde2dc;
   --sound: #2d7650;
   --sound-tint: #e7f2ec;
   --unsure: #8c5a00;
-  --unsure-tint: #f8efdc;
+  --unsure-tint: #fbefd0;
 
   --sans: 'IBM Plex Sans KR', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -27,6 +29,7 @@
   --step-1: 1.1875rem;
   --step-2: 1.4375rem;
   --column: 48rem;
+  --page: 56rem;
 
   font-family: var(--sans);
   font-size: 100%;
@@ -128,7 +131,7 @@ textarea {
 }
 
 .button-primary:hover:not(:disabled) {
-  background: #234d74;
+  background: #65224f;
 }
 
 .button-quiet {
@@ -275,7 +278,7 @@ textarea {
   flex: none;
 }
 
-/* The mark turning, while the agent works. Its colors go around with it. */
+/* The petals turning, while the agent works. */
 .logo-spin {
   animation: turn 1.8s linear infinite;
 }
@@ -304,55 +307,113 @@ textarea {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 16.5rem;
+  width: 17rem;
   border-right: 1px solid var(--rule);
   background: var(--side);
 }
 
+/* The brand: the square mark beside the name, as tall as the bar beside it. */
 .sidebar-top {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 0.65rem 0.6rem 0.4rem 1rem;
+  height: 3.75rem;
+  padding: 0 0.6rem 0 1rem;
 }
 
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 1.0625rem;
+  gap: 0.65rem;
+  font-size: 1.125rem;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
+/* A row of the sidebar: the pages, settings and the main conversation. */
 .new-chat {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  margin: 0.25rem 0.5rem 0.5rem;
-  padding: 0.5rem 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 0.55rem;
   background: transparent;
+  font-size: 0.9375rem;
   font-weight: 500;
+  line-height: 1.5;
   text-align: left;
   cursor: pointer;
+}
+
+.new-chat svg {
+  flex: none;
+  color: var(--ink-soft);
 }
 
 .new-chat:hover {
   background: var(--hover);
 }
 
+.new-chat[aria-current='page'] svg {
+  color: var(--form);
+}
+
+.sidebar-start {
+  display: grid;
+  flex: none;
+  gap: 0.25rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+/* The one prominent action: a raised button on the sidebar's ground. */
+.new-chat-primary {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(42 31 37 / 0.06);
+  font-weight: 600;
+}
+
+.new-chat-primary svg {
+  color: var(--form);
+}
+
+.new-chat-primary:hover {
+  border-color: color-mix(in srgb, var(--form) 30%, var(--rule));
+  background: var(--surface);
+}
+
+/* The administrator's pages: a compact group set apart from the action and the history. */
+.sidebar-pages {
+  display: grid;
+  flex: none;
+  gap: 0.0625rem;
+  margin: 0 0.75rem 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.sidebar-pages .new-chat {
+  padding: 0.32rem 0.5rem;
+  font-size: 0.9rem;
+}
+
 .conversations {
   flex: 1;
   overflow-y: auto;
-  padding: 0 0.5rem 1rem;
+  padding: 0.25rem 0.5rem 1rem;
 }
 
 .conversations h2 {
-  margin: 0.9rem 0.6rem 0.2rem;
+  margin: 0.85rem 0.8rem 0.2rem;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ink-soft);
 }
 
@@ -379,7 +440,7 @@ textarea {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
-  padding: 0.42rem 0.6rem;
+  padding: 0.42rem 0.6rem 0.42rem 0.8rem;
   color: inherit;
   font-size: 0.9rem;
   text-decoration: none;
@@ -427,19 +488,30 @@ textarea {
 }
 
 .conversations-empty {
-  padding: 0.75rem 0.6rem;
+  padding: 0.75rem 0.8rem;
   font-size: 0.875rem;
   color: var(--ink-soft);
 }
 
-.sidebar-settings {
-  margin-bottom: 0.5rem;
+/* The user's own things at the foot: settings, who is signed in, and how long conversations stay. */
+.sidebar-foot {
+  display: grid;
+  flex: none;
+  gap: 0.125rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.sidebar-foot .new-chat {
+  padding-left: 0.8rem;
+  font-size: 0.9rem;
 }
 
 .sidebar-note {
-  padding: 0.7rem 1rem;
-  border-top: 1px solid var(--rule);
+  margin-top: 0.4rem;
+  padding: 0 0.8rem;
   font-size: 0.75rem;
+  line-height: 1.55;
   color: var(--ink-soft);
 }
 
@@ -459,7 +531,7 @@ textarea {
   flex: none;
   align-items: center;
   gap: 0.25rem;
-  height: 3.25rem;
+  height: 3.75rem;
   padding: 0 0.75rem;
 }
 
@@ -508,6 +580,11 @@ textarea {
 
 /* Once drawn, a message far from view is neither laid out nor painted until it comes near again.
    Skipping contains its painting, so focus rings at its edge get room to show. */
+/* Continuing without answering: the words line up with the column, not the button's edge. */
+.thread-skip {
+  margin-left: -0.9rem;
+}
+
 .msg[data-settled] {
   content-visibility: auto;
   overflow-clip-margin: 0.5rem;
@@ -557,7 +634,7 @@ textarea {
   border: 1px solid var(--rule);
   border-radius: 50%;
   background: var(--surface);
-  box-shadow: 0 6px 24px rgb(28 39 51 / 0.12);
+  box-shadow: 0 6px 24px rgb(42 31 37 / 0.12);
   color: var(--ink);
   cursor: pointer;
   pointer-events: auto;
@@ -593,11 +670,11 @@ textarea {
   border: 1px solid var(--rule);
   border-radius: 1.5rem;
   background: var(--surface);
-  box-shadow: 0 6px 24px rgb(28 39 51 / 0.07);
+  box-shadow: 0 6px 24px rgb(42 31 37 / 0.07);
 }
 
 .composer:focus-within {
-  border-color: #9db0bf;
+  border-color: #c2aea6;
 }
 
 .composer textarea {
@@ -700,7 +777,7 @@ textarea {
   border: 1px solid var(--rule);
   border-radius: 0.9rem;
   background: var(--surface);
-  box-shadow: 0 14px 36px rgb(28 39 51 / 0.15);
+  box-shadow: 0 14px 36px rgb(42 31 37 / 0.15);
 }
 
 .model-menu-below {
@@ -823,7 +900,7 @@ textarea {
 
 .welcome-mark {
   align-self: center;
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
 }
 
 .welcome h1 {
@@ -842,27 +919,31 @@ textarea {
 }
 
 .suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
-  margin: 0.75rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.6rem;
+  margin: 1.5rem 0 0;
   padding: 0;
   list-style: none;
 }
 
 .suggestions button {
-  padding: 0.4rem 0.85rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.7rem 0.9rem;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: 0.8rem;
   background: var(--surface);
   color: var(--ink-soft);
   font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
   cursor: pointer;
 }
 
 .suggestions button:hover {
-  border-color: #9db0bf;
+  border-color: #c2aea6;
+  background: color-mix(in srgb, var(--paper) 55%, var(--surface));
   color: var(--ink);
 }
 
@@ -870,18 +951,23 @@ textarea {
 .account {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 0 0.5rem 0.5rem;
-  padding: 0.2rem 0.25rem 0.2rem 0.6rem;
-  font-size: 0.875rem;
+  gap: 0.6rem;
+  padding: 0.25rem 0 0.25rem 0.55rem;
+  font-size: 0.9rem;
+}
+
+.account-icon {
+  flex: none;
+  color: var(--ink-soft);
 }
 
 .account-login {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink-soft);
 }
 
 /* Development mode: nobody signs in, so the page says so (WEB-01). */
@@ -908,28 +994,34 @@ textarea {
 
 /* Signing in, up and setting up (WEB-01): one card in the middle of the page. */
 .auth {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  min-height: 100vh;
   min-height: 100dvh;
-  place-items: start center;
   padding: 3rem 1rem 4rem;
   background: var(--paper);
   color: var(--ink);
 }
 
 .auth-card {
-  width: min(100%, 28rem);
-  padding: 1.75rem 1.75rem 1.25rem;
+  width: min(100%, 27rem);
+  padding: 1.9rem 2rem 1.4rem;
   border: 1px solid var(--rule);
-  border-radius: 1rem;
+  border-radius: 1.1rem;
   background: var(--surface);
+  box-shadow: 0 1px 2px rgb(42 31 37 / 0.04), 0 12px 32px rgb(42 31 37 / 0.06);
 }
 
 .auth-wordmark {
-  margin-bottom: 1.25rem;
+  gap: 0.75rem;
+  font-size: 1.375rem;
 }
 
 .auth-card h1 {
-  margin-bottom: 0.75rem;
+  margin-bottom: 1.1rem;
   font-size: var(--step-2);
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -949,6 +1041,12 @@ textarea {
 .auth-form .form-actions,
 .auth-step .form-actions {
   margin-top: 0.25rem;
+}
+
+/* A form's only button spans the card; a pair (confirm, start again) stays side by side. */
+.auth-form .form-actions .button:only-child {
+  width: 100%;
+  min-height: 2.5rem;
 }
 
 .auth-step {
@@ -1048,11 +1146,75 @@ textarea {
   font-size: 0.9rem;
 }
 
-/* The users page (WEB-01). */
+/* The users page (WEB-01): who on the left, the actions on the right. The actions sit in columns
+   shared by every row, so the same button is in the same place on each. */
+.user-list {
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  column-gap: 0.4rem;
+}
+
+.user-row,
+.user-row > .server-head {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.user-row > .server-head {
+  gap: 0 0.4rem;
+}
+
+.user-row .server-id {
+  display: grid;
+  grid-column: 1;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 0 0.5rem;
+  align-items: center;
+  justify-items: start;
+  padding-right: 0.75rem;
+}
+
+.user-row .server-target {
+  grid-column: 1 / -1;
+  font-size: var(--step--1);
+}
+
 .user-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+}
+
+.user-actions .button {
+  white-space: nowrap;
+}
+
+.user-row > .user-note {
+  grid-column: 1 / -1;
+}
+
+/* Narrow: the actions under who, two equal columns, so the rows still match. */
+@container page (max-width: 40rem) {
+  .user-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .user-row {
+    display: block;
+  }
+
+  .user-row > .server-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    align-items: stretch;
+  }
+
+  .user-actions {
+    grid-template-columns: repeat(2, minmax(0, 10rem));
+    gap: 0.4rem;
+  }
 }
 
 .user-tag {
@@ -1064,7 +1226,7 @@ textarea {
 }
 
 .user-note {
-  margin-top: 0.4rem;
+  margin-top: 0.5rem;
 }
 
 .setup-code {
@@ -1610,29 +1772,67 @@ textarea {
 /* Servers: the registered ones, each with its connection test, and the form to add one. */
 .new-chat[aria-current='page'] {
   background: var(--hover);
+  font-weight: 600;
 }
 
+/* The administrator's pages and settings: a header, then the content, a little wider than a
+   conversation so the lists have room. */
 .page {
-  max-width: var(--column);
+  /* A size container, so the page's own width sets its layout (@container page below). This also
+     contains position: fixed descendants, so a popover inside a page is placed against the page. */
+  container: page / inline-size;
+  max-width: var(--page);
   margin: 0 auto;
-  padding: 1.5rem 1.5rem 4rem;
+  padding: 2.25rem 2rem 5rem;
+}
+
+.page-head {
+  margin-bottom: 2.25rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--rule);
 }
 
 .page h1 {
-  font-size: var(--step-2);
+  font-size: 1.75rem;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
 }
 
 .page h2 {
-  margin: 2rem 0 0.75rem;
+  margin: 2.75rem 0 0.75rem;
   font-size: var(--step-1);
   font-weight: 600;
 }
 
+/* The first heading after the page's header needs no more room above it. */
+.page-head + section > h2:first-child,
+.page-head + .page-card > h2:first-child {
+  margin-top: 0;
+}
+
 .page-lead {
-  margin-top: 0.4rem;
+  max-width: 40rem;
+  margin-top: 0.6rem;
   color: var(--ink-soft);
+  line-height: 1.7;
+}
+
+/* A part of a page set apart as its own card: a form, or a group of settings. */
+.page-card {
+  margin-top: 2.75rem;
+  padding: 1.4rem 1.5rem 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--paper) 65%, var(--surface));
+}
+
+.page-head + .page-card {
+  margin-top: 0;
+}
+
+.page .page-card > h2:first-child {
+  margin-top: 0;
 }
 
 .page-note {
@@ -1654,6 +1854,7 @@ textarea {
   padding: 0.9rem 1rem;
   border: 1px solid var(--rule);
   border-radius: 12px;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -1856,8 +2057,9 @@ textarea {
 
 .server-key summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0 0.35rem;
   width: fit-content;
   font-weight: 500;
   color: var(--ink-soft);
@@ -1879,6 +2081,12 @@ textarea {
 }
 
 /* The two lists of checks, and the servers one in use is turned off on (SRV-04). */
+/* A section's own lead keeps a reading measure, as the page's does. */
+.check-list-lead,
+.classification-order {
+  max-width: 44rem;
+}
+
 .check-list-lead {
   margin: -0.4rem 0 0.8rem;
 }
@@ -2136,6 +2344,16 @@ textarea {
   margin-top: 1.1rem;
 }
 
+.register .setup {
+  margin-bottom: 1.25rem;
+}
+
+/* Registering keeps a form's measure, though the card is as wide as the page. */
+.register .setup,
+.register .server-form {
+  max-width: 40rem;
+}
+
 .offer-list {
   display: grid;
   gap: 0.45rem;
@@ -2219,7 +2437,7 @@ textarea {
     inset: 0 auto 0 0;
     z-index: 20;
     width: min(18rem, 85vw);
-    box-shadow: 0 0 32px rgb(28 39 51 / 0.2);
+    box-shadow: 0 0 32px rgb(42 31 37 / 0.2);
   }
 
   .sidebar-backdrop {
@@ -2227,13 +2445,34 @@ textarea {
     position: fixed;
     inset: 0;
     z-index: 19;
-    background: rgb(28 39 51 / 0.3);
+    background: rgb(42 31 37 / 0.3);
   }
 
   .thread,
   .welcome {
     padding-right: 1rem;
     padding-left: 1rem;
+  }
+
+  .page {
+    padding: 1.25rem 1rem 4rem;
+  }
+
+  .page-head {
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.25rem;
+  }
+
+  .page h1 {
+    font-size: var(--step-2);
+  }
+
+  .page-lead {
+    font-size: 0.9375rem;
+  }
+
+  .page-card {
+    padding: 1.1rem 1rem 1.2rem;
   }
 
   .dock {
@@ -2260,6 +2499,16 @@ textarea {
 
   .host-key {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The sudo rules' two states wrap under the title instead of breaking it. */
+  .server-key summary {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .server-key summary .server-helper-state {
+    grid-column: 3;
   }
 }
 
@@ -2404,7 +2653,7 @@ textarea {
   margin-bottom: 0.6rem;
 }
 
-/* A row as a card. The left edge is blue when an administrator decided, amber when a person should look. */
+/* A row as a card. The left edge is plum when an administrator decided, amber when a person should look. */
 .classification-row {
   --accent: transparent;
   padding: 0.8rem 0.95rem 0.65rem 1.1rem;
@@ -2415,7 +2664,7 @@ textarea {
   --accent: var(--form);
 }
 
-/* Same specificity, later: amber wins over blue on a decided row whose data changed. */
+/* Same specificity, later: amber wins over plum on a decided row whose data changed. */
 .classification-row[data-attention] {
   --accent: var(--unsure);
 }
@@ -2424,7 +2673,7 @@ textarea {
 .classification-row:has(> .classification-details[open]) {
   box-shadow:
     inset 3px 0 0 var(--accent),
-    0 6px 24px rgb(28 39 51 / 0.07);
+    0 6px 24px rgb(42 31 37 / 0.07);
 }
 
 .classification-row .server-id {
@@ -2479,7 +2728,7 @@ textarea {
   color: var(--ink-soft);
 }
 
-/* Blue: an administrator's choice. */
+/* Plum: an administrator's choice. */
 .classification-status-decided {
   background: var(--form-tint);
   color: var(--form);

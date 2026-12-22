@@ -49,7 +49,7 @@ export function Welcome({ models, admin = true, choice, onChoice, onStart }: Pro
 
   return (
     <div className="welcome">
-      <Logo size={44} className="welcome-mark" />
+      <Logo size={60} className="welcome-mark" />
       <h1>{t('welcome.title')}</h1>
       <p className="welcome-servers">
         {servers.isSuccess &&

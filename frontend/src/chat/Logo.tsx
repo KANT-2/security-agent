@@ -6,9 +6,9 @@ interface Props {
 }
 
 /**
- * The mark of vuln-agent: an iris closing on a small opening, its pinks going around.
- * The drawing is public/logo.svg, also the favicon. It is decoration: a name or a status is
- * always beside it.
+ * The mark of vuln-agent: six soft pink petals turning like a pinwheel, the pattern of the logo
+ * image without its apricot ground. The drawing is public/logo.svg, also the favicon. While the
+ * agent works the petals turn. It is decoration: a name or a status is always beside it.
  */
 export function Logo({ size = 20, spinning = false, className }: Props) {
   const classes = ['logo', spinning && 'logo-spin', className].filter(Boolean).join(' ')

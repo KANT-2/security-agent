@@ -42,9 +42,11 @@ export function SettingsPage() {
   const noUser = settings.error instanceof ApiError && settings.error.status === 404
   return (
     <div className="page">
-      <h1>{t('settings.title')}</h1>
-      <p className="page-lead">{t('settings.lead')}</p>
-      <section aria-labelledby="settings-results">
+      <div className="page-head">
+        <h1>{t('settings.title')}</h1>
+        <p className="page-lead">{t('settings.lead')}</p>
+      </div>
+      <section className="page-card" aria-labelledby="settings-results">
         <h2 id="settings-results">{t('settings.results.title')}</h2>
         {settings.isPending && <p className="page-note">{t('settings.loading')}</p>}
         {noUser && <p className="page-note">{t('settings.noUser')}</p>}

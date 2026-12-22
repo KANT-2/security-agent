@@ -17,8 +17,10 @@ export function SuppressionsPage() {
   const notice = (list: 'inForce' | 'open') => (said?.list === list ? said.text : null)
   return (
     <div className="page">
-      <h1>{t('suppressions.title')}</h1>
-      <p className="page-lead">{t('suppressions.lead')}</p>
+      <div className="page-head">
+        <h1>{t('suppressions.title')}</h1>
+        <p className="page-lead">{t('suppressions.lead')}</p>
+      </div>
       <InForceList notice={notice('inForce')} onDecided={(text) => setSaid({ list: 'inForce', text })} />
       <OpenResultList notice={notice('open')} onDecided={(text) => setSaid({ list: 'open', text })} />
     </div>

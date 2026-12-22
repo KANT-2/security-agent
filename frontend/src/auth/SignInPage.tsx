@@ -40,11 +40,11 @@ export function SignInPage() {
 
   return (
     <main className="auth">
+      <p className="wordmark auth-wordmark">
+        <Logo size={40} />
+        {t('app.name')}
+      </p>
       <div className="auth-card">
-        <p className="wordmark auth-wordmark">
-          <Logo size={26} />
-          {t('app.name')}
-        </p>
         <h1>{t(TITLES[screen])}</h1>
         {screen === 'sign-in' ? <SignInForm /> : <NewCredentials key={screen} mode={screen} onSignIn={() => show('sign-in')} />}
         <nav className="auth-links" aria-label={t('auth.otherScreens')}>

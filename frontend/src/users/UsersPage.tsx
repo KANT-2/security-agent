@@ -46,8 +46,10 @@ export function UsersPage({ me }: { me: string | null }) {
   const setUpAddress = `${window.location.origin}${window.location.pathname}#/set-up`
   return (
     <div className="page">
-      <h1>{t('users.title')}</h1>
-      <p className="page-lead">{t('users.lead')}</p>
+      <div className="page-head">
+        <h1>{t('users.title')}</h1>
+        <p className="page-lead">{t('users.lead')}</p>
+      </div>
       {setup && (
         <section className="setup-code" aria-labelledby="setup-code-title" role="status">
           <h2 id="setup-code-title">{t('users.setupCode.title', { login: setup.login })}</h2>
