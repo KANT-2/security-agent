@@ -125,6 +125,19 @@ class AdvisoryStore:
             _advisory(record, osv_ecosystem, package, data) for record, osv_ecosystem, data in rows
         ]
 
+    def package_names(self, ecosystem: str) -> list[str]:
+        """The names of every package an ecosystem has records of, in order, each once.
+
+        One query that reads the package index alone, not the records: Maven's ten thousand or so
+        names take milliseconds.
+        """
+        with self._read() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT package FROM advisories WHERE ecosystem = ? ORDER BY package",
+                (ecosystem,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
     def names(self, record: str) -> bool:
         """Whether a record kept has this id, or names it as an alias, in any release.
 
@@ -234,6 +247,8 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
         "malicious": advisory.malicious,
         "published": advisory.published.isoformat() if advisory.published else None,
     }
+    if advisory.releases:
+        data["releases"] = list(advisory.releases)
     package = get_ecosystem(advisory.ecosystem).normalize(advisory.package)
     return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
 
@@ -250,6 +265,7 @@ def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advis
         fields["summary"],
         fields["malicious"],
         published=_published(fields.get("published")),
+        releases=tuple(fields.get("releases", ())),
     )
 
 

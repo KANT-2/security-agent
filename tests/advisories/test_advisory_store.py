@@ -1,4 +1,7 @@
 import asyncio
+import sqlite3
+import time
+from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
@@ -150,3 +153,28 @@ def test_records_are_found_by_their_id_or_an_alias_in_any_release(store):
     known = ["DEBIAN-CVE-1", "CVE-1", "DSA-1", "CVE-3", "CVE-4"]
     unknown = ["CVE-2", "CVE-5", "CVE", "cve-1", "%", 'CVE-3", "CVE-4', ""]
     assert [each for each in known + unknown if store.names(each)] == known
+
+
+def test_package_names_of_an_ecosystem_are_listed_once_each(store):
+    """The Maven groupId lookup (#13) reads them once a match, from the package index alone."""
+    records = [
+        advisory(f"GHSA-{n}", "Maven", f"org.group{n % 5000}:artifact{n % 5000}", "2.0")
+        for n in range(10_000)
+    ]
+    asyncio.run(store.replace("Maven", stream(*records), UPDATED))
+    asyncio.run(store.replace("npm", stream(advisory("GHSA-x", "npm", "lodash")), UPDATED))
+    started = time.perf_counter()
+    names = store.package_names("Maven")
+    took = time.perf_counter() - started
+    assert len(names) == 5000
+    assert names == sorted(set(names))
+    assert "lodash" not in names
+    assert store.package_names("PyPI") == []
+    assert took < 1
+    with closing(sqlite3.connect(store.path)) as connection:
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN SELECT DISTINCT package FROM advisories WHERE ecosystem = ?"
+            " ORDER BY package",
+            ("Maven",),
+        ).fetchall()
+    assert any("COVERING INDEX advisories_package" in row[-1] for row in plan)

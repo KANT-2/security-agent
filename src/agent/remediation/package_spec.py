@@ -23,6 +23,12 @@ _COMPOSER = (
 _NUGET = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
 _GO = (re.compile(r"[A-Za-z0-9][A-Za-z0-9._~+/-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
 _CRATE = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
+# groupId:artifactId. Maven has no command that installs a library on a server, so no command is
+# made: a name that passes is only told apart from one with characters no command may get.
+_MAVEN = (
+    re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*"),
+    re.compile(r"[A-Za-z0-9._+~-]+"),
+)
 _PATTERNS = {
     "Debian": _DEB,
     "Ubuntu": _DEB,
@@ -39,6 +45,7 @@ _PATTERNS = {
     "NuGet": _NUGET,
     "Go": _GO,
     "crates.io": _CRATE,
+    "Maven": _MAVEN,
 }
 
 

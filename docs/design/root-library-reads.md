@@ -29,6 +29,7 @@
 | npm | `package.json`의 내용 | 내용 |
 | Packagist | `vendor/composer/installed.json`의 내용 | 내용 |
 | NuGet | `*.deps.json`의 내용 | 내용 |
+| Maven | jar, war, ear의 이름 목록과 그 안의 `pom.properties`, 안쪽 jar에 든 `pom.properties`의 이름(2026-12-22 정함) | 내용 |
 | 컨테이너 안의 배포판 패키지 | dpkg의 `status`, rpm DB, apk의 `installed`의 내용. 위치는 이미지 레이어와 컨테이너마다 다르다 | 내용. 경로를 미리 알 수 없다 |
 
 결정 3을 지키면 root로 읽을 수 있는 것은 PyPI와 RubyGems뿐이다.
@@ -52,11 +53,11 @@ scan ALL=(root) NOPASSWD: /usr/bin/find /home -xdev -name \*.gemspec -path \*/sp
 - 점검 계정으로 먼저 찾고, 읽을 수 없는 디렉터리가 있던 위치만 root로 다시 찾는다. 규칙이 있는지는 지금처럼 `sudo -n -l <명령>`으로 묻는다.
 - 모든 점검이 라이브러리를 찾으므로 sshd 설정처럼 **계속**과 **거부** 중에서만 고른다. 서버 화면의 **sudo 규칙**에서 정한다.
 - 경로(다른 사용자의 홈 아래 폴더 이름)는 지금처럼 라이브러리의 위치로 스냅숏에 남는다. 내용은 없다.
-- npm, Packagist, NuGet은 그대로 `확인 불가`다. 이유에 "root로는 이름만 찾으므로 내용이 필요한 npm, PHP, .NET 라이브러리는 점검하지 못했다"를 더한다.
+- npm, Packagist, NuGet, Maven은 그대로 `확인 불가`다. 이유에 "root로는 이름만 찾으므로 내용이 필요한 npm, PHP, .NET, Java 라이브러리는 점검하지 못했다"를 더한다.
 
 ### 나. 관리자가 점검 계정에 읽기 권한을 준다 (ACL)
 
-에이전트가 읽지 못한 디렉터리마다 `setfacl -R -m u:scan:rX <디렉터리>`를 출력하고, 관리자가 검토해 서버에서 실행한다. root 권한을 더하지 않고, 지금의 탐색이 npm, PHP, .NET까지 그대로 읽는다.
+에이전트가 읽지 못한 디렉터리마다 `setfacl -R -m u:scan:rX <디렉터리>`를 출력하고, 관리자가 검토해 서버에서 실행한다. root 권한을 더하지 않고, 지금의 탐색이 npm, PHP, .NET, Java까지 그대로 읽는다.
 
 - 읽을 수 없는 디렉터리는 대개 홈 전체(`/home/alice`)다. 그 안의 어디에 라이브러리가 있는지는 읽기 전에 모르므로, 권한도 홈 전체에 주게 된다. 그러면 점검 계정이 `.env`, 키, 메일까지 읽을 수 있고, 점검 계정의 키가 새면 그 내용도 샌다.
 - 그래서 에이전트가 기본으로 내놓지는 않고, 관리자가 라이브러리 폴더를 알 때 그 폴더에만 주도록 안내하는 데 그친다 **(제안)**.
@@ -98,7 +99,7 @@ scan ALL=(root) NOPASSWD: /usr/bin/podman ps --all --no-trunc --format\={{.ID}}|
 ## 정할 것
 
 1. 가(root로 이름만 찾기)를 받을지. 받으면 PyPI와 RubyGems만 읽을 수 없는 폴더 안까지 찾는다.
-2. 읽을 수 없는 폴더 안의 npm, PHP, .NET을 `확인 불가`로 둘지, 나(ACL 안내)를 함께 둘지.
+2. 읽을 수 없는 폴더 안의 npm, PHP, .NET, Java를 `확인 불가`로 둘지, 나(ACL 안내)를 함께 둘지.
 3. 라(컨테이너 목록)를 받을지, 어느 런타임까지 넣을지(Docker, Podman, containerd).
 4. 컨테이너 안은 점검하지 않는 것으로 정할지.
 5. 가와 라의 허락을 **계속**과 **거부**로만 받을지(sshd 설정과 같게).

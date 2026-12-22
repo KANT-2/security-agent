@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. 2026-12-22에 Go와 Rust 프로그램을 더했다. Java, 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
+| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. 2026-12-22에 Go와 Rust 프로그램, Java 라이브러리를 더했다(#13). 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [VUL-04](../requirements/VUL-04-library-matching.md), [VUL-05](../requirements/VUL-05-malicious-packages.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [SEC-03](../requirements/SEC-03-no-attacks-or-load.md) |
 
 ## 흐름
@@ -104,14 +104,14 @@ OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴�
 
 ## 언어별 라이브러리
 
-Python, npm, Ruby, PHP, .NET 라이브러리와 Go, Rust 프로그램은 서버의 탐색 위치(`Server.library_roots`, 기본은 `/opt`, `/srv`, `/var/www`, `/home`, `/usr/local`, `/usr/lib`)에서 찾는다. pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo, rustc와 찾은 프로그램은 실행하지 않는다 (VUL-03). Ruby, PHP, .NET은 2026-12-20에, Go와 Rust는 2026-12-22에 더했다.
+Python, npm, Ruby, PHP, .NET, Java 라이브러리와 Go, Rust 프로그램은 서버의 탐색 위치(`Server.library_roots`, 기본은 `/opt`, `/srv`, `/var/www`, `/home`, `/usr/local`, `/usr/lib`)에서 찾는다. pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo, rustc, java, mvn과 찾은 프로그램은 실행하지 않는다 (VUL-03). Ruby, PHP, .NET은 2026-12-20에, Go, Rust, Java는 2026-12-22에 더했다.
 
 ### 탐색
 
 - 생태계마다 탐색 위치에서 `find`를 한 번씩 돌린다. 위치 아래에 따로 마운트된 로컬 파일 시스템도 찾는다.
 - 네트워크 드라이브(nfs, cifs, sshfs 등)는 `/proc/mounts`의 파일 시스템 종류로 가려 건너뛴다. 이는 `find -fstype`을 쓰지 않으려는 것이다. busybox의 find에는 그 옵션이 없다. 건너뛴 드라이브는 "점검하지 않은 것"에 나온다.
-- `nice -n 19`, `ionice -c 3`으로 낮은 우선순위로 돌리고, `timeout`으로 끊는다. Python과 npm은 각각 5분이다 (2026-12-17 정함). Ruby, PHP, .NET도 각각 5분으로 두었다 **(제안)**. Go와 Rust는 함께 5분이다 (2026-12-22 정함). 위치마다 끝나면 표시를 출력한다. 그래서 시간이 다 되었을 때 어느 위치를 다 못 봤는지 알고, 찾은 것은 그대로 쓴다.
-- 여섯 탐색은 차례로 돈다. 탐색 위치를 여섯 번 훑고, 모두 시간을 다 쓰면 30분이 걸린다. 한 번 훑으며 모든 생태계를 함께 찾으면 디스크를 덜 읽지만, 생태계마다 명령과 시간 제한을 나눈 지금 구조를 바꿔야 한다 (정하지 않음).
+- `nice -n 19`, `ionice -c 3`으로 낮은 우선순위로 돌리고, `timeout`으로 끊는다. Python과 npm은 각각 5분이다 (2026-12-17 정함). Ruby, PHP, .NET도 각각 5분으로 두었다 **(제안)**. Go와 Rust는 함께 5분이고, Java도 5분이다 (2026-12-22 정함). 위치마다 끝나면 표시를 출력한다. 그래서 시간이 다 되었을 때 어느 위치를 다 못 봤는지 알고, 찾은 것은 그대로 쓴다.
+- 일곱 탐색은 차례로 돈다. 탐색 위치를 일곱 번 훑고, 모두 시간을 다 쓰면 35분이 걸린다. 한 번 훑으며 모든 생태계를 함께 찾으면 디스크를 덜 읽지만, 생태계마다 명령과 시간 제한을 나눈 지금 구조를 바꿔야 한다 (정하지 않음).
 - 읽을 수 없는 디렉터리(다른 사용자의 홈 등)는 `확인 불가 (permission denied)`다. 디렉터리 이름(10개까지, 나머지는 개수)과 함께 "the scan account may not read …, so libraries there are not checked"라는 이유를 보인다. 그 안에 라이브러리가 있을 수 있어서 "점검하지 않은 것"으로 옮기지 않았다 (2026-12-17 정함). 탐색 중에 지워진 파일은 문제로 보지 않는다.
 - 탐색 위치는 서버 등록에서만 오고, 스크립트의 인자로 넘어간다. 절대 경로가 아니면 명령을 만들지 않는다. `-delete` 같은 값을 `find`가 동작으로 받지 않게 하기 위해서다.
 - 폴더 이름은 서버에 계정이 있는 사람이면 누구나 정할 수 있다. 줄바꿈이나 구분 문자가 든 이름은 탐색 출력의 다른 줄로 보일 수 있으므로, `find`가 이름에 제어 문자가 있는 폴더에 들어가지 않고 이름 없이 `#skipped`만 내보낸다. 찾는 이름의 파일도 같다. 마운트 지점의 이름도 같다. 몇 개를 건너뛰었는지 `확인 불가`로 보인다 (SEC-06).
@@ -124,6 +124,7 @@ Python, npm, Ruby, PHP, .NET 라이브러리와 Go, Rust 프로그램은 서버�
 | RubyGems | `specifications/*.gemspec`, `specifications/default/*.gemspec` 파일의 이름. 내용은 읽지 않는다 | `nokogiri-1.15.4-x86_64-linux.gemspec`의 이름에서. 이름에 `-`와 숫자가 들 수 있어서, `-` 뒤의 조각 중 처음으로 버전 꼴이면서 뒤가 비었거나 글자로 시작하는(플랫폼) 것을 버전으로 본다. 플랫폼은 뺀다 | `/usr/share/rubygems-integration`, `/usr/lib/<아키텍처>/rubygems-integration`(Debian, Ubuntu의 `ruby-*`), `/usr/share/gems`(Red Hat의 `rubygem-*`), `/usr/lib64/ruby`(SUSE)는 뺀다. `/usr/lib/ruby` 아래(Debian, Ubuntu, Alpine의 Ruby가 가진 gem)는 `cache/<이름>.gem`이 있을 때만 넣는다 |
 | Packagist | 프로젝트마다 `vendor/composer/installed.json` | 내용에서 패키지마다 `name`, `version`만 꺼내고 나머지는 버린다 (CHK-06). Composer 2의 `{"packages": [...]}`와 Composer 1의 목록을 모두 읽는다 | `/usr/share` 아래는 뺀다 |
 | NuGet | `*.deps.json` | 내용의 `libraries`에서 `type`이 `package`인 항목의 `이름/버전` 키만 꺼낸다. `runtimepack`(자체 포함 앱이 싣고 다니는 런타임)은 앞의 `runtimepack.`을 떼고 넣는다 **(제안)**. `project`, `reference`, `referenceassembly`는 패키지가 아니라서 뺀다 | `/usr/lib/dotnet`(Ubuntu, Alpine), `/usr/lib64/dotnet`(Red Hat), `/usr/share/dotnet`(Microsoft 저장소의 패키지)는 뺀다 |
+| Maven | `*.jar`, `*.war`, `*.ear` 파일의 이름 목록과, 그 안의 `META-INF/maven/<groupId>/<artifactId>/pom.properties`, 안쪽 jar에 든 `pom.properties`의 이름. 압축은 풀지 않는다 (2026-12-22 정함) | 아래 [Java](#java) | `/usr/share/java`, `/usr/share/maven-repo`(Debian의 `lib*-java`), `/usr/lib/jvm`(JDK)은 뺀다 (2026-12-22 정함) |
 
 - 내용을 읽는 `package.json`, `installed.json`, `deps.json`은 한 파일에 1MiB까지만 읽는다. 잘렸거나 JSON으로 읽을 수 없는 파일은 개수를 `확인 불가`로 보인다. 패키지가 수백 개인 Composer 프로젝트의 `installed.json`은 1MiB를 넘을 수 있고, 그런 프로젝트는 `확인 불가`가 된다.
 - 위치는 패키지가 있는 폴더다. `site-packages`, `node_modules`, gem 홈(`specifications`가 든 폴더, 예: `vendor/bundle/ruby/3.2.0`), Composer의 `vendor`, `deps.json`이 든 앱 폴더다. 같은 라이브러리가 여러 곳에 있으면 각각 보고한다 (VUL-04).
@@ -168,6 +169,31 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 
 2026-12-22에 진짜 프로그램으로 확인했다. Go 1.26으로 amd64, 386, arm64, s390x, PIE, 심볼을 지운 것을 빌드해 `go version -m`과 같은 모듈이 나왔고, `cargo auditable` 0.7.8로 빌드한 것에서 크레이트를 찾았다. Debian의 dash와 mawk, Alpine의 busybox로 돌려도 결과가 같았다.
 
+### Java
+
+2026-12-22에 #13 담당자가 정한 것은 다음과 같다.
+
+- 압축 파일(jar, war, ear)의 이름 목록과 그 안의 `META-INF/maven/*/*/pom.properties`는 읽어도 된다. 압축을 디스크에 풀거나 임시 파일을 만들지 않고, java와 mvn을 실행하지 않고, root로 실행하지 않는다.
+- 압축이 있는데 쓸 수 있는 `unzip`이 없으면 `확인 불가`다. "점검하지 않은 것"이 아니다. 이유에 "unzip is not installed, so N Java archives were not read, and libraries in them are not checked"처럼 까닭과 개수를 적는다. 압축이 없는 서버에는 이 확인 불가가 나오지 않는다.
+- 안쪽 jar(fat jar의 `BOOT-INF/lib`, war의 `WEB-INF/lib`, ear 안의 jar)는 파일 이름에서 artifactId와 버전을 안다. groupId는 안쪽 jar에 적힌 것을 쓰고, 적혀 있지 않으면 OSV Maven 자료에서 찾는다(아래 [대조](#대조-1)). 이를 위해 안쪽 jar의 내용을 한 번 읽어도 된다.
+- 시간 제한은 5분이다. `/usr/share/java`, `/usr/share/maven-repo`, `/usr/lib/jvm`은 뺀다. 버전은 Maven의 `ComparableVersion`으로 비교한다.
+
+만든 방법이다.
+
+- 명령은 `find_java_packages` 하나다. `find`로 `*.jar`, `*.war`, `*.ear`를 찾고, 파일마다 한 번 열어 둔 뒤 `unzip -l /dev/fd/3`(zip 끝의 중앙 디렉터리에 든 이름 목록)을 읽는다. 목록에 `META-INF/maven/<groupId>/<artifactId>/pom.properties`가 있으면 `unzip -p /dev/fd/3 <그 이름>`으로 그 파일만 표준 출력으로 읽는다. 안쪽 jar도 아래처럼 하나씩 `unzip -p`로 읽는다. 쓰는 `unzip` 옵션은 이 둘뿐이다. `unzip`에 경로 대신 열어 둔 파일을 주는 까닭은 둘이다. 목록을 읽는 동안 누가 그 경로를 이름 붙인 파이프로 바꿔도 `unzip -p`가 5분 제한까지 기다리지 않는다. 경로에 든 `[`, `]`, `*`, `?`를 Info-ZIP `unzip`이 와일드카드로 읽지도 않는다. 그래서 이런 경로의 압축도 그대로 읽는다. Info-ZIP과 busybox의 `unzip`은 `-l`의 출력 모양이 같아서 둘 다 읽는다. busybox 1.25 전에는 이름 위의 줄표 줄이 공백으로 시작하는데 그것도 읽는다. busybox에는 `-Z1`이 없어서 쓰지 않았다 **(제안)**. busybox는 실제 서버로 시험하지 않았다.
+- `pom.properties`는 64KiB까지 읽고 **(제안)**, 서버의 awk에서 `groupId`, `artifactId`, `version` 세 키의 값만 꺼낸다. 다른 줄(비밀번호 같은 값이 있을 수 있다)은 서버에서 버린다 (CHK-06, SEC-04). 값은 글자, 숫자, `._+~-`만 받고 200자까지다 **(제안)**. `${project.version}`처럼 채워지지 않은 값은 버린다. 같은 키가 여러 번 나오면 `java.util.Properties`처럼 마지막 값을 쓰고, 마지막 값을 버리면 그 키는 없다. 64KiB 안에 세 키가 다 없으면 그 압축은 읽지 못한 것으로 센다. 그룹이나 아티팩트 이름에 글자, 숫자, `._-` 말고 다른 글자가 든 `pom.properties` 경로는 읽지 않고 `#skipped`로 센다. 셰이드한 jar에 든 여러 `pom.properties`도 하나씩 읽는다.
+- 압축 안 이름이 `.jar`로 끝나면 안쪽 jar다. 파일 이름(`log4j-core-2.14.1.jar`)에서 `-`로 나눈 조각 중 마지막으로 점이 든 숫자 조각(없으면 숫자로 시작하는 마지막 조각)부터 버전으로 보고, 그 바로 앞의 숫자 조각(`[0-9][0-9.]*`)도 버전에 넣는다(`foo-2.0.0-20230101.123456-1.jar`는 `foo`, `2.0.0-20230101.123456-1`). 앞은 artifactId로 본다(`log4j-core`, `2.14.1`). 숫자 조각이 없으면 `r09` 같은 조각부터 버전이다(`guava-r09.jar`). `-linux-x86_64` 같은 플랫폼 꼬리와 `-jdk15` 같은 JDK 꼬리는 뗀다 **(제안)**. Maven Central에는 json-lib 2.4가 `json-lib-2.4-jdk15.jar`로만 있어서, 꼬리를 떼지 않으면 버전이 `2.4-jdk15`가 되어 `2.4`까지 해당하는 기록을 놓친다. 위치는 `<바깥 파일>!/<안쪽 경로>`다(`/srv/shop/shop.jar!/BOOT-INF/lib/log4j-core-2.14.1.jar`).
+- 안쪽 jar의 groupId는 안쪽 jar에 든 `META-INF/maven/<groupId>/<artifactId>/pom.properties`라는 이름에서 안다. zip은 안에 든 파일의 이름을 압축하지 않고 그대로 적어 두므로, 안쪽 jar를 다시 풀지 않아도 이름이 보인다. 안쪽 jar마다 `unzip -p /dev/fd/3 <그 이름>`으로 표준 출력으로 읽고, 서버의 `grep -a -o`에서 이 이름만 남긴다. 디스크에 쓰지 않고, 안쪽 `pom.properties`의 내용은 읽지 않는다. 그 jar의 파일 이름에서 안 artifactId에 groupId가 하나만 적혀 있으면 `groupId:artifactId`로 부르고, 없거나 여럿이면 artifactId로만 부른다 **(제안)**.
+- 안쪽 jar를 한꺼번에 읽지 않고 하나씩 읽는 까닭: 한 jar에 적힌 groupId를 다른 jar에 쓰면 안 된다. OkHttp 2(`com.squareup.okhttp`)와 4(`com.squareup.okhttp3`)는 artifactId가 같고, groupId가 적혀 있지 않은 `okhttp-4.9.1.jar`를 옆에 있는 OkHttp 2의 이름으로 부르면 맞는 기록이 없어서 취약한 것을 말없이 지나친다 (CHK-04). Jackson 2와 3처럼 groupId가 다른 두 판을 함께 싣는 앱도 각각 판정한다.
+- 이름에 `*`, `?`, `[`, `]`, `\`가 있거나 `-`로 시작하는 안쪽 jar는 `unzip`이 와일드카드나 옵션으로 읽을 수 있어서 groupId를 찾지 않고 파일 이름으로만 안다. 파일 이름이 artifactId와 `-`로 시작하는 것만, groupId는 200자까지, jar마다 10개까지 출력한다 **(제안)**. 셰이드한 다른 라이브러리의 이름은 출력하지 않는다.
+- 안쪽 jar를 읽는 비용: 안쪽 jar는 모두 끝까지 읽는다. jar 140개가 든 128MB fat jar 하나에 1.5초쯤 걸렸다(2026-12-22 실측, 클라우드 컨테이너). `grep`은 한 줄을 메모리에 담으므로, 같은 글자 수 GB를 압축한 jar가 서버의 메모리를 쓰지 못하게 `ulimit -v`로 256MiB까지만 준다 **(제안)**. 넘으면 그 안쪽 jar의 groupId만 모르고, 나머지는 그대로 찾는다. 읽는 크기에는 상한이 없다. 풀면 수십 GB가 되는 안쪽 jar가 있으면 5분 제한에 걸리고, 못 본 위치는 `확인 불가`로 보인다.
+- 바깥 jar에 `pom.properties`가 없으면(Gradle로 빌드한 jar 등) 바깥 jar도 파일 이름으로 안쪽 jar처럼 다룬다 **(제안, 정하지 않음)**. 펼친 war의 `WEB-INF/lib/*.jar`가 여기에 든다. Spring Framework처럼 Gradle로 빌드한 라이브러리는 `pom.properties`가 없어서, 이것이 없으면 펼친 war의 `spring-beans-5.3.17.jar`를 놓친다. 회사 안에서 만든 모듈의 이름이 `main`, `cli`, `common`처럼 흔한 낱말이면 남의 패키지와 이름이 같을 수 있다. 그래서 파일 이름으로만 아는 jar는 배포된 버전일 때만 취약하다고 보고한다(아래 [대조](#대조-1)).
+- 한 압축에서 안쪽 jar와 `pom.properties`는 합쳐 1,000개까지 본다 **(제안)**. 건너뛴 이름도 이 수에 든다. 클래스 파일 같은 다른 이름은 세지 않는다. 넘으면 그 압축은 "N Java archives hold more than 1000 libraries, and the rest are not checked"라는 `확인 불가`다.
+- 열 수 없는 압축, 깨진 압축, 암호가 걸린 `pom.properties`, 세 키가 64KiB 뒤에 있는 `pom.properties`, 이름이 하나도 없는 빈 zip은 읽지 못한 것으로 세어 "N Java archives could not be read"라는 `확인 불가`다. 빈 zip을 이렇게 세는 것은 Info-ZIP이 빈 zip을 오류로 보기 때문이다 **(제안)**. Info-ZIP `unzip`은 암호를 표준 입력이 아니라 터미널에서 묻는데, 점검의 SSH 실행에는 터미널이 없어서 그 항목을 건너뛰고 바로 끝난다. 표준 입력도 `/dev/null`로 둔다. 점검이 SSH 세션에 터미널을 요청하면 이런 압축에서 5분 제한까지 기다리게 되므로, 이 탐색은 터미널 없이 실행해야 한다.
+- 안쪽 이름에 제어 문자, ASCII 밖 글자, `^`(Info-ZIP이 제어 문자를 보이는 꼴), `?`(Fedora와 busybox의 `unzip`이 그런 글자를 보이는 꼴)가 들거나 1,000자를 넘으면 **(제안)** 그 이름만 건너뛰고 센다 (SEC-06). 서버의 출력에서 한 압축의 경로가 쓸 수 없는 글자를 담고 있으면 그 압축은 줄 수와 상관없이 한 번만 센다.
+- 서버를 떠나는 것은 압축 경로, 안쪽 jar의 이름, 세 키의 값, 안쪽 jar에 적힌 그 jar의 groupId와 artifactId, 압축마다 읽은 결과(`listed`, `cut`, `unreadable`, `nounzip`)뿐이다.
+- ear 안의 war 안에 든 jar처럼 두 겹 안쪽은 읽지 않는다. 안쪽 압축을 풀어야 하기 때문이다. 이름을 바꿨거나 이름에 버전이 없는 안쪽 jar, 셰이드하면서 `pom.properties`를 지운 라이브러리도 놓친다. JDK 자체의 취약점은 이 방법으로 찾지 못한다.
+
 ### 대조
 
 - PyPI는 PEP 440(`packaging.version`), npm은 SemVer 2.0으로 비교한다.
@@ -175,27 +201,15 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 - Packagist는 Composer의 규칙으로 비교한다. `VersionParser::normalize`처럼 앞의 `v`를 떼고 숫자 네 개와 안정도로 바꾼 뒤(`v5.4` → `5.4.0.0`, `1.0.0RC1` → `1.0.0.0-RC1`), PHP의 `version_compare`로 비교한다. alpha < beta < RC < 정식 < patch다. dev 버전과 브랜치는 비교하지 않는다(위 참고).
 - NuGet은 NuGet.Versioning의 규칙으로 비교한다. SemVer 2.0에 숫자를 네 개까지 쓰고, 빠진 숫자는 0이다(`1.0` = `1.0.0.0`). 꼬리표(`-rc.1`)는 대소문자를 가리지 않는다.
 - Go와 crates.io는 SemVer 2.0으로 비교한다([위](#go와-rust-프로그램-2026-12-22-정함) 참고).
-- 이름은 `Ecosystem.normalize`로 맞춰서 저장하고 찾는다. PyPI는 PEP 503으로 맞춘다. `PyYAML`과 `pyyaml`은 같은 패키지다. Packagist와 NuGet은 저장소가 대소문자를 가리지 않아서 소문자로 맞춘다. `Newtonsoft.Json`과 `newtonsoft.json`은 같은 패키지다. npm과 RubyGems는 대소문자만 다른 이름을 받은 적이 있어서 그대로 둔다. Go 모듈과 크레이트의 이름도 그대로 둔다.
-- 악성 패키지 기록(`MAL-`)은 범위나 나열된 버전에 맞는 것만 악성으로 보고한다. 보고서에서 맨 앞에 나온다 (VUL-05). 2026-12-20 기준 OSV에는 RubyGems 4,380건, NuGet 786건, Packagist 1건의 `MAL-` 기록이 있다.
-- 자료는 같은 갱신기로 받는다. 압축본은 npm 224MB(2026-12-16 기준), PyPI 39MB, Packagist 12MB, RubyGems 5.5MB, NuGet 2.9MB(2026-12-20 기준), Go 13MB, crates.io 4MB(2026-12-22 기준)다.
-
-### Java (제안)
-
-2026-12-20에 제안했다. 아직 만들지 않았고, 아래의 "정할 것"을 정해야 한다 (VUL-03 미정 사항). 지금의 원칙을 그대로 따른다. 서버에서는 읽기만 하고 java와 mvn은 실행하지 않는다. root로 실행하지 않고 임시 파일도 만들지 않는다 (SEC-01, SRV-05). 라이브러리가 압축 파일 안에 있어서 지금보다 더 많이 읽게 된다.
-
-| 항목 | 제안 |
-|---|---|
-| 읽을 것 | 탐색 위치 아래의 `*.jar`, `*.war`, `*.ear`. 펼친 war의 `WEB-INF/lib/*.jar`는 그냥 jar로 찾는다 |
-| 명령 | `find`로 파일을 찾고, 파일마다 `unzip -Z1`(zip의 중앙 디렉터리에 든 이름 목록)과 `unzip -p <파일> 'META-INF/maven/*/*/pom.properties'`(수 KB의 작은 파일)를 읽는다. 압축을 풀어 쓰지 않는다 |
-| 이름과 버전 | Maven의 이름은 `groupId:artifactId`다. 바깥 파일과 그 안에 합쳐진(셰이드된) 라이브러리는 `pom.properties`의 `groupId`, `artifactId`, `version` 세 키만 서버의 셸(awk)에서 꺼낸다. fat jar의 `BOOT-INF/lib/`와 war의 `WEB-INF/lib/` 안에 든 jar는 이름 목록의 파일 이름(`log4j-core-2.14.1.jar`)에서 artifactId와 버전만 안다. 안쪽 jar의 `pom.properties`는 안쪽 jar를 풀어야 읽을 수 있어서 읽지 않는다 |
-| groupId 찾기 | 안쪽 jar는 artifactId로 OSV Maven 자료의 이름을 찾는다. 하나만 맞으면 그 이름으로 대조하고, 여럿이 맞으면 `확인 불가`로 둔다 |
-| 서버를 떠나는 것 | 파일 경로, 안쪽 jar의 이름, 세 키의 값 |
-| 비용 | 중앙 디렉터리는 파일 끝에 있어서 큰 fat jar도 조금만 읽는다. Tomcat에 앱 20개, 앱마다 jar 150개면 `unzip`이 3,000번 돈다. OSV Maven 압축본은 11MB(2026-12-20 기준)다 |
-| 서버에 필요한 것 | Info-ZIP의 `unzip`. 최소 설치한 Debian, RHEL에는 없을 수 있다. busybox의 `unzip`은 `-Z1`이 없어서 `-l`의 출력을 읽어야 한다 |
-| 버전 비교 | Maven의 `ComparableVersion`을 옮긴다. alpha < beta < milestone < rc < snapshot < 정식 < sp이고, `-`와 `.`을 구분한다 |
-| 배포판이 설치한 것 | `/usr/share/java`, `/usr/share/maven-repo`(Debian의 `lib*-java`), `/usr/lib/jvm`(JDK)은 뺀다 |
-| 위험 | 이름을 바꿨거나 이름에 버전이 없는 안쪽 jar는 놓친다. 셰이드하면서 `pom.properties`를 지운 라이브러리도 놓친다. artifactId가 같은 다른 groupId는 구분하지 못해 `확인 불가`가 는다. JDK 자체의 취약점은 이 방법으로 찾지 못한다 |
-| 정할 것 | 압축 안의 이름 목록과 `pom.properties`를 읽어도 되는지. `unzip`이 없는 서버를 `확인 불가`로 볼지, "점검하지 않은 것"으로 볼지. 안쪽 jar의 groupId를 OSV 자료로 찾을지. 시간 제한(제안 5분) |
+- Maven은 Maven 3.9.9의 `ComparableVersion`을 옮겨 비교한다 (2026-12-22 정함). `.`과 `-`로 나눈 숫자와 글자 조각을 비교하고, alpha < beta < milestone < rc(cr) < snapshot < 정식(`ga`, `final`, `release`) < sp다. 끝의 0과 정식 꼬리는 세지 않는다(`1.0.0` = `1` = `1-ga`). `a1`, `b2`, `m3`은 `alpha-1`, `beta-2`, `milestone-3`이다. Maven의 시험에 든 순서와 같은 값을 모두 맞춰 보았다.
+- 이름은 `Ecosystem.normalize`로 맞춰서 저장하고 찾는다. PyPI는 PEP 503으로 맞춘다. `PyYAML`과 `pyyaml`은 같은 패키지다. Packagist와 NuGet은 저장소가 대소문자를 가리지 않아서 소문자로 맞춘다. `Newtonsoft.Json`과 `newtonsoft.json`은 같은 패키지다. npm과 RubyGems는 대소문자만 다른 이름을 받은 적이 있어서 그대로 둔다. Go 모듈, 크레이트, Maven의 이름도 그대로 둔다. Maven 저장소는 경로로 찾아서 대소문자를 가리고, OSV도 PyPI 말고는 이름을 맞추지 않는다(osv.dev의 `maybe_normalize_package_names`, 2026-12-22에 확인).
+- groupId를 모르는 Maven 패키지(이름에 `:`이 없다. groupId가 적혀 있지 않은 안쪽 jar와 `pom.properties`가 없는 바깥 jar)는 artifactId로 OSV Maven 자료의 이름을 찾는다 (2026-12-22 정함). 하나만 맞으면 그 이름(`groupId:artifactId`)으로 대조한다. 여럿이 맞으면 "its groupId is not known, and N packages in the data have the artifactId …"라는 `확인 불가`이고, 후보는 5개까지 보이고 나머지는 개수로 적는다 **(제안)**. 같은 패키지와 버전이면 한 번만 보인다. 맞는 것이 없으면 그 artifactId를 적은 기록이 없으므로 아무것도 보고하지 않는다. 이름 목록은 대조 한 번에 한 번만 데이터베이스에서 읽어 artifactId별로 묶는다. `MAL-` 기록도 같은 길로 찾는다.
+- groupId를 모르는 jar는 그 버전이 OSV 기록의 `versions`(영향받는, 실제로 배포된 버전의 목록)에 글자 그대로 있을 때만 취약하다고 보고한다 (2026-12-22 정함). 범위에는 들지만 목록에 없으면 이름만 같은 다른 라이브러리일 수 있어서, 후보 이름과 위치를 적은 `확인 불가`로 보인다. 회사 안 모듈 `common-0.0.1-SNAPSHOT.jar`를 `io.dataease:common`의 취약점으로, 정상 라이브러리 `scribejava-core`를 이름이 같은 악성 패키지로 보고하지 않기 위해서다. `okhttp-4.9.1.jar`, `spring-beans-5.3.17.jar`는 목록에 있어서 그대로 찾는다. 범위에 들지 않으면 아무것도 보고하지 않는다. groupId를 아는 jar에는 이 목록을 쓰지 않는다.
+- 이 목록은 Maven 기록만 범위와 함께 저장한다. 2026-12-22 자료의 패키지 3,327개 중 351개는 목록이 없어서(실측), 파일 이름으로만 아는 jar가 여기에 맞으면 언제나 `확인 불가`다. 회사 안 모듈의 버전이 우연히 남의 패키지의 배포된 버전과 같으면 여전히 잘못 대조된다.
+- 같은 artifactId와 버전의 `확인 불가`는 그 jar가 있던 곳을 3개까지 적고 나머지는 개수로 적는다 **(제안)**("…; found in /srv/shop/shop.jar!/BOOT-INF/lib/log4j-core-2.14.1.jar and 1 more"). 관리자가 어느 압축을 열어 볼지 알 수 있게 하기 위해서다.
+- 안쪽 jar에 적힌 groupId를 먼저 쓰는 까닭: OSV Maven 자료(2026-12-22 실측, `all.zip`)에는 철회된 것을 빼고 기록 7,248건, 패키지 이름 3,327개가 있고, 그중 artifactId 71개를 groupId 여럿이 쓴다. Spring Boot와 war에 흔히 드는 `log4j-core`(3개), `jackson-databind`, `jackson-core`, `snakeyaml`(3개), `tomcat-embed-core`, `commons-text`, `commons-io`, `commons-compress`, `guava`, `dom4j`, `hibernate-validator`, `groovy`, `junit`이 여기에 든다. 후보 대부분은 원래 groupId와, 그것을 다시 묶어 올린 다른 groupId(`com.guicedee.services`, `be.cylab`, `org.hudsonci.lib.guava`)이거나 다른 판(`tools.jackson.core`는 3.x만)이다. artifactId만 보면 fat jar 안의 `log4j-core-2.14.1.jar`가 취약하다고 나오지 않고 `확인 불가`가 된다. Gradle 8.14.3과 Maven 3.9.11에 든 라이브러리 등 실제 jar 191개로 재면 jar 43개는 artifactId가 자료에 있고, 그중 jar 14개가 모호하다. 14개 중 11개는 jar 자신에 groupId가 적혀 있어서 판정하고, `groovy`, `ivy`, `junit` 3개는 적혀 있지 않아 `확인 불가`로 남는다(2026-12-22 실측).
+- 악성 패키지 기록(`MAL-`)은 범위나 나열된 버전에 맞는 것만 악성으로 보고한다. 보고서에서 맨 앞에 나온다 (VUL-05). 2026-12-20 기준 OSV에는 RubyGems 4,380건, NuGet 786건, Packagist 1건의 `MAL-` 기록이 있다. Maven에는 2건이 있다(2026-12-22 실측, `all.zip`).
+- 자료는 같은 갱신기로 받는다. 압축본은 npm 224MB(2026-12-16 기준), PyPI 39MB, Packagist 12MB, Maven 11MB, RubyGems 5.5MB, NuGet 2.9MB(2026-12-20 기준), Go 13MB, crates.io 4MB(2026-12-22 기준)다.
 
 ## 점검하지 않은 것
 
@@ -213,12 +227,13 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 - 서버가 쓴 글(Origin, Vendor, 경로)은 출력 가능한 글자만 남기고 길이를 자른다.
 - 찾는 명령이 실패하면 이 목록이 아니라 `확인 불가`다. 무엇이 범위 밖인지 모르기 때문이다.
 - apk는 설치 기록에 저장소가 없어 구분하지 않는다.
+- `unzip`이 없어 읽지 못한 Java 압축은 이 목록이 아니라 `확인 불가`다. 압축 안에 대조할 수 있는 라이브러리가 있기 때문이다 (2026-12-22 정함).
 
 ### 앞으로 설계할 것
 
 | 대상 | 막힌 점 | 정할 것 |
 |---|---|---|
-| Java 앱 | jar, war 안의 라이브러리(fat jar의 `BOOT-INF/lib`)는 압축 안에 있다. 서버에서 java를 실행할 수 없다 | [Java](#java-제안)에 제안했다. 압축 안을 읽어도 되는지, `unzip`이 없는 서버의 보고 (VUL-03 미정 사항, #13) |
+| Java 앱의 남은 것 | 2026-12-22에 [Java](#java)를 만들었다. ear 안의 war 안에 든 jar처럼 두 겹 안쪽, 이름에 버전이 없는 jar, JDK 자체는 찾지 못한다 | 안쪽 압축을 풀지 않고 읽을 방법이 있는지. JDK의 버전을 무엇으로 대조할지 (VUL-03 미정 사항) |
 | 컨테이너 안 | 컨테이너 파일은 root만 읽는다 | root로 읽는 sudo 규칙(SRV-05)으로 overlay 안의 dpkg, rpm, apk 기록을 읽는 방법. 규칙이 없는 서버의 보고. [설계안](root-library-reads.md)은 컨테이너 목록만 root로 읽고 안은 점검하지 않기를 제안한다 **(제안)**. #200 |
 | 직접 설치한 프로그램의 버전 | OSV에는 nginx, Tomcat 같은 단독 프로그램 자료가 없다 | 버전을 알아낼 방법, 그리고 NVD/CPE 같은 다른 자료를 쓸지. 오탐이 늘 수 있다. 배포판 밖 저장소의 deb, rpm은 검토한 이름 대응표로 NVD와 대조한다([NVD로 대조하기](nvd-matching.md), #108). `/opt`의 프로그램은 #199 |
 
@@ -226,9 +241,12 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 
 - 자료가 얼마나 오래되면 경고할지 (VUL-01). 지금은 갱신이 실패하면 언제나 `확인 불가`다.
 - RHEL 계열, SUSE, Alpine 자료에 없는 수정본 없는 취약점을 다른 자료로 보완할지 (VUL-02).
-- Ruby, PHP, .NET 탐색의 시간 제한. 각각 5분으로 두었다 (제안). 여섯 탐색을 한 번에 훑을지 (VUL-03, SEC-03).
+- Ruby, PHP, .NET 탐색의 시간 제한. 각각 5분으로 두었다 (제안). 일곱 탐색을 한 번에 훑을지 (VUL-03, SEC-03).
 - .NET 자체 포함 앱의 `runtimepack`을 패키지로 넣을지. 넣어 두었다 (제안).
 - Composer `installed.json`의 1MiB 상한. 큰 프로젝트는 넘을 수 있다.
 - Debian, Ubuntu에서 root로 `gem install`한 `/var/lib/gems`를 기본 탐색 위치에 넣을지 (VUL-03).
-- Java를 분석하는 방법 ([제안](#java-제안), VUL-03).
 - Go 1.18보다 오래된 Go로 빌드한 프로그램의 모듈을 읽을지.
+- groupId가 적혀 있지 않은 안쪽 jar의 artifactId를 OSV 자료의 groupId 여럿이 쓸 때. 지금은 `확인 불가`다 (2026-12-22 정함). `pom.properties`를 넣지 않고 빌드한 jar(`groovy`, `ivy`, `junit` 등)가 그렇다. 모든 후보가 같은 판정이면 그 판정을 쓰는 방법, 후보마다의 판정을 groupId와 함께 "가능한 취약점"으로 보이는 방법, 원래 groupId를 검토한 표로 두는 방법이 있다 (제안).
+- `pom.properties`가 없는 바깥 jar를 파일 이름으로 읽을지. 읽어 두었다 (제안). 파일 이름에서 버전을 가르는 규칙과 플랫폼, JDK 꼬리를 떼는 규칙도 제안이다.
+- 한 압축에서 보는 안쪽 jar와 `pom.properties` 1,000개, `pom.properties` 64KiB, 값 200자, 안쪽 이름 1,000자, 안쪽 jar마다 출력하는 groupId 10개, 그것을 찾는 `grep`의 메모리 256MiB의 상한, 모호한 `확인 불가`가 보이는 후보 5개와 위치 3개 (제안).
+- `unzip`이 없는 서버에서 바깥 jar만이라도 파일 이름으로 대조할지. 지금은 하지 않고 `확인 불가`로만 보인다.

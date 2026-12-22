@@ -29,6 +29,25 @@ LIBRARY_SEARCH_SECONDS = 300
 # 1 MiB of each, and a server with many projects has tens of thousands of small ones.
 LIBRARY_SEARCH_OUTPUT = 64 * 1024 * 1024
 
+# The most entries the Java search prints of one archive: jars inside it and pom.properties files
+# (VUL-03, a proposal). A Spring Boot application holds a few hundred jars; past this the archive is
+# marked as cut.
+JAVA_ARCHIVE_ENTRIES = 1000
+# The most bytes read of one pom.properties, which Maven writes in a few hundred (VUL-03).
+JAVA_PROPERTIES_BYTES = 65_536
+# The most characters of a name inside an archive that the Java search prints. Longer ones are
+# counted as skipped: no jar has such a name, and the place must fit in a snapshot (Package).
+JAVA_ENTRY_NAME = 1_000
+# The most memory, in KiB, of the grep that looks through a jar inside an archive (VUL-03, a
+# proposal). It holds one line at a time, and a jar packed from gigabytes of one letter is one line.
+JAVA_GREP_MEMORY = 262_144
+# The most groups printed of one jar inside an archive (VUL-03, a proposal). A jar has one; more
+# come from a jar that has other libraries of its own name merged into it.
+JAVA_JAR_GROUPS = 10
+# Where distributions install Java libraries and JDKs (VUL-03, decided 2026-12-22). Their package
+# managers list them, and the Java search does not read them.
+JAVA_DISTRIBUTION_PLACES = ("/usr/share/java/", "/usr/share/maven-repo/", "/usr/lib/jvm/")
+
 # The time limit of reading what tells whether a snapshot can still be trusted: the server's clock,
 # its boot and its package database (CHK-06, SEC-03).
 SERVER_STATE_TIMEOUT_SECONDS = 10.0
@@ -287,6 +306,50 @@ def find_programs(roots: Iterable[str]) -> ReadCommand:
     return _library_search(roots, _PROGRAM_PLACE)
 
 
+def find_java_packages(roots: Iterable[str]) -> ReadCommand:
+    """List the libraries in each *.jar, *.war and *.ear below the roots, without unpacking them.
+
+    Each archive, a regular file or a link to one, is opened once, and unzip reads that open file
+    as /dev/fd/3: replacing the path meanwhile, for one with a named pipe that would make unzip
+    wait until the time limit, changes nothing, and unzip never reads the path as a pattern.
+    `unzip -l` lists the names in the archive, which the zip keeps at its end; busybox's unzip
+    lists them the same way. Of the names, only jars inside the archive and
+    META-INF/maven/<group>/<artifact>/pom.properties files are kept. Each pom.properties is read
+    with `unzip -p` to stdout, at most JAVA_PROPERTIES_BYTES of it, and only its groupId,
+    artifactId and version leave the server. Nothing is written: no file is unpacked, and no
+    temporary file is made. java, mvn and jar never start (VUL-03, decided 2026-12-22). Archives
+    below JAVA_DISTRIBUTION_PLACES are not read.
+
+    Each jar inside an archive is read once with `unzip -p` to grep, which keeps only the names of
+    the pom.properties files in it. A zip holds the names of its files as they are, so they show
+    without unpacking the jar a second time, and they tell the jar's group. What the files hold is
+    packed and is not read. A jar whose name unzip could read as a pattern or an option is not
+    read for its group.
+
+    One line each, the archive's path first, then a tab and:
+    - `jar<tab><name>`: a jar inside the archive, such as BOOT-INF/lib/log4j-core-2.14.1.jar.
+    - `pom<tab><groupId><tab><artifactId><tab><version>`: a pom.properties inside the archive.
+    - `own<tab><name><tab><groupId><tab><artifactId>`: a pom.properties inside the jar of that name
+      in the archive, if the jar's file name starts with the artifactId. At most JAVA_JAR_GROUPS of
+      them for each jar, and they do not count toward JAVA_ARCHIVE_ENTRIES.
+    - `listed`: the archive was listed to its end. Each archive gets one of `listed`, `cut`,
+      `unreadable` and `nounzip`, so archives without libraries in them are seen too.
+    - `cut`: the archive held more than JAVA_ARCHIVE_ENTRIES jars and pom.properties files, and the
+      rest are left out.
+    - `unreadable`: the archive could not be opened or listed, or one of its pom.properties
+      could not be read, or held its keys past JAVA_PROPERTIES_BYTES.
+    - `nounzip`: the server has no unzip that runs, so the archive was not read.
+
+    Names in an archive come from whoever built it. Only names made of printable ASCII, no longer
+    than JAVA_ENTRY_NAME, are printed; others are counted as #skipped. Only pom.properties whose
+    group and artifact are made of letters, digits, dots, hyphens and underscores are read, so a
+    name never reaches unzip as an option or a wildcard. Values that are not made of such
+    characters, plus and tilde, are dropped. Skipped names count toward JAVA_ARCHIVE_ENTRIES too.
+    See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _JAVA_PLACE)
+
+
 def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     """Run `place` in each root and each local file system mounted below it, at low priority.
 
@@ -529,6 +592,121 @@ _PROGRAM_PLACE = (
           done""".replace("SKIP", _skipping(also=_EXECUTABLE))
     .replace("EXECUTABLE", _EXECUTABLE)
     .replace("PRINT_FILE", _PRINT_FILE)
+)
+
+# Reads what `unzip -l` lists of an archive, then `#exit <code>`. Info-ZIP's and busybox's unzip
+# both print a size, a date and a time before each name, between two lines of dashes; busybox
+# before 1.25 starts the first line of dashes with a space. Names come from whoever built the
+# archive. Info-ZIP shows a control character in a name as ^ and a letter, and the unzip of Fedora
+# and of busybox shows it, or a letter outside ASCII, as ?. So a jar name with ^ or ? is skipped
+# too: it may not be the jar's real name. Skipped names count toward the limit as well, so this
+# list has no more lines than it. 126 and 127 are the shell's: unzip could not run.
+_JAVA_LIST = r"""
+            /^#exit [0-9]+$/ { code = $2 + 0; next }
+            listing == 0 && /^ ?-+ +-+ +-+ +-+$/ { listing = 1; next }
+            listing == 1 && /^ *-+ +-+$/ { listing = 2; next }
+            listing == 1 && sub(/^ *[0-9]+ +[0-9][0-9-]* [0-9][0-9:]*   /, "") {
+              if ($0 ~ /^META-INF\/maven\/[^\/]+\/[^\/]+\/pom\.properties$/) kind = "pom "
+              else if ($0 ~ /\.jar$/) kind = "jar\t"
+              else next
+              if (ENTRIES <= shown) { cut = 1; next }
+              shown++
+              if (kind == "pom ") {
+                if ($0 !~ /^META-INF\/maven\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pom\.properties$/) {
+                  print "#skipped"; next
+                }
+              } else if ($0 !~ /^[ -~]+$/ || /[?^]/ || NAME < length($0)) {
+                print "#skipped"; next
+              }
+              print kind $0
+            }
+            END {
+              if (code == 126 || code == 127) print "nounzip"
+              else if (listing != 2) print "unreadable"
+              else if (cut) print "cut"
+              else print "listed"
+            }""".replace("NAME", str(JAVA_ENTRY_NAME)).replace("ENTRIES", str(JAVA_ARCHIVE_ENTRIES))
+
+# Keeps the pom.properties names that may be the jar's own: the artifactId starts the jar's file
+# name. Each name is in the zip twice, before the file and in the list at the end. The names may be
+# of any length, for grep reads plain bytes, so long ones are dropped here.
+_JAVA_OWN = r"""
+                              length($3) <= 200 && index(file, $4 "-") == 1 && !($0 in seen) {
+                                seen[$0]; print $3 "\t" $4; if (++n == GROUPS) exit
+                              }""".replace("GROUPS", str(JAVA_JAR_GROUPS))
+
+# Takes groupId, artifactId and version from what `unzip -p` printed of a pom.properties, then
+# `#exit <code>`. The last value of a key counts, as java.util.Properties reads them. Nothing else
+# of the file is printed (CHK-06). A file cut at JAVA_PROPERTIES_BYTES loses its `#exit` line, so
+# one whose keys were past the cut is unreadable, not passed over (CHK-04).
+_JAVA_PROPERTIES = r"""
+            BEGIN { code = -1 }
+            /^#exit [0-9]+$/ { code = $2 + 0; next }
+            { sub(/\r$/, "") }
+            /^[ \t]*(groupId|artifactId|version)[ \t]*[=:]/ {
+              key = $0; sub(/^[ \t]*/, "", key); sub(/[ \t]*[=:].*$/, "", key)
+              value = $0; sub(/^[^=:]*[=:][ \t]*/, "", value); sub(/[ \t]*$/, "", value)
+              if (value ~ /^[A-Za-z0-9._+~-]+$/ && length(value) <= 200) found[key] = value
+              else delete found[key]
+            }
+            END {
+              if (("groupId" in found) && ("artifactId" in found) && ("version" in found))
+                print "pom\t" found["groupId"] "\t" found["artifactId"] "\t" found["version"]
+              else if (code != 0) print "unreadable"
+            }"""
+
+_JAVA_PLACE = r"""unzip=; if command -v unzip >/dev/null 2>&1; then unzip=yes; fi
+          LC_ALL=C find "$place" -xdev SKIP \
+            \( -name '*.jar' -o -name '*.war' -o -name '*.ear' \) -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
+            case "$file" in DISTRIBUTION) continue ;; esac
+            [ -f "$file" ] || continue
+            if [ -z "$unzip" ]; then printf '%s\tnounzip\n' "$file"; continue; fi
+            opened=
+            {
+              opened=yes
+              if [ -f /dev/fd/3 ]; then
+                { unzip -l /dev/fd/3 </dev/null 2>/dev/null; printf '\n#exit %s\n' "$?"; } |
+                  LC_ALL=C awk 'LIST' |
+                  while IFS= read -r line; do
+                    case "$line" in
+                      '#skipped') printf '%s\n' "$line" ;;
+                      'pom '*)
+                        out=$({ unzip -p /dev/fd/3 "${line#pom }" </dev/null 2>/dev/null
+                                printf '\n#exit %s\n' "$?"; } |
+                              head -c BYTES | LC_ALL=C awk 'PROPERTIES')
+                        if [ -n "$out" ]; then printf '%s\t%s\n' "$file" "$out"; fi ;;
+                      'jar'*)
+                        printf '%s\t%s\n' "$file" "$line"
+                        inner=${line#jar?}
+                        case "$inner" in -*|*[][*?\\]*) continue ;; esac
+                        unzip -p /dev/fd/3 "$inner" </dev/null 2>/dev/null |
+                          {
+                            ulimit -v MEMORY
+                            LC_ALL=C grep -a -o -E 'POM_NAME' |
+                              LC_ALL=C awk -F/ -v file="${inner##*/}" 'OWN'
+                          } 2>/dev/null |
+                          while IFS= read -r own; do
+                            printf '%s\town\t%s\t%s\n' "$file" "$inner" "$own"
+                          done ;;
+                      *) printf '%s\t%s\n' "$file" "$line" ;;
+                    esac
+                  done
+              else
+                printf '%s\tunreadable\n' "$file"
+              fi
+            } 2>/dev/null 3<"$file"
+            if [ -z "$opened" ]; then printf '%s\tunreadable\n' "$file"; fi
+          done""".replace("SKIP", _skipping("*.jar", "*.war", "*.ear"))
+_JAVA_PLACE = (
+    _JAVA_PLACE.replace("DISTRIBUTION", "|".join(f"{place}*" for place in JAVA_DISTRIBUTION_PLACES))
+    .replace("BYTES", str(JAVA_PROPERTIES_BYTES))
+    .replace("MEMORY", str(JAVA_GREP_MEMORY))
+    .replace("POM_NAME", r"META-INF/maven/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pom\.properties")
+    .replace("OWN", _JAVA_OWN)
+    .replace("LIST", _JAVA_LIST)
+    .replace("PROPERTIES", _JAVA_PROPERTIES)
 )
 
 

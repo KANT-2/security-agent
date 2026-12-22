@@ -5,6 +5,7 @@ import socket
 import stat
 import sys
 import time
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import create_autospec
@@ -250,6 +251,9 @@ def server_tree(root):
     api.mkdir(parents=True)
     newtonsoft = '{"libraries": {"Newtonsoft.Json/12.0.3": {"type": "package"}}}'
     (api / "Api.deps.json").write_text(newtonsoft)
+    pom = "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"
+    with zipfile.ZipFile(root / "srv/api/log4j-core-2.14.1.jar", "w") as jar:
+        jar.writestr("META-INF/maven/org.apache.logging.log4j/log4j-core/pom.properties", pom)
 
 
 def collector(root, port):
@@ -314,6 +318,7 @@ def test_scan_leaves_the_server_unchanged(openssh, tmp_path):
         ("RubyGems", "nokogiri", "1.15.5"),
         ("Packagist", "guzzlehttp/guzzle", "7.4.3"),
         ("NuGet", "Newtonsoft.Json", "12.0.3"),
+        ("Maven", "org.apache.logging.log4j:log4j-core", "2.14.1"),
     } <= found
 
 

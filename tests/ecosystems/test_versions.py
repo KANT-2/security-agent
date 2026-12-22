@@ -8,6 +8,7 @@ from agent.ecosystems import get_ecosystem
 from agent.ecosystems.apk_version import compare_apk
 from agent.ecosystems.composer_version import compare_composer
 from agent.ecosystems.dpkg_version import compare_dpkg
+from agent.ecosystems.maven_version import compare_maven
 from agent.ecosystems.npm_version import compare_npm
 from agent.ecosystems.nuget_version import compare_nuget
 from agent.ecosystems.pypi_version import compare_pypi
@@ -219,6 +220,157 @@ def test_nuget_order(first, second, expected):
     assert order(compare_nuget, first, second) == expected
 
 
+# Maven's own ComparableVersionTest (maven-artifact 3.9.9): each version is older than the next.
+MAVEN_QUALIFIERS = [
+    "1-alpha2snapshot",
+    "1-alpha2",
+    "1-alpha-123",
+    "1-beta-2",
+    "1-beta123",
+    "1-m2",
+    "1-m11",
+    "1-rc",
+    "1-cr2",
+    "1-rc123",
+    "1-SNAPSHOT",
+    "1",
+    "1-sp",
+    "1-sp2",
+    "1-sp123",
+    "1-abc",
+    "1-def",
+    "1-pom-1",
+    "1-1-snapshot",
+    "1-1",
+    "1-2",
+    "1-123",
+]
+MAVEN_NUMBERS = [
+    "2.0",
+    "2.0.a",
+    "2-1",
+    "2.0.2",
+    "2.0.123",
+    "2.1.0",
+    "2.1-a",
+    "2.1b",
+    "2.1-c",
+    "2.1-1",
+    "2.1.0.1",
+    "2.2",
+    "2.123",
+    "11.a2",
+    "11.a11",
+    "11.b2",
+    "11.b11",
+    "11.m2",
+    "11.m11",
+    "11",
+    "11.a",
+    "11b",
+    "11c",
+    "11m",
+]
+
+
+@pytest.mark.parametrize("versions", [MAVEN_QUALIFIERS, MAVEN_NUMBERS])
+def test_maven_order_of_its_own_tests(versions):
+    """testVersionsQualifier and testVersionsNumber: every pair, both ways."""
+    for index, older in enumerate(versions):
+        for newer in versions[index + 1 :]:
+            assert order(compare_maven, older, newer) == -1, (older, newer)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("1", "1.0"),
+        ("1", "1.0.0"),
+        ("1.0", "1.0.0"),
+        ("1", "1-0"),
+        ("1", "1.0-0"),
+        ("1.0", "1.0-0"),
+        ("1a", "1-a"),
+        ("1a", "1.0.0-a"),
+        ("1.0a", "1-a"),
+        ("1x", "1-x"),
+        ("1x", "1.0.0-x"),
+        ("1.0.0x", "1-x"),
+        ("1", "1-ga"),
+        ("1", "1-final"),
+        ("1", "1-release"),
+        ("1ga", "1"),
+        ("1release", "1"),
+        ("1final", "1"),
+        ("1cr", "1rc"),
+        ("1a1", "1-alpha-1"),
+        ("1-a1", "1-alpha-1"),
+        ("1b2", "1-beta-2"),
+        ("1m3", "1-milestone-3"),
+        ("1X", "1x"),
+        ("1GA", "1"),
+        ("1RELeaSE", "1"),
+        ("1FinaL", "1"),
+        ("1cR", "1rC"),
+        ("1m3", "1MileStone3"),
+        ("4.1.94.Final", "4.1.94"),
+        ("2-abc", "2.0.abc"),
+        ("2.0.RC", "2.0.0.RC"),
+        ("0000000000000000001", "1"),
+        ("0000000000000000000", "0"),
+        ("1.000000000.1", "1.0.1"),
+        ("1-abcdefghijklmnopqrstuvwxyz", "1-ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+    ],
+)
+def test_maven_equal_versions(first, second):
+    """testVersionsEqual, the leading zeros of MNG-6572 and .X as -X of MNG-7644."""
+    assert order(compare_maven, first, second) == 0
+
+
+@pytest.mark.parametrize(
+    "older, newer",
+    [
+        ("1.0-alpha-1", "1.0"),
+        ("1.0-alpha-1", "1.0-beta-1"),
+        ("1.0-beta-1", "1.0-SNAPSHOT"),
+        ("1.0-alpha-1-SNAPSHOT", "1.0-alpha-1"),
+        ("1.0", "1.0-1"),
+        ("1.0.0", "1.0-1"),
+        ("2.0-1", "2.0.1"),
+        ("2.0.1-klm", "2.0.1-lmn"),
+        ("2.0.1", "2.0.1-xyz"),
+        ("2.0.1-xyz", "2.0.1-123"),
+        ("6.1.0rc3", "6.1.0"),
+        ("6.1.0rc3", "6.1H.5-beta"),
+        ("6.1.0", "6.1H.5-beta"),
+        ("20190126.230843", "1234567890.12345"),
+        ("123456789012345.1H.5-beta", "12345678901234567890.1H.5-beta"),
+        ("1-0.alpha", "1"),
+        ("1-0.alpha", "1-0.beta"),
+        ("1.0.0.RC1", "1.0.0-RC2"),
+        # Maven keeps a run of zeros as it is, so ten of them are a long item, greater than 0.
+        ("1.0.1", "1.0000000000.1"),
+        ("1.0000000000.1", "1.0000000000000000000.1"),
+        ("0.1", "0000000000.1"),
+        # Versions of OSV's Maven records.
+        ("2.0-beta9", "2.0"),
+        ("2.14.1", "2.15.0"),
+        ("2.12.2", "2.13.0"),
+        ("2.3.1", "2.4"),
+        ("2.17.1", "2.17.2"),
+        ("1.2.1.2-jre17", "2.17.1"),
+        ("32.1.2-jre", "32.1.3-jre"),
+        ("31.1-android", "32.0.0-android"),
+        ("4.1.94.Final", "4.1.100.Final"),
+        ("5.3.17", "5.3.18"),
+        ("2.13.4.1", "2.13.4.2"),
+    ],
+)
+def test_maven_order(older, newer):
+    """testVersionComparing, MNG-5568, MNG-6572, MNG-6964 and MNG-7644."""
+    assert order(compare_maven, older, newer) == -1
+
+
 @pytest.mark.parametrize(
     "first, second, expected",
     [
@@ -270,6 +422,9 @@ def test_go_and_rust_order(first, second, expected):
         (compare_semantic, ""),
         (compare_semantic, "(devel)"),
         (compare_semantic, "1.0.0.0"),
+        (compare_maven, ""),
+        (compare_maven, "1" + "-1" * 200),
+        (compare_maven, "1a" * 200),
     ],
 )
 def test_what_is_not_a_version_is_refused(compare, version):
@@ -319,7 +474,7 @@ UNITS = (
 @pytest.mark.parametrize(
     "name",
     ["Debian:12", "Red Hat:enterprise_linux:9", "Alpine:v3.20"]
-    + ["PyPI", "npm", "RubyGems", "Packagist", "NuGet", "Go", "crates.io"],
+    + ["PyPI", "npm", "RubyGems", "Packagist", "NuGet", "Go", "crates.io", "Maven"],
 )
 def test_the_longest_version_a_snapshot_keeps_is_compared_at_once(name):
     """SEC-06: a server chooses its versions, and a slow comparison stops the whole agent.
@@ -342,7 +497,12 @@ def test_the_longest_version_a_snapshot_keeps_is_compared_at_once(name):
 
 @pytest.mark.parametrize(
     ("compare", "version"),
-    [(compare_composer, "1.0" + "+" * 200_000 + " "), (compare_rubygems, "1" + ".0" * 100_000)],
+    [
+        (compare_composer, "1.0" + "+" * 200_000 + " "),
+        (compare_rubygems, "1" + ".0" * 100_000),
+        (compare_maven, "1" + ".0" * 100_000),
+        (compare_maven, "1" + "-1" * 100_000),
+    ],
 )
 def test_time_grows_no_faster_than_the_length(compare, version):
     """Vulnerability data has versions too, and nothing limits their length."""

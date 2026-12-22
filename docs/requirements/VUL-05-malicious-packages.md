@@ -5,7 +5,7 @@
 | 종류 | 기능 |
 | 상태 | 초안 |
 | 구현 단계 | 3b |
-| 구현 상황 | 완료. Python, npm, Ruby, PHP, .NET, Go, Rust의 `MAL-` 기록으로 찾는다. 2026-12-20 기준 OSV에는 RubyGems 4,380건, NuGet 786건, Packagist 1건이 있다. 발견했을 때의 대응 절차는 미정 |
+| 구현 상황 | 완료. Python, npm, Ruby, PHP, .NET, Go, Rust, Java의 `MAL-` 기록으로 찾는다. groupId를 모르는 Java 안쪽 jar도 artifactId로 찾은 이름으로 `MAL-` 기록과 대조한다(2026-12-22). 2026-12-20 기준 OSV에는 RubyGems 4,380건, NuGet 786건, Packagist 1건이 있고, 2026-12-22 기준 Maven에는 2건이 있다(실측). 발견했을 때의 대응 절차는 미정 |
 
 ## 요구사항
 
