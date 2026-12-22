@@ -54,7 +54,14 @@ def runbook_commands(runbook: Runbook) -> list[RunbookCommand]:
 
 
 def _unasked(command: str, changes: tuple[tuple[str, str], ...] = ()) -> str:
-    """The same command, asking nothing. Only its beginning is changed, never a value in it."""
+    """The same command, asking nothing. Only its beginning is changed, never a value in it.
+
+    A command on the packages it finds begins after `packages=$(...); `.
+    """
+    find = ""
+    if command.startswith("packages=$("):
+        find, _, command = command.partition("; sudo ")
+        find, command = f"{find}; ", f"sudo {command}"
     sudo, rest = "", command
     if command.startswith("sudo "):
         sudo, rest = "sudo -n ", command.removeprefix("sudo ")
@@ -62,4 +69,4 @@ def _unasked(command: str, changes: tuple[tuple[str, str], ...] = ()) -> str:
         if rest.startswith(before):
             rest = after + rest.removeprefix(before)
             break
-    return sudo + rest
+    return find + sudo + rest

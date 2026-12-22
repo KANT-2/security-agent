@@ -1,10 +1,13 @@
 """The upgrade testers (#60), by the container runtime chosen in VULN_AGENT_UPGRADE_TEST_RUNTIME,
 and the package managers of runbooks (#61), by ecosystem."""
 
+from dataclasses import replace
+
 from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.no_upgrade_tester import NoUpgradeTester
 from agent.remediation.package_manager import PackageManager
+from agent.remediation.package_services import is_kernel
 from agent.remediation.upgrade_tester import UpgradeTester
 
 RUNTIMES = ("docker", "podman")
@@ -27,32 +30,56 @@ BINARY_PACKAGE = "BINARY_PACKAGE"
 # hold is never replaced with a placeholder in them: BINARY_PACKAGE is a plain word, so a command
 # copied as it is fails instead of reading or writing a file as `<name>` would.
 _DPKG_BINARIES = (
-    "$(dpkg-query -W -f='${{binary:Package}} ${{source:Package}}\\n'"
-    " | awk '$2 == \"{package}\" {{print $1}}')"
+    "dpkg-query -W -f='${{db:Status-Status}} ${{binary:Package}} ${{source:Package}}\\n'"
+    ' | awk \'$1 == "installed" && $3 == "{package}" {{print $2}}\''
 )
+# Kernel images are signed, and what brings the next kernel is a metapackage: both are built from
+# sources of their own. linux-signed-amd64 on Debian, and linux-signed and linux-meta on Ubuntu, are
+# linux; linux-meta-aws is linux-aws (#237).
+_KERNEL_SOURCE = (
+    ' sub(/^linux-(signed|meta)/, "linux", source); sub(/-(amd64|arm64|i386)$/, "", source)}}'
+)
+_DPKG_KERNELS = (
+    "dpkg-query -W -f='${{db:Status-Status}} ${{binary:Package}} ${{source:Package}}\\n'"
+    f" | awk '{{{{source = $3;{_KERNEL_SOURCE}"
+    ' $1 == "installed" && source == "{package}" {{print $2}}\''
+)
+# SUSE builds its kernels from .nosrc.rpm sources (#236).
 _RPM_BINARIES = (
-    "$(rpm -qa --qf '%{{NAME}} %{{SOURCERPM}}\\n'"
-    ' | awk \'{{sub(/-[^-]+-[^-]+\\.src\\.rpm$/, "", $2)}} $2 == "{package}" {{print $1}}\')'
+    "rpm -qa --qf '%{{NAME}} %{{SOURCERPM}}\\n'"
+    ' | awk \'{{sub(/-[^-]+-[^-]+\\.(no)?src\\.rpm$/, "", $2)}} $2 == "{package}" {{print $1}}\''
 )
 # The third field of `apk list` is the origin in braces, compared as a string, not a pattern.
 _APK_BINARIES = (
-    "$(apk list --installed 2>/dev/null"
-    ' | awk \'$3 == "{{{package}}}" {{sub(/-[0-9].*/, "", $1); print $1}}\')'
+    "apk list --installed 2>/dev/null"
+    ' | awk \'$3 == "{{{package}}}" {{sub(/-[0-9].*/, "", $1); print $1}}\''
 )
+
+
+def _on_found(find: str, command: str) -> str:
+    """`command` on the packages that `find` prints, or a failure if it prints none.
+
+    Without a name, `zypper update` and `apk upgrade` upgrade the whole server (#236). The shell
+    stops at an empty ${...:?} before it starts the command.
+    """
+    return f"packages=$({find}); {command} ${{{{packages:?none is installed}}}}"
+
+
 _APT = PackageManager(
     "apt",
     upgrade=(
         "sudo apt-get update",
-        f"sudo apt-get install --only-upgrade {_DPKG_BINARIES}",
+        _on_found(_DPKG_BINARIES, "sudo apt-get install --only-upgrade"),
     ),
     verify=(
         (
-            "dpkg-query -W -f='${{binary:Package}} ${{Version}} ${{source:Package}}\\n'"
-            " | awk '$3 == \"{package}\"'"
+            "dpkg-query -W"
+            " -f='${{db:Status-Status}} ${{binary:Package}} ${{Version}} ${{source:Package}}\\n'"
+            ' | awk \'$1 == "installed" && $4 == "{package}" {{print $2, $3, $4}}\''
         ),
     ),
     rollback=("sudo apt-get install --allow-downgrades BINARY_PACKAGE={previous}",),
-    remove=(f"sudo apt-get purge {_DPKG_BINARIES}",),
+    remove=(_on_found(_DPKG_BINARIES, "sudo apt-get purge"),),
     notes=(
         "Each package built from {package} should show {version} or newer.",
         "Replace BINARY_PACKAGE with each package the verify command lists.",
@@ -70,6 +97,34 @@ _APT = PackageManager(
         ),
     ),
 )
+_APT_KERNEL = replace(
+    _APT,
+    upgrade=(
+        "sudo apt-get update",
+        _on_found(_DPKG_KERNELS, "sudo apt-get install --only-upgrade"),
+    ),
+    verify=(
+        (
+            "dpkg-query -W"
+            " -f='${{db:Status-Status}} ${{binary:Package}} ${{Version}} ${{source:Package}}\\n'"
+            f" | awk '{{{{source = $4;{_KERNEL_SOURCE}"
+            ' $1 == "installed" && source == "{package}" {{print $2, $3, $4}}\''
+        ),
+    ),
+    remove=(_on_found(_DPKG_KERNELS, "sudo apt-get purge"),),
+    notes=(
+        (
+            "A new kernel is installed beside the old one: a linux-image package with a kernel"
+            " release in its name should show {version} or newer. The old one stays until it is"
+            " removed."
+        ),
+        (
+            "Without a metapackage such as linux-image-amd64 or linux-generic, nothing brings a new"
+            " kernel: install the new linux-image package by its name."
+        ),
+        *_APT.notes[1:],
+    ),
+)
 _DNF = PackageManager(
     "dnf",
     upgrade=("sudo dnf upgrade '{package}-{version}'",),
@@ -84,17 +139,17 @@ _ZYPPER = PackageManager(
     "zypper",
     upgrade=(
         "sudo zypper refresh",
-        f"sudo zypper update {_RPM_BINARIES}",
+        _on_found(_RPM_BINARIES, "sudo zypper update"),
     ),
     verify=(
         (
             "rpm -qa --qf '%{{NAME}} %{{VERSION}}-%{{RELEASE}} %{{SOURCERPM}}\\n'"
-            ' | awk \'{{source = $3; sub(/-[^-]+-[^-]+\\.src\\.rpm$/, "", source)}}'
+            ' | awk \'{{source = $3; sub(/-[^-]+-[^-]+\\.(no)?src\\.rpm$/, "", source)}}'
             ' source == "{package}"\''
         ),
     ),
     rollback=("sudo zypper install --oldpackage 'BINARY_PACKAGE-{previous}'",),
-    remove=(f"sudo zypper remove {_RPM_BINARIES}",),
+    remove=(_on_found(_RPM_BINARIES, "sudo zypper remove"),),
     notes=(
         "Each package built from {package} should show {version} or newer.",
         "Replace BINARY_PACKAGE with each package the verify command lists.",
@@ -106,11 +161,11 @@ _APK = PackageManager(
     "apk",
     upgrade=(
         "sudo apk update",
-        f"sudo apk upgrade {_APK_BINARIES}",
+        _on_found(_APK_BINARIES, "sudo apk upgrade"),
     ),
     verify=("apk list --installed 2>/dev/null | awk '$3 == \"{{{package}}}\"'",),
     rollback=("sudo apk add 'BINARY_PACKAGE={previous}'",),
-    remove=(f"sudo apk del {_APK_BINARIES}",),
+    remove=(_on_found(_APK_BINARIES, "sudo apk del"),),
     notes=(
         "Each package built from {package} should show {version} or newer.",
         "Replace BINARY_PACKAGE with each package the verify command lists.",
@@ -161,6 +216,10 @@ PACKAGE_MANAGERS: dict[str, PackageManager] = {
 }
 
 
-def package_manager(ecosystem: str) -> PackageManager | None:
-    """The package manager of an OSV ecosystem such as Debian:12, or None if there is none."""
-    return PACKAGE_MANAGERS.get(ecosystem.partition(":")[0])
+def package_manager(ecosystem: str, package: str = "") -> PackageManager | None:
+    """The package manager of an OSV ecosystem such as Debian:12, or None if there is none.
+
+    A kernel of Debian or Ubuntu has commands of its own, as its packages have several sources.
+    """
+    manager = PACKAGE_MANAGERS.get(ecosystem.partition(":")[0])
+    return _APT_KERNEL if manager is _APT and is_kernel(package) else manager

@@ -75,10 +75,12 @@ def _runbook(*found, advisory="CVE-2024-0001", simulation=None):
         (
             _found(),
             (
-                "sudo apt-get install --only-upgrade $(dpkg-query -W"
-                " -f='${binary:Package} ${source:Package}\\n' | awk '$2 == \"openssl\" {print $1}')"
+                "packages=$(dpkg-query -W"
+                " -f='${db:Status-Status} ${binary:Package} ${source:Package}\\n'"
+                ' | awk \'$1 == "installed" && $3 == "openssl" {print $2}\');'
+                " sudo apt-get install --only-upgrade ${packages:?none is installed}"
             ),
-            "awk '$3 == \"openssl\"'",
+            'awk \'$1 == "installed" && $4 == "openssl" {print $2, $3, $4}\'',
             "sudo apt-get install --allow-downgrades BINARY_PACKAGE=3.0.11-1~deb12u2",
         ),
         (
@@ -90,8 +92,9 @@ def _runbook(*found, advisory="CVE-2024-0001", simulation=None):
         (
             _found("Alpine:v3.19", "openssl", "3.1.4-r5", "3.1.4-r6"),
             (
-                "sudo apk upgrade $(apk list --installed 2>/dev/null"
-                ' | awk \'$3 == "{openssl}" {sub(/-[0-9].*/, "", $1); print $1}\')'
+                "packages=$(apk list --installed 2>/dev/null"
+                ' | awk \'$3 == "{openssl}" {sub(/-[0-9].*/, "", $1); print $1}\');'
+                " sudo apk upgrade ${packages:?none is installed}"
             ),
             "awk '$3 == \"{openssl}\"'",
             "sudo apk add 'BINARY_PACKAGE=3.1.4-r5'",
@@ -230,7 +233,7 @@ def test_malicious_package_is_removed_and_the_server_treated_as_compromised():
     [
         ("PyPI", "requestss", "python3 -m pip uninstall 'requestss'"),
         ("Red Hat:9", "evil", "sudo dnf remove 'evil'"),
-        ("Debian:12", "evil", "sudo apt-get purge $(dpkg-query"),
+        ("Debian:12", "evil", "packages=$(dpkg-query -W"),
     ],
 )
 def test_malicious_package_gets_its_ecosystems_remove_command(ecosystem, package, remove):

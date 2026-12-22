@@ -117,8 +117,11 @@ class DistroEcosystem(Ecosystem):
         Collectors already give source names where OSV uses them. What is left is the signed
         kernel, which OSV lists under the kernel it was built from.
         """
-        if self.name == "Debian" and re.fullmatch(r"linux-signed(-[a-z0-9]+)?", package):
-            return "linux"
+        if self.name == "Debian" and (
+            signed := re.fullmatch(r"linux-signed(-\d+\.\d+)?(-[a-z0-9]+)?", package)
+        ):
+            # Debian 11 also has the kernel of Debian 12, as linux-6.1.
+            return f"linux{signed[1] or ''}"
         if self.name == "Ubuntu" and (signed := re.fullmatch(r"linux-signed(-.+)?", package)):
             return f"linux{signed[1] or ''}"
         return package
