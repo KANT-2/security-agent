@@ -215,7 +215,43 @@ function report(server: string, checks: [string, number, string, string?][], unk
   }
 }
 
-const conversations = new Map<string, { title: string; updated: number; entries: object[] }>([
+/** The commands proposed in remediation conversations, by number (REM-01). */
+const commands = new Map<number, Record<string, unknown>>()
+const unlocked = new Set<string>()
+
+function propose(server: string, command: string, reason: string, rest: object = {}) {
+  const id = commands.size + 1
+  commands.set(id, {
+    id, server, account: 'fixer', command, reason, proposed_at: new Date().toISOString(), state: 'waiting',
+    unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null, ...rest,
+  })
+  return { id: `command-${id}`, type: 'command', command: id, server }
+}
+
+interface PreviewConversation {
+  title: string
+  updated: number
+  entries: object[]
+  work_server?: string
+  requests?: object[]
+}
+
+const conversations = new Map<string, PreviewConversation>([
+  [
+    'preview-fix',
+    {
+      title: 'openssl 취약점을 고쳐 줘',
+      updated: Date.now() - 60_000,
+      work_server: 'db1',
+      entries: [
+        user('openssl 취약점을 고쳐 줘'),
+        agent(['tool', 'get_runbook'], ['text', '작업 지시서의 첫 단계는 openssl 업그레이드입니다. 이 패키지를 쓰는 서비스는 다시 시작해야 새 버전을 씁니다. 먼저 업그레이드를 제안합니다.'], ['tool', 'propose_command']),
+      ],
+      requests: [
+        propose('db1', 'sudo -n apt-get update && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y openssl=3.0.15-1~deb12u1 libssl3=3.0.15-1~deb12u1', 'openssl과 libssl3를 고친 버전으로 올립니다. 서비스는 아직 다시 시작하지 않습니다.'),
+      ],
+    },
+  ],
   [
     'preview-ssh',
     {
@@ -301,9 +337,24 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   if (path === '/api/chat') {
     return json(
       [...conversations]
-        .map(([thread_id, c]) => ({ thread_id, title: c.title, updated: new Date(c.updated).toISOString() }))
+        .map(([thread_id, c]) => ({ thread_id, title: c.title, updated: new Date(c.updated).toISOString(), work_server: c.work_server ?? null }))
         .sort((a, b) => b.updated.localeCompare(a.updated)),
     )
+  }
+  if (path === '/api/chat/work') {
+    const id = crypto.randomUUID().replaceAll('-', '')
+    conversations.set(id, { title: '', updated: Date.now(), entries: [], work_server: String(body.server) })
+    return json({ id })
+  }
+  const command = /^\/api\/commands\/(\d+)(?:\/(run|deny))?$/.exec(path)
+  if (command) {
+    const found = commands.get(Number(command[1]))!
+    if (command[2] === 'deny') found.state = 'denied'
+    if (command[2] === 'run') {
+      found.state = 'running'
+      setTimeout(() => Object.assign(found, { state: 'finished', exit_code: 0 }), 2500)
+    }
+    return json(found)
   }
   const thread = /^\/api\/chat\/([^/]+)$/.exec(path)?.[1]
   if (thread && method === 'DELETE') {
@@ -313,7 +364,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   if (thread) {
     const found = conversations.get(thread)
     if (!found) return json({ detail: 'No such conversation', code: 'conversation_missing' }, 404)
-    return json({ thread_id: thread, title: found.title, entries: found.entries, requests: [] })
+    return json({ thread_id: thread, title: found.title, entries: found.entries, requests: found.requests ?? [], work_server: found.work_server ?? null })
   }
   if (path === '/api/servers' && method === 'POST') {
     if (servers.some((server) => server.name === body.name)) {
@@ -336,16 +387,18 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     }
     return json(HOST_KEY)
   }
-  const work = /^\/api\/servers\/([^/]+)\/work-account$/.exec(path)
+  const work = /^\/api\/servers\/([^/]+)\/work-account(?:\/(unlock|lock))?$/.exec(path)
   if (work) {
     const name = decodeURIComponent(work[1])
-    if (method === 'POST') workAccounts.set(name, String(body.user))
+    if (work[2] === 'unlock') unlocked.add(name)
+    else if (work[2] === 'lock') unlocked.delete(name)
+    else if (method === 'POST') workAccounts.set(name, String(body.user))
     if (method === 'DELETE') {
       workAccounts.delete(name)
       return new Response(null, { status: 204 })
     }
     const user = workAccounts.get(name)
-    return json({ user: user ?? null, authorized_key: user ? `${LINE}-work` : null, unlocked: false })
+    return json({ user: user ?? null, authorized_key: user ? `${LINE}-work` : null, unlocked: unlocked.has(name) })
   }
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {
@@ -381,7 +434,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     const id = path.split('/')[3]
     const text = String(body.text)
     const known = conversations.get(id)
-    conversations.set(id, { title: known?.title ?? text.slice(0, 40), updated: Date.now(), entries: known?.entries ?? [user(text)] })
+    conversations.set(id, { ...known, title: known?.title || text.slice(0, 40), updated: Date.now(), entries: known?.entries ?? [user(text)] })
+    if (known?.work_server) return stream(workTurn(known.work_server))
     if (text.includes('거부')) return stream(REFUSAL)
     return text.includes('수집') ? stream(rootTurn(text)) : stream(firstTurn())
   }
@@ -392,6 +446,9 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     const file = ROOT_FILES.find((f) => f.fact === fact)
     rootDecisions[fact] = String(body.decision)
     return json({ server, fact, path: file?.path ?? '', decision: body.decision })
+  }
+  if (path.endsWith('/resume') && conversations.get(path.split('/')[3])?.work_server) {
+    return stream([...words('알겠습니다. 다음으로 넘어가도 될지 알려 주세요. 고쳐졌는지는 새로 수집해야 알 수 있습니다.'), ['end', { reports: [], stop_reason: '' }]])
   }
   if (path.endsWith('/resume') && Object.keys(rootDecisions).length) return stream(rootReport())
   if (path.endsWith('/resume')) return stream(secondTurn(body.answers as Record<string, string[]>))
@@ -443,6 +500,15 @@ const REFUSAL: Event[] = [
   ['model_failure', { kind: 'refusal', reason: 'The model declined to answer this request.' }, 600],
   ['end', { reports: [], stop_reason: '' }],
 ]
+
+function workTurn(server: string): Event[] {
+  return [
+    ...words('먼저 설치된 버전을 확인하겠습니다. 바꾸는 것은 없습니다.'),
+    ['tool_start', { tool: 'propose_command' }, 300],
+    ['activation_request', { requests: [propose(server, 'dpkg -l openssl | grep ^ii', '설치된 openssl의 버전을 봅니다.')] }, 600],
+    ['end', { reports: [], stop_reason: '' }],
+  ]
+}
 
 function firstTurn(): Event[] {
   decided = '결정하지 않았습니다'

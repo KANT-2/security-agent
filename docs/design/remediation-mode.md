@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-22에 정했고, 만드는 순서의 1번을 만들었다. 나머지 코드는 없다 |
+| 상태 | 2026-12-22에 정했고, 만드는 순서의 1번과 2번을 만들었다. 나머지 코드는 없다 |
 | 관련 이슈 | #209 |
 | 관련 요구사항 | [REM-01](../requirements/REM-01-approved-commands.md), [SEC-01](../requirements/SEC-01-read-only.md), [AGT-02](../requirements/AGT-02-explain-results.md), [SRV-01](../requirements/SRV-01-server-registration.md), [SRV-03](../requirements/SRV-03-ssh-key-restriction.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md) |
 
@@ -28,11 +28,13 @@
 
 - 모드는 대화를 만들 때 정하고 바꾸지 못한다. 점검 대화에서 읽은 외부 글이 나중에 켜진 bash로 이어지지 않게 하기 위해서다.
 - 조치 대화는 관리자만 만들고, 서버 하나를 골라 연다. 모델은 서버를 고르지 못한다.
+- 서버는 대화 기록(`conversations.work_server`)에 넣고, 앱 역할은 이 값을 고칠 수 없다. 턴마다 기록에서 읽는다.
+- 조치 대화의 모델에는 `propose_command`, `scan_server`, `explain_impact`, `get_runbook`, 답변 설정 저장만 준다. 시스템 프롬프트의 역할 칸도 따로 쓴다(`WORK_ROLE`).
 - 기본 대화, 정기 점검, 자동 작업에는 bash 도구를 주지 않는다.
 
 ## 명령 하나의 흐름
 
-1. **제안:** 모델이 명령과 이유를 낸다. 코드가 서버, 대화, 도구 호출 번호와 함께 저장한다.
+1. **제안:** 모델이 명령과 이유를 낸다. 코드가 서버, 대화, 도구 호출 번호와 함께 저장한다. 대화를 이어 가면 도구가 다시 돌지만, 같은 호출은 새로 저장하지 않는다. 한 번에 하나만 받는다.
 2. **승인 화면:** 서버 이름, 작업 계정, 명령 전체를 보인다. 모델이 쓴 이유는 따로 구분한다.
    - 긴 명령은 접거나 자르지 않고 아래로 잇는다.
    - 제어 문자와 보이지 않는 글자가 든 명령은 받지 않는다. ASCII가 아닌 글자와 긴 빈칸은 알린다. 점검 활성화 화면과 같은 방식이다 (SRV-04).

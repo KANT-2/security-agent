@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
+from dataclasses import replace
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -33,10 +34,11 @@ from agent.web.error_body import error_body
 from agent.web.main_conversation_info import MainConversationInfo
 from agent.web.model_choice import ModelChoice
 from agent.web.new_conversation import NewConversation
-from agent.web.page_access import PageAccess
+from agent.web.page_access import ADMIN_ONLY, PageAccess
 from agent.web.page_error import PageError
 from agent.web.resume_request import ResumeRequest
 from agent.web.scan_activity import ScanActivity
+from agent.web.work_conversation_form import WorkConversationForm
 
 Run = Callable[[Turn, int | None], AsyncIterator[StreamEvent]]
 
@@ -100,6 +102,9 @@ def chat_router(
             record = records.get(thread_id)
             if user is None or record is None or record.user_id != user.id:
                 raise PageError(404, NO_CONVERSATION, code="conversation_missing")
+            if record.work_server is not None and not user.is_admin:
+                # Whoever made it was an administrator, and is not one any more (REM-01).
+                raise PageError(403, ADMIN_ONLY, code="admin_only")
         return user
 
     PageUser = Annotated[User | None, Depends(page.user)]
@@ -125,10 +130,14 @@ def chat_router(
     async def summaries(user: PageUser) -> list[ConversationSummary]:
         main = await run_in_threadpool(mains.threads)
         mine = await run_in_threadpool(listed, user)
+        work = await run_in_threadpool(records.work_servers)
+        admin = not page.production or (user is not None and user.is_admin)
         return [
-            summary
+            replace(summary, work_server=work.get(summary.thread_id))
             for summary in await history.summaries()
-            if summary.thread_id not in main and (mine is None or summary.thread_id in mine)
+            if summary.thread_id not in main
+            and (mine is None or summary.thread_id in mine)
+            and (admin or summary.thread_id not in work)
         ]
 
     @router.get("/main")
@@ -176,6 +185,19 @@ def chat_router(
             await run_in_threadpool(records.start, user.id, thread_id, "")
         return NewConversation(id=thread_id)
 
+    @router.post("/work")
+    def create_work(
+        form: WorkConversationForm, admin: Annotated[User | None, Depends(page.admin)]
+    ) -> NewConversation:
+        """A remediation conversation for one server with a work account (REM-01).
+
+        Only an administrator makes one. Its server is recorded now and never changes, and it is
+        the only kind of conversation whose model can propose commands.
+        """
+        if admin is None:
+            raise PageError(403, NO_USER, code="no_admin")
+        return NewConversation(id=application.start_work_conversation(form.server, actor=admin.id))
+
     @router.get("/{thread_id}")
     async def transcript(thread_id: str, user: Owner) -> Transcript:
         record = await run_in_threadpool(records.get, thread_id)
@@ -186,9 +208,13 @@ def chat_router(
         if found is None and record is not None and record.main:
             # A main conversation is there before anything is posted in it.
             return Transcript(thread_id, "", ())
+        work_server = record.work_server if record is not None else None
+        if found is None and work_server is not None and record.archived_at is None:
+            # Made for its server before its first message (REM-01).
+            return Transcript(thread_id, "", (), work_server=work_server)
         if found is None:
             raise PageError(404, NO_CONVERSATION, code="conversation_missing")
-        return found
+        return replace(found, work_server=work_server)
 
     @router.delete("/{thread_id}", status_code=204)
     async def delete(thread_id: str, user: Owner) -> None:
@@ -218,7 +244,14 @@ def chat_router(
                 return
             # The signed-in user, or in development the first administrator (WEB-01).
             user = owner.id if owner else None
-            turn = conversations.start(choice.model, thread_id, choice.effort, user=user)
+            record = await run_in_threadpool(records.get, thread_id)
+            turn = conversations.start(
+                choice.model,
+                thread_id,
+                choice.effort,
+                user=user,
+                work_server=record.work_server if record is not None else None,
+            )
             # Closing the stream, as when the browser goes away, stops the turn (#48).
             async with aclosing(run(turn, user)) as stream:
                 async for event in stream:

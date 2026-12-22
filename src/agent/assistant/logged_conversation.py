@@ -8,6 +8,7 @@ class LoggedConversation:
 
     `main` marks the user's main conversation, where scheduled jobs post results (WEB-02), and
     `delivered_result_id` is the latest of those results given to the model.
+    `work_server` is the server of a remediation conversation, fixed when it was made (REM-01).
     """
 
     id: int
@@ -18,3 +19,4 @@ class LoggedConversation:
     archived_at: datetime | None = None
     main: bool = False
     delivered_result_id: int | None = None
+    work_server: str | None = None

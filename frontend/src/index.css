@@ -1540,6 +1540,97 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* A proposed command, whole: long lines go on below, and nothing is cut or reordered (REM-01). */
+.command-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
+  margin: 0.2rem 1.1rem 0 var(--indent);
+}
+
+.command-text {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  background: var(--paper);
+  font-size: var(--step--1);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  unicode-bidi: bidi-override;
+}
+
+.command-warning {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  color: var(--alarm);
+  font-size: var(--step--1);
+}
+
+.command-warning svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+.command-reason {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.ask-outcome-failed {
+  color: var(--alarm);
+}
+
+/* What a remediation conversation is for, and its key: above the messages, always in view. */
+.work-bar {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  width: calc(100% - 3rem);
+  max-width: calc(var(--column) - 3rem);
+  margin: 0 auto 0.4rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--form);
+  border-radius: 0.7rem;
+  background: var(--form-tint);
+  font-size: var(--step--1);
+}
+
+.work-bar-lead,
+.work-bar-key,
+.work-bar-key label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.work-bar-key {
+  flex-wrap: wrap;
+}
+
+.work-bar svg {
+  flex: none;
+}
+
+.work-bar input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  font: inherit;
+}
+
+.conversation-work {
+  flex: none;
+  color: var(--form);
+}
+
 /* The choices of a question: one bordered row each, marked when picked. */
 .options {
   display: grid;

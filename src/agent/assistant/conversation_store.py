@@ -7,7 +7,9 @@ from agent.assistant.redacted_value import redacted_value
 from agent.assistant.redactor import Redactor
 from agent.storage import Database
 
-_CONVERSATION = "id, user_id, title, thread_id, created_at, archived_at, main, delivered_result_id"
+_CONVERSATION = (
+    "id, user_id, title, thread_id, created_at, archived_at, main, delivered_result_id, work_server"
+)
 _MESSAGE = "id, created_at, conversation_id, role, content, provider, model"
 
 # The stored title of a main conversation. The screen shows a name of its own for it.
@@ -27,16 +29,23 @@ class ConversationStore:
         self.database = database
         self.redactor = redactor
 
-    def start(self, user_id: int, thread_id: str, title: str) -> LoggedConversation:
-        """Store a new conversation of a user. A thread belongs to one conversation."""
+    def start(
+        self, user_id: int, thread_id: str, title: str, *, work_server: str | None = None
+    ) -> LoggedConversation:
+        """Store a new conversation of a user. A thread belongs to one conversation.
+
+        With `work_server` it is a remediation conversation for that server, which nothing can
+        change afterwards (REM-01).
+        """
         # Redacting reads the servers with a connection of its own: it is done before one is held.
         title = redacted_value(self.redactor, title)
         try:
             with self.database.transaction() as connection:
                 row = connection.execute(
-                    "INSERT INTO conversations (user_id, title, thread_id) VALUES (%s, %s, %s)"
+                    "INSERT INTO conversations (user_id, title, thread_id, work_server)"
+                    " VALUES (%s, %s, %s, %s)"
                     f" RETURNING {_CONVERSATION}",
-                    (user_id, title, thread_id),
+                    (user_id, title, thread_id, work_server),
                 ).fetchone()
         except psycopg.errors.UniqueViolation:
             raise ValueError("Another conversation already uses that thread") from None
@@ -70,6 +79,14 @@ class ConversationStore:
         with self.database.transaction() as connection:
             rows = connection.execute("SELECT thread_id FROM conversations WHERE main").fetchall()
         return {thread for (thread,) in rows}
+
+    def work_servers(self) -> dict[str, str]:
+        """The server of every remediation conversation, by thread (REM-01)."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT thread_id, work_server FROM conversations WHERE work_server IS NOT NULL"
+            ).fetchall()
+        return dict(rows)
 
     def results(self, conversation_id: int) -> list[LoggedMessage]:
         """The results posted in a conversation (WEB-02), oldest first."""

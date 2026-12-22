@@ -62,11 +62,22 @@ class WorkCommandStore:
     ) -> WorkCommand:
         """Keep a command for an administrator to decide on. Nothing runs.
 
+        `tool_call_id` names the call of a conversation that proposed it. A call that runs again,
+        as it does after the administrator is done, gets the command it proposed before.
+
         Raises RemediationError if the server has no work account, or an administrator could not
         see the whole command.
         """
         check_command(command)
         with self.database.transaction() as connection:
+            if tool_call_id is not None:
+                before = connection.execute(
+                    "SELECT id FROM work_commands WHERE server = %s AND thread_id = %s"
+                    " AND tool_call_id = %s AND command = %s",
+                    (server, thread_id, tool_call_id, command),
+                ).fetchone()
+                if before is not None:
+                    return self._read(connection, before[0])
             row = connection.execute(
                 "INSERT INTO work_commands"
                 " (server, account, command, reason, thread_id, tool_call_id)"
@@ -81,9 +92,12 @@ class WorkCommandStore:
     def get(self, command_id: int) -> WorkCommand:
         """Raises RemediationError if there is no such command."""
         with self.database.transaction() as connection:
-            row = connection.execute(
-                f"{_SELECT} WHERE c.id = %(id)s", {"id": command_id, "valid": self.valid_for}
-            ).fetchone()
+            return self._read(connection, command_id)
+
+    def _read(self, connection: psycopg.Connection, command_id: int) -> WorkCommand:
+        row = connection.execute(
+            f"{_SELECT} WHERE c.id = %(id)s", {"id": command_id, "valid": self.valid_for}
+        ).fetchone()
         if row is None:
             raise RemediationError("There is no such command", code="command_missing")
         return _command(row)

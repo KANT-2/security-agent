@@ -22,6 +22,7 @@ from agent.advisories import (
 from agent.assistant import (
     CLASSIFY_LOCK,
     TASK_TOOLS,
+    WORK_ROLE,
     Assistant,
     CheckWriter,
     CheckWritingStore,
@@ -46,6 +47,7 @@ from agent.assistant import (
     TaskBudget,
     ToolCallLog,
     build_tools,
+    command_tools,
     remediation_tools,
     writing_tools,
 )
@@ -427,6 +429,47 @@ class Application:
             guides=self.guides,
         )
 
+    def work_assistant(
+        self,
+        model: str,
+        checkpointer: BaseCheckpointSaver[Any],
+        effort: str | None,
+        server: str,
+    ) -> Assistant:
+        """The assistant of a remediation conversation for one server (REM-01).
+
+        It can propose commands for that server, and is given only what keeps a command and what
+        reads its state: approving and running stay with the administrators' API. Of the usual
+        tools it has a scan, to see whether a fix worked, and those that explain fixes.
+        """
+        name = self.servers.get(server).name
+        reading = build_tools(self.servers, self.facts, self.checks, self.scanner)
+        tools = [
+            *[tool for tool in reading if tool.name == "scan_server"],
+            *remediation_tools(self.remediation),
+            *command_tools(name, self.work_commands.propose, self.work.get),
+        ]
+        return Assistant(
+            model,
+            tools,
+            Redactor(self.servers),
+            checkpointer,
+            effort,
+            preferences=self.preferences,
+            records=self.records,
+            role=WORK_ROLE.format(server=name),
+        )
+
+    def start_work_conversation(self, server: str, *, actor: int) -> str:
+        """Make an administrator's remediation conversation for a server, and return its thread.
+
+        Raises ServerError if the server is not registered or has no work account.
+        """
+        name = self.work_accounts.get(self.servers.get(server).name).server
+        thread_id = Conversations.new_thread()
+        self.conversation_records.start(actor, thread_id, "", work_server=name)
+        return thread_id
+
     def page_user(self) -> int | None:
         """Who the web page stands for in development, where nobody signs in (WEB-01).
 
@@ -459,7 +502,10 @@ class Application:
 
     def conversations(self, checkpointer: BaseCheckpointSaver[Any]) -> Conversations:
         """The conversations of the web server process, kept in one checkpointer (#48)."""
-        return Conversations(lambda model, effort: self.assistant(model, checkpointer, effort))
+        return Conversations(
+            lambda model, effort: self.assistant(model, checkpointer, effort),
+            lambda model, effort, server: self.work_assistant(model, checkpointer, effort, server),
+        )
 
     def task_agent(self, budget: TaskBudget | None = None) -> TaskAgent:
         """The agent for simple automatic tasks (#78), with the model the administrator set.

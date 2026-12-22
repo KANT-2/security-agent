@@ -20,7 +20,8 @@ class PromptBuilder:
     Sections that rarely change come first, so the start of the prompt stays the same and the
     prompt cache keeps working:
 
-    1. role, instructions and scope; for a task (#78), its fixed rules and its instructions
+    1. role, instructions and scope; a remediation conversation has a `role` of its own (REM-01),
+       and a task (#78) its fixed rules and its instructions
     2. when to use each tool, only for the tools the assistant has
     3. MCP connections: there are none yet, so the section is left out
     4. memory: the user's saved answer settings (#47)
@@ -41,6 +42,7 @@ class PromptBuilder:
         instructions: str | None = None,
         *,
         guides: Mapping[str, str] | None = None,
+        role: str = ROLE,
     ) -> None:
         if missing := [tool.name for tool in tools if tool.name not in TOOL_RULES]:
             raise ValueError(f"No usage rule for tools: {', '.join(missing)}")
@@ -48,6 +50,7 @@ class PromptBuilder:
         if (GUIDE_TOOL in self._rules) != bool(guides):
             raise ValueError(f"{GUIDE_TOOL} and the list of guides go together")
         self._instructions = instructions
+        self._role = role
         self._guides = dict(guides or {})
 
     def build(
@@ -65,7 +68,7 @@ class PromptBuilder:
             listed = "\n".join(f"  - {name}: {text}" for name, text in self._guides.items())
             rules = f"{rules}\n- The guides {GUIDE_TOOL} can read:\n{listed}"
         if self._instructions is None:
-            sections = [f"{ROLE}\nWhen to use the tools:\n{rules}\n"]
+            sections = [f"{self._role}\nWhen to use the tools:\n{rules}\n"]
         else:
             sections = [f"{TASK_ROLE}\nThe task:\n{self._instructions}\n"]
             if rules:

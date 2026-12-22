@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { BellOff, CircleUserRound, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
+import { BellOff, CircleUserRound, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users, Wrench } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -12,6 +12,8 @@ export interface ListedConversation {
   title: string
   updated: Date
   busy: boolean
+  /** The server of a remediation conversation (REM-01). */
+  workServer?: string | null
 }
 
 interface Props {
@@ -172,6 +174,7 @@ export function Sidebar(props: Props) {
                   id={conversation.id}
                   title={conversation.title}
                   busy={conversation.busy}
+                  workServer={conversation.workServer ?? null}
                   current={conversation.id === current}
                   onOpen={onOpen}
                   onDelete={onDelete}
@@ -218,12 +221,13 @@ interface RowProps {
   id: string
   title: string
   busy: boolean
+  workServer: string | null
   current: boolean
   onOpen: (id: string) => void
   onDelete: (id: string, title: string) => void
 }
 
-const Row = memo(function Row({ id, title, busy, current, onOpen, onDelete }: RowProps) {
+const Row = memo(function Row({ id, title, busy, workServer, current, onOpen, onDelete }: RowProps) {
   const { t } = useTranslation()
   return (
     <li className="conversation" aria-current={current ? 'page' : undefined}>
@@ -235,6 +239,7 @@ const Row = memo(function Row({ id, title, busy, current, onOpen, onDelete }: Ro
         }}
       >
         {busy && <span className="conversation-busy" aria-label={t('sidebar.busy')} />}
+        {workServer && <Wrench size={13} className="conversation-work" aria-label={t('sidebar.work', { server: workServer })} />}
         <span className="conversation-title">{title || t('sidebar.untitled')}</span>
       </a>
       <button

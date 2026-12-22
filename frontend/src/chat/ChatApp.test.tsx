@@ -720,3 +720,27 @@ it('checks the server cache when reopening the picker and drops a revoked choice
   expect(await screen.findByRole('menuitemradio', { name: /사용 불가/ })).toBeDisabled()
   expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '먼저 아래에서 모델을 고르세요')
 })
+
+it('goes on with a remediation conversation once its command is over, with no approval in the answer (REM-01)', async () => {
+  const COMMAND = { id: 7, server: 'web1', account: 'fixer', command: 'id', reason: 'Who', proposed_at: '2026-12-22T01:00:00Z', unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null }
+  let state = 'waiting'
+  const fetch = serve(
+    (path, init) => {
+      if (path === '/api/chat/fix1') {
+        return json({ thread_id: 'fix1', title: 'Fix it', entries: [], requests: [{ id: 'c1', type: 'command', command: 7, server: 'web1' }], work_server: 'web1' })
+      }
+      if (path === '/api/servers/web1/work-account') return json({ user: 'fixer', authorized_key: null, unlocked: true })
+      if (path === '/api/commands/7/deny' && init?.method === 'POST') state = 'denied'
+      if (path.startsWith('/api/commands/7')) return json({ ...COMMAND, state })
+      if (path.endsWith('/resume')) return sse(['text', { text: 'All right, not that one' }], END)
+    },
+    { conversations: [{ thread_id: 'fix1', title: 'Fix it', updated: new Date().toISOString(), work_server: 'web1' }] },
+  )
+  window.history.replaceState(null, '', '#/c/fix1')
+  const user = userEvent.setup()
+  show()
+  expect(await screen.findByRole('region', { name: '조치 모드' })).toHaveTextContent('web1에서 실행할 명령을 제안하고')
+  await user.click(await screen.findByRole('button', { name: '거부' }))
+  expect(await screen.findByText('All right, not that one')).toBeInTheDocument()
+  expect(sent(fetch, '/resume').body).toMatchObject({ answers: {} })
+})

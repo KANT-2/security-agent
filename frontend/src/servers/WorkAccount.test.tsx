@@ -68,3 +68,19 @@ it('removes a work account only after asking', async () => {
   await user.click(screen.getByRole('button', { name: '작업 계정 삭제' }))
   expect(await screen.findByRole('button', { name: '작업 계정 등록' })).toBeInTheDocument()
 })
+
+it('starts a remediation conversation for this server, and opens it', async () => {
+  show(MADE)
+  const known = vi.mocked(globalThis.fetch)
+  const fetch = vi.fn(async (path: string, init?: RequestInit) =>
+    path === '/api/chat/work' ? new Response(JSON.stringify({ id: 'abc123' })) : known(path, init),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  await user.click(screen.getByText('작업 계정', { selector: 'summary' }))
+  await user.click(await screen.findByRole('button', { name: '조치 대화 시작' }))
+  await vi.waitFor(() => expect(window.location.hash).toBe('#/c/abc123'))
+  const [, sent] = fetch.mock.calls.find(([path]) => path === '/api/chat/work')!
+  expect(JSON.parse(String(sent?.body))).toEqual({ server: 'web1' })
+  window.location.hash = ''
+})
