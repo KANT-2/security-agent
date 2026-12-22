@@ -70,6 +70,42 @@ SUDO_PATH = re.compile(r"/[A-Za-z0-9._+/-]*")
 # How long one command run as root may take.
 ROOT_FILE_TIMEOUT_SECONDS = 10.0
 
+# How long reading the package lists of all containers may take: a walk over all of their folders, as
+# long as a library search. Asking for their names takes less (#200, SEC-03).
+CONTAINERS_TIMEOUT_SECONDS = 300.0
+CONTAINER_NAMES_TIMEOUT_SECONDS = 30.0
+
+# Where the roots of running containers are mounted: Docker's overlay2 driver, Docker with
+# containerd's image store, containerd itself, as under Kubernetes, and Podman run by root.
+DOCKER_LAYERS = "/var/lib/docker/overlay2"
+DOCKER_ROOTS = "/var/lib/docker/rootfs/overlayfs"
+CONTAINERD_TASKS = "/run/containerd/io.containerd.runtime.v2.task"
+PODMAN_LAYERS = "/var/lib/containers/storage/overlay"
+CONTAINER_STORES = (DOCKER_LAYERS, DOCKER_ROOTS, CONTAINERD_TASKS, PODMAN_LAYERS)
+# Where Docker keeps which mounted root is of which container.
+DOCKER_MOUNTS = "/var/lib/docker/image/overlay2/layerdb/mounts"
+
+# The programs that read of containers as root, by the paths distributions put them at.
+GREP = "/usr/bin/grep"
+DOCKER = "/usr/bin/docker"
+PODMAN = "/usr/bin/podman"
+_CONTAINER_FORMAT = "{{.ID}}%{{.Names}}%{{.Image}}"
+
+# What lines grep keeps: of dpkg's status, of apk's database, and of os-release.
+_PACKAGE_KEYS = (
+    *("^Package:", "^Status:", "^Source:", "^Version:"),
+    *("^P:", "^V:", "^o:"),
+    *("^ID=", "^VERSION_ID="),
+)
+# Folders below which no package list is, by name, so that the walk is short (SEC-03). diff and work
+# are the layers of overlay file systems.
+_NO_PACKAGE_LISTS = (
+    *("diff", "work", "proc", "sys", "dev", "run", "tmp", "home", "root", "opt", "srv", "mnt"),
+    *("media", "boot", "share", "bin", "sbin", "include", "local", "libexec", "src", "cache"),
+    *("log", "info", "modules", "node_modules", "python3", "jvm"),
+    *("x86_64-linux-gnu", "aarch64-linux-gnu"),
+)
+
 # How long reading a file's attributes or a service's state may take.
 STATUS_TIMEOUT_SECONDS = 10.0
 
@@ -216,7 +252,6 @@ def list_unmanaged_software() -> ReadCommand:
 
     One line each, a kind and a name separated by a tab:
     - unmanaged: an entry of /opt, /usr/local/bin or /usr/local/sbin that no package owns.
-    - containers: a container runtime's directory or socket that exists.
     - snap, flatpak: the file name of an installed snap, the name of an installed flatpak.
     Names come only from these fixed places, and the script is fixed: no value is put into it.
     Control characters are taken out of the names, so a name cannot pose as another line (SEC-06).
@@ -228,9 +263,6 @@ for path in /opt/* /usr/local/bin/* /usr/local/sbin/*; do
   { [ -e "$path" ] || [ -L "$path" ]; } || continue
   owned "$path" || show unmanaged "$path"
 done
-for path in /var/lib/docker /var/lib/containers /run/containerd/containerd.sock; do
-  if [ -e "$path" ]; then show containers "$path"; fi
-done
 for path in /var/lib/snapd/snaps/*.snap; do
   if [ -e "$path" ]; then show snap "${path##*/}"; fi
 done
@@ -240,6 +272,23 @@ done
 true
 """.replace("OWNED", _OWNED)
     return ReadCommand(("sh", "-c", script), UNMANAGED_TIMEOUT_SECONDS)
+
+
+def list_containers() -> ReadCommand:
+    """List the container runtimes and the mounted roots of running containers, as the scan account
+    sees them (CHK-07, #200).
+
+    One line each: `runtime` and a directory or socket that exists, or `mount` and the mount point
+    of an overlay file system, separated by a tab. /proc/mounts writes a line break in a mount point
+    as an escape, so none can pose as another line (SEC-06). No container is entered.
+    """
+    script = r"""
+for path in /var/lib/docker /var/lib/containers /run/containerd/containerd.sock; do
+  if [ -e "$path" ]; then printf 'runtime\t%s\n' "$path"; fi
+done
+awk '$3 == "overlay" || $3 == "fuse.fuse-overlayfs" { print "mount\t" $2 }' /proc/mounts
+"""
+    return ReadCommand(("sh", "-c", script), STATUS_TIMEOUT_SECONDS)
 
 
 def find_python_packages(roots: Iterable[str]) -> ReadCommand:
@@ -883,6 +932,59 @@ def sshd_settings() -> ReadCommand:
     """
     rule = (SSHD, "-T")
     return ReadCommand(_as_root(rule), ROOT_FILE_TIMEOUT_SECONDS, rule)
+
+
+def container_packages(store: str) -> ReadCommand:
+    """Read, as root, the package lists of the running containers in one of CONTAINER_STORES (#200).
+
+    grep walks the store with fixed arguments and prints only the lines that begin with a key of a
+    package or of the distribution, each after its file's path and a NUL: nothing else of any file
+    leaves it, and it writes nothing. While it walks, grep opens files without following links, also
+    those someone puts there meanwhile, so a container cannot lead it to a file of the server.
+    Folders that hold no package list are left out, and so are the layers of images: the root of a
+    running container is mounted whole. No program of a container runs, and nothing is run in one.
+    Raises ValueError for another folder. Run it only through RootReader (SRV-05).
+    """
+    if store not in CONTAINER_STORES:
+        raise ValueError("Only the known stores of containers are read")
+    files = (f"--include={name}" for name in ("status", "installed", "os-release"))
+    folders = (f"--exclude-dir={name}" for name in _NO_PACKAGE_LISTS)
+    keys = [part for key in _PACKAGE_KEYS for part in ("-e", key)]
+    rule = (GREP, "-r", "-a", "-s", "-H", "-Z", *files, *folders, *keys, store)
+    return ReadCommand(
+        _as_root(rule), CONTAINERS_TIMEOUT_SECONDS, rule, most_output=LIBRARY_SEARCH_OUTPUT
+    )
+
+
+def docker_layers() -> ReadCommand:
+    """Read, as root, which mounted root is of which Docker container: files that hold one ID each.
+
+    See container_packages for how grep reads them.
+    """
+    rule = (GREP, "-r", "-a", "-s", "-H", "-Z", "--include=mount-id", "-e", "^", DOCKER_MOUNTS)
+    return ReadCommand(_as_root(rule), ROOT_FILE_TIMEOUT_SECONDS, rule)
+
+
+def docker_containers() -> ReadCommand:
+    """List, as root, the ID, name and image of the running Docker containers, separated by %.
+
+    Their commands and environment, which can hold secrets, are not asked for (SEC-04).
+    """
+    rule = (DOCKER, "ps", "--no-trunc", "--format", _CONTAINER_FORMAT)
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
+
+
+def podman_containers() -> ReadCommand:
+    """The same as docker_containers for the containers root runs with Podman."""
+    rule = (PODMAN, "ps", "--no-trunc", "--format", _CONTAINER_FORMAT)
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
+
+
+def podman_mounts() -> ReadCommand:
+    """List, as root, the ID of each Podman container with a mounted root, and where it is. Without
+    a container's name, `podman mount` only lists."""
+    rule = (PODMAN, "mount")
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
 
 
 # What awk keeps of sshd's records: the time of the first, then the time and key of each login.

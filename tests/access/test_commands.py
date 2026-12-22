@@ -27,6 +27,12 @@ REVIEWED = {
     "list_rpm_packages": "env",
     "list_apk_packages": "env",
     "list_unmanaged_software": "sh",
+    "list_containers": "sh",
+    "container_packages": "env",
+    "docker_layers": "env",
+    "docker_containers": "env",
+    "podman_containers": "env",
+    "podman_mounts": "env",
     "find_python_packages": "nice",
     "find_npm_packages": "nice",
     "find_ruby_packages": "nice",
@@ -77,6 +83,8 @@ def runs(command, words):
 def built(name):
     function = getattr(commands, name)
     arguments = ["/srv"] if inspect.signature(function).parameters else []
+    if name == "container_packages":
+        arguments = [commands.DOCKER_LAYERS]
     if name == "service_status":
         arguments = ["sshd"]
     if name == "kernel_setting":

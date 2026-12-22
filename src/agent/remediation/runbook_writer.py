@@ -1,6 +1,7 @@
 import re
 from dataclasses import replace
 
+from agent.packages import CONTAINER
 from agent.remediation.change_kind import ChangeKind
 from agent.remediation.impact import Impact
 from agent.remediation.package_manager import PackageManager
@@ -63,6 +64,16 @@ COMPILED_GO = (
     "It is Go's standard library, compiled into the program: install a newer release of the program,"
     " or rebuild it with Go {version} or newer."
 )
+# Packages in a container (#200): what is upgraded in a running one is lost with it.
+IN_IMAGE = (
+    "It is in a container, so nothing on the server can upgrade it: get or build an image with"
+    " {package} {version} or newer, and create the container again from it. An upgrade inside the"
+    " running container is lost when the container is created again."
+)
+IN_IMAGE_REMOVE = (
+    "It is in a container: build the image without it, and create the container again from that"
+    " image."
+)
 _COMPILED = frozenset({"Go", "crates.io"})
 # A malicious package is removed, never upgraded or rolled back to (#136).
 MALICIOUS_NOT_TESTED = "not tested: a malicious package is removed, not upgraded"
@@ -101,6 +112,9 @@ _SHOWN = re.compile(r"[A-Za-z0-9@~_][A-Za-z0-9._@:+/~^!-]*")
 _ECOSYSTEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:+-]*")
 # A location of a language package that may be shown as it is: a plain absolute path. A jar inside
 # a Java archive is at <archive>!/<path in it> (JavaCollector).
+_CONTAINER = re.compile(
+    re.escape(CONTAINER) + r"[A-Za-z0-9][A-Za-z0-9_.-]*(?: \([A-Za-z0-9_./:@-]+\))?"
+)
 _PATH = re.compile(r"/[A-Za-z0-9._@+/!-]*")
 
 
@@ -162,6 +176,9 @@ class RunbookWriter:
 
     def _step(self, found: ServerImpact) -> RunbookStep:
         base = _shown(found, self.upgrades.test(found))
+        if _in_container(found) and base.fixed_version:
+            note = IN_IMAGE.format(package=base.package, version=base.fixed_version)
+            return _with(base, notes=(*_installed_at(found), note))
         if found.fix is FixStatus.UBUNTU_PRO_ONLY:
             return _with(base, notes=(PRO_ONLY,))
         if found.fix is FixStatus.UPSTREAM and base.fixed_version and found.location:
@@ -205,9 +222,17 @@ def _compiled(base: RunbookStep) -> str:
 
 def _installed_at(found: ServerImpact) -> tuple[str, ...]:
     """The note on where a language package is, when its place may be shown as it is."""
-    if found.location and _PATH.fullmatch(found.location):
+    if found.location and (_PATH.fullmatch(found.location) or _in_named_container(found)):
         return (f"Installed at {found.location}.",)
     return ()
+
+
+def _in_container(found: ServerImpact) -> bool:
+    return found.location is not None and found.location.startswith(CONTAINER)
+
+
+def _in_named_container(found: ServerImpact) -> bool:
+    return found.location is not None and _CONTAINER.fullmatch(found.location) is not None
 
 
 def _package(found: ServerImpact) -> str:
@@ -253,6 +278,8 @@ def _removal(found: ServerImpact) -> RunbookStep:
     )
     base = _shown(found, test)
     notes = _installed_at(found)
+    if _in_container(found):
+        return _with(base, notes=(*notes, IN_IMAGE_REMOVE))
     manager = package_manager(found.ecosystem, found.package)
     if manager is None:
         return _with(base, notes=(*notes, NO_REMOVER.format(ecosystem=base.ecosystem)))
@@ -278,6 +305,9 @@ def _restart(found: list[ServerImpact]) -> tuple[tuple[str, ...], tuple[str, ...
 
     for impact in found:
         package = _package(impact)
+        if _in_container(impact):
+            add(notes, f"Create each container again from an image with the new {package}.")
+            continue
         match impact.restart:
             case Restart.REBOOT:
                 add(notes, "Reboot in a maintenance window: the new kernel runs only after it.")

@@ -27,7 +27,7 @@ _DPKG_STATUS = "/var/lib/dpkg/status"
 # The states of a package without files on the server, the last word of its dpkg status. In every
 # other one, such as half-configured, triggers-pending or unpacked, its programs are there and may
 # run, although the installation did not end. apt takes them for installed too.
-_ABSENT = frozenset({"not-installed", "config-files"})
+ABSENT = frozenset({"not-installed", "config-files"})
 
 
 class DpkgCollector(PackageCollector):
@@ -60,7 +60,7 @@ class DpkgCollector(PackageCollector):
         for line in filter(None, result.stdout.splitlines()):
             fields = line.split("\t")
             state = fields[0].split()[-1:]
-            if state and state[0] in _ABSENT:
+            if state and state[0] in ABSENT:
                 continue
             if len(fields) != 5 or not state or not all(fields[1:]):
                 unreadable += 1

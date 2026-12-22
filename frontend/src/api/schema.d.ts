@@ -785,6 +785,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Containers
+         * @description Save whether scans may read the package lists of running containers as root.
+         *
+         *     One decision covers every container of the server and their names (CHK-07, SRV-05). Every
+         *     scan reads them, scheduled ones too, so the choice is always or deny.
+         */
+        post: operations["decide_containers_api_servers__name__containers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -2699,6 +2722,7 @@ export interface components {
             authorized_key?: string | null;
             sshd_logins?: components["schemas"]["RootDecision"] | null;
             sshd_settings?: components["schemas"]["RootDecision"] | null;
+            containers?: components["schemas"]["RootDecision"] | null;
         };
         /**
          * ServiceState
@@ -4424,6 +4448,41 @@ export interface operations {
         };
     };
     decide_sshd_settings_api_servers__name__sshd_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RootChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootGrantSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_containers_api_servers__name__containers_post: {
         parameters: {
             query?: never;
             header?: never;

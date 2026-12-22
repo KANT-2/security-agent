@@ -257,6 +257,7 @@ def test_browser_gets_no_keys(client, monkeypatch):
             "authorized_key": None,
             "sshd_logins": None,
             "sshd_settings": None,
+            "containers": None,
         }
     ]
     for text in ("sk-ant-test-123", ".ssh/scan", "HOSTKEY"):

@@ -3,8 +3,10 @@ from datetime import UTC, datetime
 
 from agent.access import (
     NOT_ALLOWED,
+    ContainerLists,
     LoginHistory,
     OperatingSystem,
+    RootDecision,
     RootGrantStore,
     RootReader,
     RootRequest,
@@ -93,6 +95,11 @@ class Collector:
         known = snapshot.facts.keys() | snapshot.missing.keys()
         if new := [spec.name for spec in self.catalog.all() if spec.name not in known]:
             return ServerChange(ServerChangeKind.NEW_FACTS, new[0])
+        # Containers are replaced without a login or a package installed on the server (#200).
+        containers = self.grants.decision(ContainerLists.request(server.name))
+        if containers == RootDecision.ALWAYS:
+            detail = "nothing tells whether its containers changed"
+            return ServerChange(ServerChangeKind.NOT_CONFIRMED, detail)
         try:
             async with self.open_session(server) as session:
                 now = await ServerState.read(session)

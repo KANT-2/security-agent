@@ -430,6 +430,30 @@ it('says why a decision on sshd records was not saved', async () => {
   expect(await within(sshd).findByText('결정을 저장하지 못했습니다. Service unavailable')).toBeInTheDocument()
 })
 
+it('lets every scan read the packages of containers with one decision (CHK-07, SRV-05)', async () => {
+  const servers: ServerSummary[] = [{ ...WEB1, sshd_settings: 'always', containers: null }]
+  const fetch = serve(servers, (path, init) => {
+    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
+    if (path === '/api/servers/web1/containers' && init?.method === 'POST') {
+      const { decision } = JSON.parse(String(init.body))
+      servers[0] = { ...servers[0], containers: decision }
+      return json({ server: 'web1', fact: 'containers', path: 'package lists of running containers', decision })
+    }
+  })
+  const user = userEvent.setup()
+  show()
+  const row = await screen.findByRole('listitem', { name: 'web1' })
+  const panel = sudoPanel(row)
+  await user.click(within(panel).getByText('sudo 규칙'))
+  const containers = within(panel).getByRole('region', { name: '컨테이너 안의 패키지 읽기' })
+  expect(containers).toHaveTextContent('정하지 않았습니다. 컨테이너는 점검하지 않은 것으로 보고합니다.')
+  await user.click(within(containers).getByRole('button', { name: '계속 허용' }))
+  expect(await within(containers).findByText(/계속 허용했습니다/)).toBeInTheDocument()
+  expect(within(row).getByText('컨테이너: 계속 허용')).toBeInTheDocument()
+  expect(calls(fetch, 'POST', '/api/servers/web1/containers')).toHaveLength(1)
+  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(0)
+})
+
 it('lets every scan read sshd settings with one decision, always or deny (CHK-01, SRV-05)', async () => {
   const servers: ServerSummary[] = [{ ...WEB1, sshd_logins: 'always', sshd_settings: null }]
   const fetch = serve(servers, (path, init) => {

@@ -2,6 +2,7 @@
 
 import pytest
 
+from agent.packages import CONTAINER
 from agent.remediation import (
     ChangeKind,
     Impact,
@@ -17,6 +18,8 @@ from agent.remediation import (
 )
 from agent.remediation.runbook_writer import (
     BY_HAND,
+    IN_IMAGE,
+    IN_IMAGE_REMOVE,
     MALICIOUS_NOT_TESTED,
     NO_FIX,
     NO_RANGE,
@@ -151,6 +154,31 @@ def test_a_program_installed_by_hand_is_upgraded_the_way_it_was_installed():
     [step] = _runbook(found).steps
     assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
     assert step.notes == (f"Installed at {place}.", BY_HAND.format(version="1.26.2"))
+
+
+@pytest.mark.parametrize("ecosystem", ["Debian:12", "Alpine:v3.19", "NVD"])
+def test_a_package_in_a_container_gets_no_command_for_the_server(ecosystem):
+    """#200: apt-get on the server would upgrade another package, the server's own."""
+    place = f"{CONTAINER}web (library/nginx:1.25)"
+    runbook = _runbook(_found(ecosystem, "openssl", "3.0.1", "3.0.2", location=place))
+    [step] = runbook.steps
+    assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
+    assert step.notes == (
+        f"Installed at {place}.",
+        IN_IMAGE.format(package="openssl", version="3.0.2"),
+    )
+    assert "Create each container again" in runbook.markdown()
+
+
+def test_a_malicious_package_in_a_container_is_removed_from_its_image():
+    place = f"{CONTAINER}web (x:1)"
+    found = _found("Alpine:v3.19", "evil", "1", None, fix=FixStatus.NONE, location=place)
+    runbook = RunbookWriter(UpgradeAnalyzer(FixedTester())).write_for(
+        Impact("MAL-2026-1", (found,), malicious=True), "web1"
+    )
+    [step] = runbook.steps
+    assert (step.upgrade, step.remove) == ((), ())
+    assert IN_IMAGE_REMOVE in step.notes
 
 
 def test_record_without_a_version_range_says_every_version_is_taken_as_affected():

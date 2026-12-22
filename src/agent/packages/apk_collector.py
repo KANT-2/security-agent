@@ -31,7 +31,7 @@ class ApkCollector(PackageCollector):
         result = await target.session.run(commands.list_apk_packages())
         if result.exit_code != 0:
             raise listing_error(self.label, "grep", result)
-        installed, unreadable = _parse(result.stdout)
+        installed, unreadable = parse_installed(result.stdout)
         if not installed:
             raise empty_listing(self.label, "the apk database")
         running = re.fullmatch(r"(.+)-(\d+)-([a-z0-9]+)", system.running_kernel)
@@ -53,7 +53,7 @@ class ApkCollector(PackageCollector):
         return Inventory(ordered, unknowns, tuple(sorted(kernels)))
 
 
-def _parse(text: str) -> tuple[list[tuple[str, str, str]], int]:
+def parse_installed(text: str) -> tuple[list[tuple[str, str, str]], int]:
     """Name, version and origin of each package, and how many entries lack a name or a version.
     A package without an origin is its own."""
     installed = []

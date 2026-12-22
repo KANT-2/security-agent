@@ -409,6 +409,15 @@ def test_vulnerabilities_found_go_by_their_records_and_the_cves_these_name(match
     assert matcher.names(()) == frozenset()
 
 
+def test_vulnerabilities_in_containers_do_not_make_checks_of_the_server_run(matcher):
+    """#200: a check weighs them against the server's settings, which are not the container's."""
+    affected = next(case[2] for case in CASES.values() if case[0] == "Debian:12")
+    place = "container web (nginx:1.25)"
+    inventory = Inventory((Package("Debian:12", "openssh", affected, place),))
+    findings = matcher.match("web1", inventory).findings
+    assert findings and matcher.names(findings) == frozenset()
+
+
 def test_ids_the_data_does_not_name_are_told(matcher):
     assert matcher.not_named(["CVE-2024-6387", "CVE-2042-6387"]) == ("CVE-2042-6387",)
 
