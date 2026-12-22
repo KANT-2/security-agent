@@ -51,8 +51,8 @@ def collect(stdout, exit_code=0):
 
 
 def test_libraries_of_every_archive_are_found():
-    """With pom.properties as groupId:artifactId; jars inside by their artifactId alone, at the
-    archive's path and their own in it."""
+    """With pom.properties as groupId:artifactId; jars inside, which tell no group here, by their
+    artifactId alone, at the archive's path and their own in it."""
     inventory, sent = collect(SEARCH)
     assert sent == [commands.find_java_packages(ROOTS)]
     assert inventory.packages == (
@@ -75,6 +75,54 @@ def test_libraries_of_every_archive_are_found():
         Package("Maven", "spring-beans", "5.3.17", f"{EXPLODED}/spring-beans-5.3.17.jar"),
     )
     assert inventory.unknowns == ()
+
+
+INNER = "lib/log4j-core-2.14.1.jar"
+
+
+def inner_names(*lines):
+    """What the inner jar log4j-core-2.14.1.jar of /srv/shop-1.0.jar is named, given the lines the
+    search prints of it, and that the archive keeps its own name."""
+    shop = "/srv/shop-1.0.jar"
+    lines = (f"jar\t{INNER}", *lines, "listed")
+    printed = "".join(f"{shop}\t{line}\n" for line in lines)
+    inventory, _ = collect(printed + "#searched\t/srv\n#searched\t/opt\n#searched\t/usr/lib\n")
+    assert inventory.unknowns == ()
+    names = {package.location: package.name for package in inventory.packages}
+    assert names.pop(shop) == "shop"
+    assert list(names) == [f"{shop}!/{INNER}"]
+    return names.popitem()[1]
+
+
+def test_a_jar_inside_takes_the_group_told_in_it():
+    group = "org.apache.logging.log4j"
+    assert inner_names(f"own\t{INNER}\t{group}\tlog4j-core") == f"{group}:log4j-core"
+    # Another library merged into it changes nothing.
+    merged = f"own\t{INNER}\tcom.example\tlog4j"
+    assert inner_names(merged, f"own\t{INNER}\t{group}\tlog4j-core") == f"{group}:log4j-core"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (),
+        # Told in another jar of the same archive, or for another artifact.
+        ("own\tlib/all-1.0.jar\tcom.example\tlog4j-core",),
+        (f"own\t{INNER}\tcom.example\tlog4j",),
+        # Two groups: which one is the jar's is not known.
+        (f"own\t{INNER}\tcom.example\tlog4j-core", f"own\t{INNER}\torg.example\tlog4j-core"),
+        # Lines of another shape: a server may print anything.
+        (f"own\t{INNER}\ta:b\tlog4j-core",),
+        (f"own\t{INNER}\t-x\tlog4j-core",),
+        (f"own\t{INNER}\tcom.example\tlog4j-core\textra",),
+        (f"own\t{INNER}\tlog4j-core",),
+        ("own\tcom.example\tlog4j-core",),
+        (f"own\t{INNER}",),
+        ("own",),
+    ],
+)
+def test_a_jar_inside_without_one_group_is_named_by_its_file(lines):
+    assert inner_names(*lines) == "log4j-core"
 
 
 def test_java_of_the_distribution_is_left_out():

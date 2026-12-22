@@ -199,17 +199,24 @@ def test_library_search_reads_files_only_in_part(search, read):
 
 
 def test_java_search_lists_archives_and_reads_only_pom_properties():
-    """unzip only lists an archive (-l) or prints one entry to stdout (-p), never unpacks it, and
-    reads at most 64 KiB of a pom.properties (VUL-03, decided 2026-12-22). Names from the archive
-    reach unzip only after they matched pom.properties of plain names, and the archive only as the
-    file the search opened once, never by its path (SEC-03)."""
+    """unzip only lists an archive (-l) or prints entries to stdout (-p), never unpacks it, and
+    reads at most 64 KiB of a pom.properties (VUL-03, decided 2026-12-22). Of a jar inside, grep
+    keeps only the names of pom.properties. Names from the archive reach unzip only after they
+    matched pom.properties of plain names, or if they hold nothing unzip reads as an option or a
+    pattern, and the archive only as the file the search opened once, never by its path (SEC-03).
+    """
     script = commands.find_java_packages(["/srv"]).arguments[7]
     # Every place unzip runs: with an option. `command -v unzip` only looks it up.
     runs = re.findall(r"\bunzip -[^;|\n]*", script)
     assert runs == [
         "unzip -l /dev/fd/3 </dev/null 2>/dev/null",
         'unzip -p /dev/fd/3 "${line#pom }" </dev/null 2>/dev/null',
+        'unzip -p /dev/fd/3 "$inner" </dev/null 2>/dev/null ',
     ]
+    assert 'case "$inner" in -*|*[][*?\\\\]*) continue ;; esac' in script
+    own = r"META-INF/maven/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pom\.properties"
+    limited = rf"ulimit -v {commands.JAVA_GREP_MEMORY}\s+LC_ALL=C grep -a -o -E '{re.escape(own)}'"
+    assert re.search(limited, script)
     assert '3<"$file"' in script
     assert f"head -c {commands.JAVA_PROPERTIES_BYTES} " in script
     assert commands.JAVA_PROPERTIES_BYTES == 65_536

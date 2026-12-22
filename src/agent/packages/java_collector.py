@@ -2,6 +2,7 @@ import asyncio
 import posixpath
 import re
 from collections import defaultdict
+from dataclasses import replace
 
 from agent.access import CommandResult, OperatingSystem, Target, commands
 from agent.packages.inventory import Inventory
@@ -39,8 +40,10 @@ class JavaCollector(PackageCollector):
         A library with a pom.properties, in the archive or merged (shaded) into it, is named
         groupId:artifactId. A jar inside an archive, such as BOOT-INF/lib/log4j-core-2.14.1.jar of
         a Spring Boot application, and a jar without a pom.properties, as Gradle builds them, are
-        known by their file name only: they are named by their artifactId alone, without a colon,
-        and matching looks the groupId up in OSV's data (AdvisoryMatcher, decided 2026-12-22).
+        known by their file name. The groupId of a jar inside an archive is the one of the
+        pom.properties in that jar that has its artifactId, if there is exactly one. Without it,
+        they are named by their artifactId alone, without a colon, and matching looks the groupId
+        up in OSV's data (AdvisoryMatcher, decided 2026-12-22).
 
         The place of a library is the archive's path; for a jar inside an archive, the path and
         the jar's name in it, joined by !/ as Java writes such places. Archives the distribution
@@ -62,6 +65,8 @@ class JavaCollector(PackageCollector):
             raise UnknownError(self.label, UnknownReason.COLLECTION_FAILED, detail)
         packages: set[Package] = set()
         states: dict[str, set[str]] = defaultdict(set)
+        inner: list[tuple[str, str]] = []
+        groups: dict[tuple[str, str, str], set[str]] = defaultdict(set)
         for line in search.found:
             path, *fields = line.split("\t")
             if path.startswith(commands.JAVA_DISTRIBUTION_PLACES) or not fields:
@@ -72,10 +77,15 @@ class JavaCollector(PackageCollector):
                 if package := _described(path, *values):
                     packages.add(package)
             elif kind == "jar" and len(values) == 1:
-                if package := _named(posixpath.basename(values[0]), f"{path}!/{values[0]}"):
-                    packages.add(package)
+                inner.append((path, values[0]))
+            elif kind == "own" and len(values) == 3 and all(map(_COORDINATE.fullmatch, values[1:])):
+                name, group, artifact = values
+                groups[path, name, artifact].add(group)
             elif kind in ("listed", "cut", "unreadable", "nounzip") and not values:
                 states[path].add(kind)
+        for path, name in inner:
+            if package := _named(posixpath.basename(name), f"{path}!/{name}"):
+                packages.add(_grouped(package, groups.get((path, name, package.name), set())))
         # A jar without any pom.properties, as Gradle and Ant build them, by its own name.
         bare = [
             path
@@ -106,6 +116,14 @@ def _named(file: str, place: str) -> Package | None:
     if found is None:
         return None
     return Package("Maven", found[0], found[1], place)
+
+
+def _grouped(package: Package, groups: set[str]) -> Package:
+    """`package`, named groupId:artifactId if its jar tells one groupId for it."""
+    if len(groups) != 1:
+        return package
+    [group] = groups
+    return replace(package, name=f"{group}:{package.name}")
 
 
 def artifact_and_version(file: str) -> tuple[str, str] | None:

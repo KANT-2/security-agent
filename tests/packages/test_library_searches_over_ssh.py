@@ -274,9 +274,14 @@ def test_java_libraries_are_read_from_the_archives(openssh, tmp_path):
         Package(
             "Maven", "log4j-1.2-api", "2.17.1", f"{shop}!/BOOT-INF/lib/log4j-1.2-api-2.17.1.jar"
         ),
-        Package("Maven", "log4j-core", "2.14.1", f"{shop}!/BOOT-INF/lib/log4j-core-2.14.1.jar"),
         Package(
             "Maven", "org.apache.commons:commons-text", "1.9", str(lib / "commons-text-1.9.jar")
+        ),
+        Package(
+            "Maven",
+            "org.apache.logging.log4j:log4j-core",
+            "2.14.1",
+            f"{shop}!/BOOT-INF/lib/log4j-core-2.14.1.jar",
         ),
         Package("Maven", "org.yaml:snakeyaml", "1.33", str(tools / "all.jar")),
         Package("Maven", "org.yaml:snakeyaml", "1.33", str(tools / "current.jar")),

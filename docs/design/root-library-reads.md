@@ -29,7 +29,7 @@
 | npm | `package.json`의 내용 | 내용 |
 | Packagist | `vendor/composer/installed.json`의 내용 | 내용 |
 | NuGet | `*.deps.json`의 내용 | 내용 |
-| Maven | jar, war, ear의 이름 목록과 그 안의 `pom.properties`(2026-12-22 정함) | 내용 |
+| Maven | jar, war, ear의 이름 목록과 그 안의 `pom.properties`, 안쪽 jar에 든 `pom.properties`의 이름(2026-12-22 정함) | 내용 |
 | 컨테이너 안의 배포판 패키지 | dpkg의 `status`, rpm DB, apk의 `installed`의 내용. 위치는 이미지 레이어와 컨테이너마다 다르다 | 내용. 경로를 미리 알 수 없다 |
 
 결정 3을 지키면 root로 읽을 수 있는 것은 PyPI와 RubyGems뿐이다.
