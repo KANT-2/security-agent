@@ -285,6 +285,8 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("POST", "/api/chat/work"),
         ("GET", "/api/servers/web1/scan"),
         ("POST", "/api/servers/web1/scan"),
+        ("GET", "/api/servers/web1/results"),
+        ("GET", "/api/servers/web1/history"),
         ("GET", "/api/servers/web1/work-account"),
         ("POST", "/api/servers/web1/work-account"),
         ("DELETE", "/api/servers/web1/work-account"),

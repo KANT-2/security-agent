@@ -130,6 +130,56 @@ class ReportStore:
             for *head, fix, fixed, location, malicious, at in rows
         ]
 
+    def open_report(self, server: str) -> tuple[ServerReport, datetime] | None:
+        """What is stored and still open on a registered server, and when a scan last saved its
+        results (#209). None if none did since the server was registered.
+
+        Software nothing here can check is not stored, so the report does not list it. A check
+        that could not run now is in it twice, as its last verdict stays until it runs again.
+        """
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT v.registered_at, j.last_judged FROM servers v JOIN judged_servers j"
+                " ON j.server = v.name AND j.last_judged >= v.registered_at WHERE v.name = %s",
+                (server,),
+            ).fetchone()
+            if row is None:
+                return None
+            registered, judged = row
+            checks = connection.execute(
+                'SELECT "check", status, detail, unknown_subject, unknown_reason, unknown_detail,'
+                " version, collected_at FROM check_results"
+                " WHERE server = %s AND resolved_at IS NULL AND last_seen >= %s"
+                ' ORDER BY "check", status DESC',
+                (server, registered),
+            ).fetchall()
+            unknowns = connection.execute(
+                "SELECT subject, reason, detail, collected_at FROM unknown_results"
+                " WHERE server = %s AND resolved_at IS NULL AND last_seen >= %s"
+                " ORDER BY subject, reason",
+                (server, registered),
+            ).fetchall()
+        found = self.open_findings(server)
+        times = [f.collected_at for f in found] + [row[-1] for row in (*checks, *unknowns)]
+        report = ServerReport(
+            server,
+            tuple(each.finding for each in found),
+            tuple(
+                CheckResult(
+                    server,
+                    check,
+                    Status(status),
+                    detail,
+                    Unknown(subject, UnknownReason(reason), why) if reason else None,
+                    version,
+                )
+                for check, status, detail, subject, reason, why, version, _ in checks
+            ),
+            tuple(Unknown(s, UnknownReason(reason), detail) for s, reason, detail, _ in unknowns),
+            max((at for at in times if at is not None), default=None),
+        )
+        return report, judged
+
     def vulnerable_checks(self) -> list[CheckResult]:
         """The checks whose latest verdict on a registered server is vulnerable, by name.
 

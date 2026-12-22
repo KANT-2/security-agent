@@ -97,7 +97,7 @@ it('says that a scan has no recorded end', async () => {
 
 it('says that the details are gone once the web server was started again', async () => {
   show([{ ...FINISHED, report: null }])
-  expect(await screen.findByText(/웹 서버를 다시 시작하기 전까지만/)).toBeInTheDocument()
+  expect(await screen.findByText(/찾은 것은 이력에서 보세요/)).toBeInTheDocument()
   expect(screen.queryByText('찾은 것')).toBeNull()
 })
 

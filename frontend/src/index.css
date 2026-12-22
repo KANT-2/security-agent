@@ -2429,6 +2429,48 @@ textarea {
   color: var(--ink-soft);
 }
 
+.history-list {
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item,
+.history-quiet {
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+}
+
+.history-quiet > .result-fold {
+  text-align: start;
+}
+
+.history-quiet .history-list {
+  margin: 0.4rem 0 0 1.1rem;
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.history-head time,
+.history-note {
+  color: var(--ink-soft);
+}
+
+.history-note {
+  overflow-wrap: anywhere;
+}
+
+.history-failed {
+  color: var(--alarm);
+}
+
 .server-scan-again {
   display: flex;
   flex-wrap: wrap;

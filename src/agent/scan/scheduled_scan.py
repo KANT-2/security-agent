@@ -13,9 +13,11 @@ from agent.notify import (
 from agent.results import ServerReport
 from agent.scan.alert import build_alert, told_reports
 from agent.scan.chat_delivery import ChatDelivery
+from agent.scan.look_action import LookAction
 from agent.scan.no_recipient_error import NoRecipientError
 from agent.scan.report_store import ReportStore
 from agent.scan.scanner import Scanner
+from agent.scan.server_look_log import ServerLookLog
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_store import SuppressionStore
 from agent.servers import ServerStore
@@ -47,6 +49,7 @@ class ScheduledScan:
         notifications: NotificationLog | None = None,
         suppressions: SuppressionStore | None = None,
         chat: ChatDelivery | None = None,
+        looks: ServerLookLog | None = None,
     ) -> None:
         self.servers = servers
         self.scanner = scanner
@@ -54,6 +57,7 @@ class ScheduledScan:
         self.notifications = notifications
         self.suppressions = suppressions
         self.chat = chat
+        self.looks = looks
 
     async def run(self, channels: Iterable[str], *, collect: bool = True) -> list[ServerReport]:
         """Report what is new on every server.
@@ -75,6 +79,8 @@ class ScheduledScan:
             if collect:
                 reports = await self.scanner.refresh(names)
             else:
+                for name in names if self.looks is not None else ():
+                    self.looks.add(name, LookAction.JUDGED)
                 reports = await self.scanner.reevaluate(names)
             new = await self._posted(reports)
         except Exception as error:

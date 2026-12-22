@@ -50,6 +50,17 @@ users do not see the page.
 - A scan you run in a conversation is not stored: it tells only that conversation, and a scheduled
   scan tells the result to the others later.
 
+## See what past scans found (administrators)
+
+1. Open **서버** in the sidebar and press **이력** on the server.
+2. **최근 결과** shows what the last scans stored and is still there. **지난 점검** lists the scans
+   of the last 12 months, newest first: who or what started each, whether the server was collected
+   again and why, and what appeared or went away. Suppressions are among them.
+
+- Scheduled scans that changed nothing are folded into one line.
+- Something that went away was fixed, or its package was removed, or the check was turned off.
+- Scans you run in a conversation are not stored, so they are not there.
+
 ## New vulnerabilities classified
 
 Apart from the scheduled scan, new vulnerabilities on the servers are classified and, where a

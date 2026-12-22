@@ -45,6 +45,9 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
           <button type="button" className="button" disabled={scan.busy} onClick={() => void scan.start()}>
             {scan.busy ? t('servers.scan.busy') : t('servers.scan.start')}
           </button>
+          <a className="button" href={`#/history/${server.name}`} aria-label={t('history.title', { server: server.name })}>
+            {t('servers.history')}
+          </a>
           <a className="button" href={`#/fix/${server.name}`} aria-label={t('runbook.title', { server: server.name })}>
             {t('servers.fix')}
           </a>
