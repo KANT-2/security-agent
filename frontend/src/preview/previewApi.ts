@@ -464,7 +464,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
         notes: ['Each package built from openssl should show 3.0.15-1~deb12u1 or newer.'],
         commands: [
           line(0, 'upgrade', 'sudo -n apt-get update'),
-          line(1, 'upgrade', "sudo -n apt-get -y --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $(dpkg-query -W -f='${binary:Package} ${source:Package}\\n' | awk '$2 == \"openssl\" {print $1}')"),
+          line(1, 'upgrade', "packages=$(dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${source:Package}\\n' | awk '$1 == \"installed\" && $3 == \"openssl\" {print $2}'); sudo -n apt-get -y --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade ${packages:?none is installed}"),
           line(2, 'rollback', 'sudo apt-get install --allow-downgrades BINARY_PACKAGE=3.0.14-1~deb12u2', 'fill_in'),
         ] }],
       restart_notes: ['Restart every service that loaded the old openssl.'],

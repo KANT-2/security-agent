@@ -164,7 +164,7 @@ class RunbookWriter:
             return _with(base, notes=(NO_RANGE,))
         if found.fix is not FixStatus.AVAILABLE or not found.fixed_version:
             return _with(base, notes=(NO_FIX,))
-        manager = package_manager(found.ecosystem)
+        manager = package_manager(found.ecosystem, found.package)
         if found.ecosystem in _COMPILED:
             return _with(base, notes=(*_installed_at(found), _compiled(base)))
         if manager is None:
@@ -244,7 +244,7 @@ def _removal(found: ServerImpact) -> RunbookStep:
     )
     base = _shown(found, test)
     notes = _installed_at(found)
-    manager = package_manager(found.ecosystem)
+    manager = package_manager(found.ecosystem, found.package)
     if manager is None:
         return _with(base, notes=(*notes, NO_REMOVER.format(ecosystem=base.ecosystem)))
     # The version is not in the remove commands, but must still be one a command could hold.
@@ -282,7 +282,7 @@ def _restart(found: list[ServerImpact]) -> tuple[tuple[str, ...], tuple[str, ...
                 if not services:
                     add(notes, f"Restart the services of {package}: none could be read.")
             case Restart.LIBRARY_USERS:
-                manager = package_manager(impact.ecosystem)
+                manager = package_manager(impact.ecosystem, impact.package)
                 add(notes, f"Restart every service that loaded the old {package}.")
                 if manager is not None and manager.restart_check:
                     add(notes, f"`{manager.restart_check}` lists them.")

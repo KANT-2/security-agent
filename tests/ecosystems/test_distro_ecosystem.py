@@ -75,6 +75,7 @@ def test_every_release_name_maps_onto_itself():
     "name, package, source",
     [
         ("Debian", "linux-signed-amd64", "linux"),
+        ("Debian", "linux-signed-6.1-amd64", "linux-6.1"),
         ("Ubuntu", "linux-signed", "linux"),
         ("Ubuntu", "linux-signed-hwe-6.8", "linux-hwe-6.8"),
         ("Debian", "openssh", "openssh"),

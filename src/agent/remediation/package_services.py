@@ -20,6 +20,13 @@ KERNELS = (
     "linux-oem*",
     "linux-lowlatency*",
     "linux-raspi*",
+    "linux-oracle*",
+    "linux-ibm*",
+    "linux-gke*",
+    "linux-nvidia*",
+    "linux-kvm*",
+    # Such as linux-6.1, the newer kernel of Debian 11.
+    "linux-[0-9]*",
     # Red Hat binaries, such as kernel-core and kernel-modules, and SUSE sources, such as
     # kernel-default and kernel-rt. Firmware and live patches are not kernels.
     "kernel",

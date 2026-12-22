@@ -198,6 +198,8 @@ def test_what_restarts_follows_the_package(stores):
         "linux-hwe-6.8",
         "linux-oem-6.5",
         "linux-raspi",
+        "linux-oracle-6.8",
+        "linux-6.1",
         "kernel-default",
         "kernel-rt",
         "kernel-modules-core",

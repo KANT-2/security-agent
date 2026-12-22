@@ -40,16 +40,16 @@ def _commands(ecosystem, *, malicious=False, restart=Restart.LIBRARY_USERS, serv
 @pytest.mark.parametrize(
     ("ecosystem", "starts"),
     [
-        ("Debian:12", ["sudo -n apt-get update", "sudo -n apt-get -y --no-remove "]),
+        ("Debian:12", ["sudo -n apt-get update", "packages=$(dpkg-query "]),
         ("Rocky Linux:9", ["sudo -n dnf -y upgrade "]),
         (
             "openSUSE:Leap 15.6",
             [
                 "sudo -n zypper --non-interactive refresh",
-                "sudo -n zypper --non-interactive update ",
+                "packages=$(rpm -qa ",
             ],
         ),
-        ("Alpine:v3.20", ["sudo -n apk update", "sudo -n apk upgrade "]),
+        ("Alpine:v3.20", ["sudo -n apk update", "packages=$(apk list "]),
     ],
 )
 def test_upgrades_run_without_asking(ecosystem, starts):
@@ -60,13 +60,32 @@ def test_upgrades_run_without_asking(ecosystem, starts):
         assert command.reason("CVE-2026-1") == "CVE-2026-1: upgrade openssl"
 
 
+@pytest.mark.parametrize(
+    ("ecosystem", "end"),
+    [
+        (
+            "Debian:12",
+            (
+                "sudo -n apt-get -y --no-remove -o Dpkg::Options::=--force-confdef"
+                " -o Dpkg::Options::=--force-confold install --only-upgrade "
+            ),
+        ),
+        ("openSUSE:Leap 15.6", "sudo -n zypper --non-interactive update "),
+        ("Alpine:v3.20", "sudo -n apk upgrade "),
+    ],
+)
+def test_the_command_on_the_packages_found_asks_nothing_either(ecosystem, end):
+    [*_, upgrade] = [c for c in _commands(ecosystem) if c.kind is RunbookCommandKind.UPGRADE]
+    assert upgrade.text.endswith(f"); {end}${{packages:?none is installed}}")
+
+
 @pytest.mark.parametrize("ecosystem", ["Debian:12", "SUSE:15", "Alpine:v3.20", "Rocky Linux:9"])
 def test_what_can_run_is_whole_and_valid_bash(ecosystem):
     for command in _commands(ecosystem):
         check_command(command.text)
         if command.held is None:
             assert "BINARY_PACKAGE" not in command.text
-            assert "sudo " not in command.text or command.text.startswith("sudo -n ")
+            assert command.text.count("sudo ") == command.text.count("sudo -n ")
             # -n reads the command without running it.
             subprocess.run(["bash", "-n", "-c", command.text], check=True)
 
