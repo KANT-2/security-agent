@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Iterable, Sequence
 
@@ -75,19 +76,19 @@ class ScheduledScan:
                 " approved user receive them in the chat's main conversation"
             )
         try:
-            names = [server.name for server in self.servers.all()]
+            names = [server.name for server in await asyncio.to_thread(self.servers.all)]
             if collect:
                 reports = await self.scanner.refresh(names)
             else:
                 for name in names if self.looks is not None else ():
-                    self.looks.add(name, LookAction.JUDGED)
+                    await asyncio.to_thread(self.looks.add, name, LookAction.JUDGED)
                 reports = await self.scanner.reevaluate(names)
             new = await self._posted(reports)
         except Exception as error:
             await self._failed(channels, error)
             raise
         unrecorded = await self._sent(channels, new)
-        unsaved = self._saved(reports)
+        unsaved = await asyncio.to_thread(self._saved, reports)
         if unsaved is not None:
             await self._failed(channels, unsaved)
             raise unsaved
@@ -104,16 +105,21 @@ class ScheduledScan:
         """
         new = await self._posted(reports)
         unrecorded = await self._sent(list(channels), new)
-        if (error := self._saved(reports) or unrecorded) is not None:
+        unsaved = await asyncio.to_thread(self._saved, reports)
+        if (error := unsaved or unrecorded) is not None:
             raise error
 
     async def _posted(self, reports: Sequence[ServerReport]) -> list[ServerReport]:
         """What is new in the reports, once it is posted in the chat."""
+        new = await asyncio.to_thread(self._new, reports)
+        if build_alert(new) is not None and self.chat is not None:
+            await self.chat.deliver(told_reports(new))
+        return new
+
+    def _new(self, reports: Iterable[ServerReport]) -> list[ServerReport]:
         new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]
         if self.suppressions is not None:
             new = [self.suppressions.with_lowered(report) for report in new]
-        if build_alert(new) is not None and self.chat is not None:
-            await self.chat.deliver(told_reports(new))
         return new
 
     async def _sent(self, channels: list[str], new: Sequence[ServerReport]) -> Exception | None:
@@ -128,7 +134,7 @@ class ScheduledScan:
         items = _items(new)
         deliveries = await self._deliver(channels, alert, items)
         try:
-            self._record(deliveries, items)
+            await asyncio.to_thread(self._record, deliveries, items)
         except Exception as error:  # noqa: BLE001 - raised by the caller once results are saved.
             return error
         return None
@@ -165,7 +171,7 @@ class ScheduledScan:
                     "Could not post the failure in the chat (%s)", type(posting).__name__
                 )
         notice = Notification("Scheduled scan failed", cause)
-        self._record(await self._deliver(channels, notice))
+        await asyncio.to_thread(self._record, await self._deliver(channels, notice))
 
     async def _deliver(
         self,
@@ -179,7 +185,7 @@ class ScheduledScan:
         try:
             return await send_all(channels, notification)
         except NotificationError as error:
-            self._record(error.deliveries, items)
+            await asyncio.to_thread(self._record, error.deliveries, items)
             raise
 
     def _record(

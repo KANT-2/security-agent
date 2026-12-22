@@ -209,11 +209,13 @@ def test_only_a_remediation_conversation_can_propose(
         "scan_server",
         "explain_impact",
         "get_runbook",
+        "list_fixes",
         "propose_command",
         "remember_preference",
     }
     [prompt] = [m for m in add_model.sent[-1] if isinstance(m, SystemMessage)]
     assert "one of their registered Linux servers: web1." in prompt.text
+    assert "Never ask them for a CVE or OSV id." in prompt.text
     listed = {c["title"]: c["work_server"] for c in client.get("/api/chat").json()}
     assert listed == {"Hi": None, "Hi there": "web1"}
     with (

@@ -228,7 +228,7 @@ def chat_router(
         try:
             with conversations.held(thread_id):
                 await history.delete(thread_id)
-                application.archive_conversation(thread_id)
+                await run_in_threadpool(application.archive_conversation, thread_id)
         except ConversationBusyError:
             raise PageError(409, BUSY, code="conversation_busy") from None
 
@@ -274,10 +274,19 @@ def chat_router(
     async def send(
         thread_id: str, message: ChatMessage, owner: Owner
     ) -> AsyncIterator[ServerSentEvent]:
-        def asked(turn: Turn, user: int | None) -> AsyncIterator[StreamEvent]:
+        async def asked(turn: Turn, user: int | None) -> AsyncIterator[StreamEvent]:
             # In the main conversation, the results posted since its last turn go first (WEB-02).
-            results = mains.undelivered(user, thread_id) if user is not None else []
-            return turn.ask(message.text, results)
+            results = []
+            if user is not None:
+                try:
+                    results = await run_in_threadpool(mains.undelivered, user, thread_id)
+                except BaseException:
+                    # The turn has not begun, so nothing else lets the conversation go.
+                    turn.close()
+                    raise
+            async with aclosing(turn.ask(message.text, results)) as stream:
+                async for event in stream:
+                    yield event
 
         async for event in events(thread_id, message, asked, owner):
             yield event

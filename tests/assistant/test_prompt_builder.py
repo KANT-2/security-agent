@@ -5,7 +5,7 @@ from unittest.mock import Mock, create_autospec
 import pytest
 from langchain_core.tools import tool
 
-from agent.assistant import Guide, GuideBook, build_tools, command_tools
+from agent.assistant import Guide, GuideBook, build_tools, command_tools, fix_list_tool
 from agent.assistant.prompt_builder import PromptBuilder
 from agent.assistant.system_prompt import ROLE, TASK_ROLE, TOOL_RULES
 from agent.assistant.tools import guide_tool, preference_tool, remediation_tools
@@ -28,6 +28,7 @@ ALL_TOOLS = [
     *TOOLS,
     *remediation_tools(create_autospec(Remediation, instance=True)),
     *command_tools("web1", Mock(), Mock(), Mock()),
+    fix_list_tool(create_autospec(Remediation, instance=True), "web1"),
     preference_tool(create_autospec(PreferenceStore, instance=True)),
     guide_tool(GuideBook([Guide("a", "A guide.", "Body.\n")])),
 ]

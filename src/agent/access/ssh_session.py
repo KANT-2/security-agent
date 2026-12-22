@@ -15,6 +15,9 @@ from agent.servers import Server
 # The longest a connection may take, from opening it to logging in (SEC-03).
 CONNECT_TIMEOUT_SECONDS = 10.0
 
+# How long a server may take to end a connection before it is dropped.
+CLOSE_TIMEOUT_SECONDS = 5.0
+
 # Host key algorithms, in the order OpenSSH prefers them. SHA-1 signatures (ssh-rsa) are left out.
 HOST_KEY_ALGORITHMS = (
     "ssh-ed25519",
@@ -93,11 +96,16 @@ class SshSession:
         return key.get_fingerprint("sha256")
 
     async def close(self) -> None:
-        """Close the connection. Does nothing if no command has run."""
+        """Close the connection. Does nothing if no command has run. A server that does not answer
+        holds up nobody: its connection is dropped."""
         connection, self._connection = self._connection, None
         if connection is not None:
             connection.close()
-            await connection.wait_closed()
+            try:
+                async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
+                    await connection.wait_closed()
+            except TimeoutError:
+                connection.abort()
 
     async def _connect(self) -> asyncssh.SSHClientConnection:
         async with self._connecting:

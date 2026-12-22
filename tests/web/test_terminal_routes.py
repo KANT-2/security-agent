@@ -5,6 +5,7 @@ Only on the OpenSSH test server, as the user running the tests and without sudo.
 
 import asyncio
 import json
+import time
 from uuid import uuid4
 
 import psycopg
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from agent.application import Application
 from agent.remediation import RemediationError, TerminalEnd, work_terminals
+from agent.storage import DatabaseError
 from agent.users import Role
 from agent.web import create_app
 
@@ -165,8 +167,8 @@ def test_a_program_asks_and_the_shell_keeps_its_state(application, admin, work):
         types('echo "$PWD=$name=$(stty size)"\n')
         await until("/=한글=20 70")
         # Ctrl+C reaches the program, not only the shell.
-        types("sleep 60\n")
-        await until("sleep 60\r\n")
+        types("bash -c 'echo star\"\"ted; exec sleep 60'\n")
+        await until("started\r\n")
         types("\x03")
         types("echo aft''er\n")
         await until("after\r\n")
@@ -233,6 +235,54 @@ def test_a_shell_ends_when_its_user_may_not_use_it_or_types_nothing(
 
     for body in (signed_out, idle, account_removed):
         _with_shell(application, admin, body)
+
+
+def test_a_busy_database_holds_up_no_output_and_one_failed_look_ends_no_shell(
+    application, admin, work, monkeypatch
+):
+    monkeypatch.setattr(work_terminals, "CHECK_SECONDS", 0.05)
+    looks = []
+
+    def signed_in():
+        looks.append(len(looks))
+        if len(looks) == 1:
+            raise DatabaseError("busy")
+        if len(looks) == 2:
+            time.sleep(3)
+        return True
+
+    async def body(terminals, name):
+        printed = ""
+        output = terminals.output(name, actor=admin, signed_in=signed_in)
+        started = None
+        async for piece in output:
+            if isinstance(piece, TerminalEnd):
+                pytest.fail(f"The shell ended: {piece}")
+            printed += piece
+            if started is None:
+                while len(looks) < 2:
+                    await asyncio.sleep(0.01)
+                started = time.monotonic()
+                terminals.write(name, "echo still-$((40 + 2))\n", actor=admin)
+            if "still-42" in printed:
+                break
+        assert time.monotonic() - started < 2.5, "printed while the look still waited"
+        await output.aclose()
+
+    _with_shell(application, admin, body)
+
+
+def test_a_shell_nobody_can_be_told_to_use_any_more_ends(application, admin, work, monkeypatch):
+    monkeypatch.setattr(work_terminals, "CHECK_SECONDS", 0.05)
+
+    def signed_in():
+        raise DatabaseError("gone")
+
+    async def body(terminals, name):
+        end = await _to_the_end(terminals, name, admin, signed_in=signed_in)
+        assert end is TerminalEnd.REFUSED
+
+    _with_shell(application, admin, body)
 
 
 def test_a_shell_ends_with_the_page_that_shows_it(application, admin, work, monkeypatch):

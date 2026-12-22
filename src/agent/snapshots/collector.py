@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -57,7 +58,7 @@ class Collector:
         snapshot without a system, so other servers in the same scan still get their reports.
         """
         collected_at = datetime.now(UTC)
-        specs = self.catalog.all()
+        specs = await asyncio.to_thread(self.catalog.all)
         try:
             async with self.open_session(server) as session:
                 system = await OperatingSystem.detect(session)
@@ -93,10 +94,12 @@ class Collector:
         if before is None:
             return ServerChange(ServerChangeKind.NOT_CONFIRMED, "the snapshot has no server state")
         known = snapshot.facts.keys() | snapshot.missing.keys()
-        if new := [spec.name for spec in self.catalog.all() if spec.name not in known]:
+        specs = await asyncio.to_thread(self.catalog.all)
+        if new := [spec.name for spec in specs if spec.name not in known]:
             return ServerChange(ServerChangeKind.NEW_FACTS, new[0])
         # Containers are replaced without a login or a package installed on the server (#200).
-        containers = self.grants.decision(ContainerLists.request(server.name))
+        request = ContainerLists.request(server.name)
+        containers = await asyncio.to_thread(self.grants.decision, request)
         if containers == RootDecision.ALWAYS:
             detail = "nothing tells whether its containers changed"
             return ServerChange(ServerChangeKind.NOT_CONFIRMED, detail)

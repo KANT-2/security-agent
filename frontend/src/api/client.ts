@@ -95,7 +95,7 @@ export async function reached<T>(waiting: Promise<T>): Promise<T> {
   try {
     return await waiting
   } catch (e) {
-    if (e instanceof TypeError) throw new ApiError(0, i18n.t('errors.network'), { explained: true })
+    if (e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError')) throw new ApiError(0, i18n.t('errors.network'), { explained: true })
     throw e
   }
 }
@@ -104,8 +104,8 @@ export async function getJson<T>(path: string): Promise<T> {
   return parse<T>(await reached(fetch(path)))
 }
 
-export async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
-  return parse<T>(await post(path, body))
+export async function postJson<T>(path: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
+  return parse<T>(await post(path, body, signal))
 }
 
 export async function deleteJson(path: string): Promise<void> {
@@ -114,8 +114,8 @@ export async function deleteJson(path: string): Promise<void> {
 }
 
 /** POST for an answer with no body, such as signing out. */
-export async function postEmpty(path: string, body: unknown = {}): Promise<void> {
-  const response = await post(path, body)
+export async function postEmpty(path: string, body: unknown = {}, signal?: AbortSignal): Promise<void> {
+  const response = await post(path, body, signal)
   if (!response.ok) throw await apiError(response)
 }
 

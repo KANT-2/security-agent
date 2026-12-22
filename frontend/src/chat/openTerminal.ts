@@ -55,7 +55,7 @@ export function openTerminal(host: HTMLElement, server: string, { onOpen, onOver
       while (typed && !over) {
         const text = typed.slice(0, MOST_TYPED)
         typed = typed.slice(MOST_TYPED)
-        await postEmpty(`${path}/input`, { text })
+        await postEmpty(`${path}/input`, { text }, AbortSignal.timeout(MOST_WAIT))
       }
     } catch (e) {
       finish('lost', e as Error)
@@ -68,7 +68,7 @@ export function openTerminal(host: HTMLElement, server: string, { onOpen, onOver
   async function run() {
     try {
       const size = { columns: terminal.cols, rows: terminal.rows }
-      const { id } = await postJson<TerminalInfo>(`/api/servers/${encodeURIComponent(server)}/terminals`, size)
+      const { id } = await postJson<TerminalInfo>(`/api/servers/${encodeURIComponent(server)}/terminals`, size, AbortSignal.timeout(MOST_WAIT))
       path = `/api/terminals/${id}`
       if (leaving.signal.aborted) {
         // Closed while it was opening.
@@ -114,6 +114,9 @@ export function openTerminal(host: HTMLElement, server: string, { onOpen, onOver
     terminal.dispose()
   }
 }
+
+/** The longest a request may take. After it the shell is over and can be opened again, not frozen. */
+const MOST_WAIT = 45_000
 
 /** The most the server takes in one request. */
 const MOST_TYPED = 50_000

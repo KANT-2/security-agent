@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Callable, Sequence
 
@@ -34,15 +35,16 @@ class MainConversationDelivery(ChatDelivery):
         return bool(self._recipients())
 
     async def deliver(self, reports: Sequence[ServerReport]) -> None:
-        users = self._recipients()
+        users = await asyncio.to_thread(self._recipients)
         if not users:
             logger.info("Nobody receives the scheduled scan's results in the chat")
             return
         summary = await self._summarizer.summarize(reports)
         result = PostedResult(tuple(reports), summary=summary.text, note=summary.note)
         for user in users:
-            self._mains.post(user, result, summary.spec if summary.text else None)
+            spec = summary.spec if summary.text else None
+            await asyncio.to_thread(self._mains.post, user, result, spec)
 
     async def failed(self, cause: str) -> None:
-        for user in self._recipients():
-            self._mains.post(user, PostedResult(failure=cause))
+        for user in await asyncio.to_thread(self._recipients):
+            await asyncio.to_thread(self._mains.post, user, PostedResult(failure=cause))

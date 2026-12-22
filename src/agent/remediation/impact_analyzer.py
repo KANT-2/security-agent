@@ -78,11 +78,12 @@ class ImpactAnalyzer:
             for spec in self.catalog.all()
             if spec.probe == "service" and spec.key == "running"
         }
+        named: dict[tuple[str, str], dict[str, str]] = {}
         grouped: dict[str, list[ServerImpact]] = defaultdict(list)
         malicious: dict[str, bool] = defaultdict(bool)
         for item in found:
             finding = item.finding
-            group = self._vulnerability(finding)
+            group = self._vulnerability(finding, named)
             grouped[group].append(
                 _server_impact(
                     item,
@@ -112,8 +113,12 @@ class ImpactAnalyzer:
             ),
         )
 
-    def _vulnerability(self, finding: Finding) -> str:
-        """The CVE a finding's record names alone, or the record's own id."""
+    def _vulnerability(self, finding: Finding, named: dict[tuple[str, str], dict[str, str]]) -> str:
+        """The CVE a finding's record names alone, or the record's own id.
+
+        `named` keeps what the records of each package name, so they are read once and not for
+        each finding: a kernel has thousands of records, and hundreds of findings.
+        """
         if finding.advisory_id.startswith("CVE-") or self.advisories is None:
             return finding.advisory_id
         try:
@@ -121,11 +126,14 @@ class ImpactAnalyzer:
         except ValueError:
             return finding.advisory_id
         package = ecosystem.normalize(finding.package)
-        for advisory in self.advisories.find(finding.ecosystem, package):
-            if advisory.id == finding.advisory_id:
+        place = (finding.ecosystem, package)
+        if place not in named:
+            named[place] = {}
+            for advisory in self.advisories.find(*place):
                 cves = {a for a in advisory.aliases if a.startswith("CVE-")}
-                return cves.pop() if len(cves) == 1 else finding.advisory_id
-        return finding.advisory_id
+                if len(cves) == 1:
+                    named[place].setdefault(advisory.id, cves.pop())
+        return named[place].get(finding.advisory_id, finding.advisory_id)
 
     def _lowered(self, found: list[OpenFinding]) -> list[OpenFinding]:
         """The findings with the severities administrators lowered on their servers (AGT-04)."""

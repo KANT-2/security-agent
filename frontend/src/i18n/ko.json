@@ -33,6 +33,10 @@
     "waiting": "{{count}}건 대기"
   },
   "chat": {
+    "workDraft": {
+      "advisory": "{{advisory}} 조치를 시작해 주세요.",
+      "server": "이 서버에서 먼저 조치할 것을 알려 주세요."
+    },
     "confirmDelete": "“{{title}}” 대화를 삭제할까요? 되돌릴 수 없습니다.",
     "pickModelFirst": "먼저 아래에서 모델을 고르세요",
     "settleRequestsFirst": "위의 요청을 먼저 처리하세요",
@@ -139,6 +143,7 @@
     "propose_fact": "사실 목록에 항목 제안",
     "explain_impact": "취약점 영향 확인",
     "get_runbook": "작업 지시서 확인",
+    "list_fixes": "조치할 것 확인",
     "propose_command": "명령 제안"
   },
   "failure": {

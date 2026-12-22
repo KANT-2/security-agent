@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import threading
 from pathlib import Path
 from unittest.mock import Mock, create_autospec
 
@@ -10,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import application as application_module
 from agent.application import Application
-from agent.assistant import remediation_tools
+from agent.assistant import fix_list_tool, remediation_tools
 from agent.assistant.system_prompt import ROLE
 from agent.remediation import (
     NOT_IN_CONVERSATION,
@@ -179,3 +180,28 @@ def test_unknown_vulnerability_is_rejected(tools):
 
 def test_the_model_is_told_to_keep_the_runbooks_commands():
     assert "Pass on a runbook's commands exactly as get_runbook gave them." in ROLE
+
+
+@pytest.mark.parametrize("name", ["explain_impact", "get_runbook", "list_fixes"])
+def test_working_out_a_fix_holds_up_nobody_else(name):
+    """It takes long on a server with many findings, and the page and its shells share the loop."""
+    on_loop = []
+
+    def slow(*_, **__):
+        on_loop.append(threading.current_thread() is threading.main_thread())
+        raise ServerError("stop here")
+
+    remediation = create_autospec(Remediation, instance=True)
+    remediation.impact.side_effect = lambda _: slow_impact(on_loop)
+    remediation.runbooks_for.side_effect = slow
+    remediation.fixes_of.side_effect = slow
+    tools = [*remediation_tools(remediation), fix_list_tool(remediation, "web1")]
+    [tool] = [each for each in tools if each.name == name]
+    given = {"advisory_id": "CVE-1", "server": "web1"}
+    _call(tool, **{key: given[key] for key in tool.args if key in given})
+    assert on_loop == [False]
+
+
+def slow_impact(on_loop):
+    on_loop.append(threading.current_thread() is threading.main_thread())
+    return IMPACT

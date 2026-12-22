@@ -74,12 +74,12 @@ def build_tools(
     @tool
     async def list_servers() -> list[str]:
         """List the names of the registered servers."""
-        return [server.name for server in servers.all()]
+        return [server.name for server in await asyncio.to_thread(servers.all)]
 
     @tool
     async def list_facts() -> list[dict[str, Any]]:
         """List the facts that checks may use, with the shape of their values. No values."""
-        return [describe_fact(spec) for spec in facts.all()]
+        return [describe_fact(spec) for spec in await asyncio.to_thread(facts.all)]
 
     @tool(response_format="content_and_artifact")
     async def scan_server(server: str) -> tuple[str, ServerReport | None]:
@@ -184,7 +184,7 @@ def build_tools(
 
     async def _scan(server: str) -> ServerReport:
         [report] = await scanner.scan([server])
-        if requests := scanner.root_requests(report.server):
+        if requests := await asyncio.to_thread(scanner.root_requests, report.server):
             # Built from the catalog, never from the model's words. The answer is ignored: the
             # user's decisions are saved through the server API, and on resume this runs again,
             # so the server is collected again with them (SRV-05, SEC-06).
@@ -210,13 +210,14 @@ def build_tools(
     async def _run(name: str, server: str) -> ServerReport:
         # Never a draft: verdicts of drafts, run again and again, would spell out a snapshot's
         # values to the model (AGT-04).
-        check = checks.active(name, servers.get(server).name)
-        return await asyncio.to_thread(scanner.check_report, check, server)
+        return await asyncio.to_thread(
+            lambda: scanner.check_report(checks.active(name, servers.get(server).name), server)
+        )
 
     async def _request(name: str, version: int) -> str:
         # The version is fixed by the caller: on resume this runs again, and the latest version
         # may then be another one than the administrator saw.
-        check = checks.get(name, version)
+        check = await asyncio.to_thread(checks.get, name, version)
         if check.author is not Author.MODEL:
             return f"{name} was written by an administrator and needs no activation"
         interrupt(
@@ -228,7 +229,8 @@ def build_tools(
             }
         )
         # The answer is ignored: the decision is read from the store (SRV-04, SEC-06).
-        return f"{check.name} version {check.version}: {checks.activation(name, check.version)}"
+        activation = await asyncio.to_thread(checks.activation, name, check.version)
+        return f"{check.name} version {check.version}: {activation}"
 
     async def _propose(
         name: str,
@@ -242,7 +244,7 @@ def build_tools(
         spec = FactSpec(
             name, probe, subject, fact_type(value_type), key, tuple(choices or ()), reason=reason
         )
-        facts.propose(spec)
+        await asyncio.to_thread(facts.propose, spec)
         return f"Proposed {name}. An administrator will decide on it."
 
     return failing(
@@ -281,7 +283,7 @@ def preference_tool(preferences: PreferenceStore) -> BaseTool:
         if has_tool_result_in_user_turn(runtime.state["messages"]):
             raise ToolException("Rejected: settings cannot be saved after reading tool results")
         try:
-            preferences.set(context.user, key, value)
+            await asyncio.to_thread(preferences.set, context.user, key, value)
         except UserError as error:
             raise ToolException(f"Rejected: {error}") from None
         # The next model call of this turn already follows the new setting.
@@ -311,7 +313,8 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
         Takes a CVE or an OSV id. This reads stored results and changes nothing.
         """
         try:
-            return format_impact(remediation.impact(advisory_id))
+            # In a thread: the web server answers everybody else meanwhile.
+            return format_impact(await asyncio.to_thread(remediation.impact, advisory_id))
         except RemediationError as error:
             raise ToolException(f"Rejected: {error}") from None
 
@@ -324,12 +327,37 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
         """
         try:
             # Kept upgrade tests only: a conversation starts no container (#137).
-            [runbook] = remediation.runbooks_for(advisory_id, server, simulate=False)
+            [runbook] = await asyncio.to_thread(
+                remediation.runbooks_for, advisory_id, server, simulate=False
+            )
         except (RemediationError, ServerError) as error:
             raise ToolException(f"Rejected: {error}") from None
         return runbook.markdown()
 
     return failing([explain_impact, get_runbook])
+
+
+def fix_list_tool(remediation: Remediation, server: str) -> BaseTool:
+    """The tool that tells a remediation conversation what is left to fix on its server (REM-01).
+
+    It takes no server, so it tells of no other, and only reads stored findings, as the runbooks
+    do. Without it the conversation would have to ask the administrator for an id.
+    """
+
+    @tool
+    async def list_fixes(search: str = "") -> str:
+        """List what is left to fix on this conversation's server, by package, from its last
+        results: versions, how many vulnerabilities, and the id to get the runbook with.
+
+        search keeps packages or ids that have it in their name; "kernel" finds the kernel.
+        """
+        try:
+            return await asyncio.to_thread(remediation.fixes_of, server, search)
+        except ServerError as error:
+            raise ToolException(f"Rejected: {error}") from None
+
+    [listing] = failing([list_fixes])
+    return listing
 
 
 def guide_tool(guides: GuideBook) -> BaseTool:
@@ -419,4 +447,5 @@ async def _reported(work: Awaitable[ServerReport]) -> tuple[str, ServerReport | 
     except (ServerError, CheckError, FactError) as error:
         raise ToolException(f"Rejected: {error}") from None
     told = tuple(replace(each, reason="", suppressed_by="") for each in report.suppressed)
-    return format_report(replace(report, suppressed=told)), report
+    text = await asyncio.to_thread(format_report, replace(report, suppressed=told))
+    return text, report

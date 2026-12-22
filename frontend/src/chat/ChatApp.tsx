@@ -14,6 +14,7 @@ import { SuppressionsPage } from '../suppressions/SuppressionsPage'
 import { UsersPage } from '../users/UsersPage'
 import { Composer } from './Composer'
 import { isPending } from './conversation'
+import { draftOf, dropDraft } from './drafts'
 import { MainActivity } from './MainActivity'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
 import { type ListedConversation, Sidebar } from './Sidebar'
@@ -263,7 +264,11 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
                 onChoice={choose}
                 blocked={blocked}
                 busy={thread.busy}
-                onSend={(text) => chat.send(thread.id, text)}
+                initial={draftOf(thread.id)}
+                onSend={(text) => {
+                  dropDraft(thread.id)
+                  void chat.send(thread.id, text)
+                }}
               />
             </div>
           )}

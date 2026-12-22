@@ -70,7 +70,7 @@ class JobTimer(ABC):
             if not self.can_tell():
                 return RETRY_SECONDS
             # Results and notifications are kept in monthly partitions, which must exist.
-            self.database.ensure_partitions()
+            await asyncio.to_thread(self.database.ensure_partitions)
             self.runs.started()
             try:
                 await self.run_job()

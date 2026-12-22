@@ -68,7 +68,7 @@ from agent.assistant.task_spec import TASK_TOOLS, TaskSpec
 from agent.assistant.tool_call_log import ToolCallLog
 from agent.assistant.tool_call_record import ToolCallRecord
 from agent.assistant.tool_call_status import ToolCallStatus
-from agent.assistant.tools import build_tools, remediation_tools
+from agent.assistant.tools import build_tools, fix_list_tool, remediation_tools
 from agent.assistant.tracing import configure_tracing
 from agent.assistant.transcript import Transcript
 from agent.assistant.transcript_entry import TranscriptEntry
@@ -158,6 +158,7 @@ __all__ = [
     "command_tools",
     "configure_tracing",
     "failures_in_a_row",
+    "fix_list_tool",
     "is_malicious",
     "latest_failure",
     "remediation_tools",
