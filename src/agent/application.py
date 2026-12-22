@@ -85,6 +85,7 @@ from agent.scan import (
     AdvisoryEventStore,
     Evaluator,
     ExposureReader,
+    OverviewStore,
     ReportStore,
     Scanner,
     ScanRunLog,
@@ -207,6 +208,8 @@ class Application:
         self.check_writings = CheckWritingStore(database)
         self.classification_runs = ClassificationRunLog(database)
         self.reports = ReportStore(database)
+        # Where all servers stand and what to fix first, for the first page (WEB-01).
+        self.overview = OverviewStore(database, self.reports, self.suppressions)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
         self.result_deliveries = ResultDeliveryStore(database)

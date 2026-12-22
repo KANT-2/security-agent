@@ -2,10 +2,11 @@ from dataclasses import replace
 
 from agent.advisories import AdvisoryStore
 from agent.ecosystems import get_ecosystem
-from agent.remediation.fix_list import format_fixes
+from agent.remediation.fix_list import format_fixes, package_fixes
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
 from agent.remediation.impact_text import format_not_known
+from agent.remediation.package_fix import PackageFix
 from agent.remediation.remediation_error import RemediationError
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_writer import RunbookWriter
@@ -76,6 +77,13 @@ class Remediation:
         name = self.servers.get(server).name
         impacts, unsettled = self.of_server(name)
         return format_fixes(name, impacts, unsettled, search)
+
+    def packages_of(self, server: str) -> tuple[list[PackageFix], Unknown | None]:
+        """What is left to fix on one registered server, by package, and why there may be more
+        (CHK-04)."""
+        name = self.servers.get(server).name
+        impacts, unsettled = self.of_server(name)
+        return package_fixes(name, impacts), unsettled
 
     def runbooks_for(
         self, advisory_id: str, server: str | None = None, *, simulate: bool = True

@@ -130,6 +130,7 @@ function inUse(servers: string[]): InUseSummary[] {
         author: detail.author,
         advisories: detail.advisories,
         servers: detail.author === 'admin' ? [...servers].sort() : on.filter((server) => !(server in replaced)).sort(),
+        found_on: on.slice(0, 1),
         replaced,
       }
     })

@@ -14,8 +14,11 @@ from agent.web.lowering_summary import LoweringSummary
 from agent.web.open_result_summary import OpenResultSummary
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
+from agent.web.revocations_form import RevocationsForm
 from agent.web.suppression_form import SuppressionForm
 from agent.web.suppression_summary import SuppressionSummary
+from agent.web.suppressions_form import SuppressionsForm
+from agent.web.suppressions_made import SuppressionsMade
 
 NO_ADMIN = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
 NOT_AN_ADMIN = "Only an approved administrator can do this"
@@ -164,6 +167,38 @@ def suppression_router(application: Application, access: PageAccess | None = Non
         except PermissionError:
             raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
         return summary(made, {admin: application.users.get(admin).login})
+
+    @router.post("/together", status_code=201)
+    def suppress_together(form: SuppressionsForm, admin: Actor) -> SuppressionsMade:
+        """Hide several results of one server by one decision, such as a package's."""
+        reason = storable_text(form.reason).strip()
+        if not reason:
+            raise PageError(400, NO_REASON, code="suppression_reason")
+        server = application.servers.get(form.server).name
+        if form.kind is SuppressionTarget.ADVISORY:
+            found = {f.finding.advisory_id for f in application.reports.open_findings(server)}
+        else:
+            checks = application.reports.vulnerable_checks()
+            found = {result.check for result in checks if result.server == server}
+        found -= {s.target for s in store.active_for(server) if s.target_kind is form.kind}
+        if not set(form.targets) <= found:
+            raise PageError(409, NOT_OPEN, code="suppression_not_open")
+        expires_at = datetime.now(UTC) + timedelta(days=form.days)
+        targets = [(form.kind, target) for target in form.targets]
+        try:
+            count = store.suppress_together(targets, reason, expires_at, server, actor=admin)
+        except PermissionError:
+            raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
+        return SuppressionsMade(count=count, expires_at=expires_at)
+
+    @router.post("/revoke", status_code=204)
+    def revoke_together(form: RevocationsForm, admin: Actor) -> Response:
+        """End several now, such as those one decision made. One that has ended already stays so."""
+        try:
+            store.revoke_together(form.ids, actor=admin)
+        except PermissionError:
+            raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
+        return Response(status_code=204)
 
     @router.get("/lowered")
     def list_lowered() -> list[LoweringSummary]:

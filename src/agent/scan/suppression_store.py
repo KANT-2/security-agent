@@ -59,6 +59,55 @@ class SuppressionStore:
         """
         return self._add(target_kind, target, reason, expires_at, servers, actor)
 
+    def suppress_together(
+        self,
+        targets: Sequence[tuple[SuppressionTarget, str]],
+        reason: str,
+        expires_at: datetime,
+        server: str,
+        *,
+        actor: int,
+    ) -> int:
+        """Hide several results on one server by one decision, with the rules of suppress.
+
+        A package can have hundreds of vulnerabilities. Each is hidden by a row of its own, made at
+        one moment, so one found later is told: nobody has seen it. Returns how many are hidden.
+        """
+        if expires_at > datetime.now(UTC) + MAX_SUPPRESSION:
+            raise ValueError(f"A suppression lasts {MAX_SUPPRESSION.days} days at most")
+        chosen = sorted(set(targets))
+        if not chosen:
+            raise ValueError("Choose at least one result to suppress")
+        try:
+            with self.database.transaction() as connection:
+                _check_admin(connection, actor)
+                registered = connection.execute(
+                    "SELECT 1 FROM servers WHERE name = %s FOR SHARE", (server,)
+                ).fetchone()
+                if registered is None:
+                    raise ServerError("No server is registered under that name")
+                connection.execute(
+                    "WITH made AS (INSERT INTO suppressions"
+                    " (target_kind, target, action, reason, created_by, created_at, expires_at)"
+                    " SELECT kind, target, 'suppress', %s, %s, statement_timestamp(), %s"
+                    " FROM unnest(%s::text[], %s::text[]) AS t (kind, target) RETURNING id)"
+                    " INSERT INTO suppression_servers (suppression_id, server)"
+                    " SELECT id, %s FROM made",
+                    (
+                        reason,
+                        actor,
+                        expires_at,
+                        [kind for kind, _ in chosen],
+                        [target for _, target in chosen],
+                        server,
+                    ),
+                )
+        except psycopg.errors.CheckViolation:
+            raise ValueError(
+                "A suppression needs a target, a reason and an expiry in the future"
+            ) from None
+        return len(chosen)
+
     def lower(
         self,
         advisory_id: str,
@@ -151,6 +200,19 @@ class SuppressionStore:
             ).fetchone()
             if row is None:
                 raise LookupError("No such suppression in force")
+
+    def revoke_together(self, suppression_ids: Sequence[int], *, actor: int) -> int:
+        """End several at once, such as those one decision made. Returns how many ended now: one
+        that had ended before stays as it is."""
+        with self.database.transaction() as connection:
+            _check_admin(connection, actor)
+            return connection.execute(
+                "INSERT INTO suppression_revocations (suppression_id, revoked_by)"
+                " SELECT id, %s FROM suppressions WHERE id = ANY(%s)"
+                " AND expires_at > clock_timestamp()"
+                " ON CONFLICT (suppression_id) DO NOTHING",
+                (actor, list(suppression_ids)),
+            ).rowcount
 
     def all(self) -> list[Suppression]:
         """Every suppression and lowering, newest first, ended ones included."""

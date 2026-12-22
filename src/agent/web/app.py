@@ -29,6 +29,7 @@ from agent.web.error_body import error_body
 from agent.web.go_address_filter import GO, GoAddressFilter
 from agent.web.loop_watch import LoopWatch
 from agent.web.model_routes import model_router
+from agent.web.overview_routes import overview_router
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
 from agent.web.request_guard import RequestGuard
@@ -122,6 +123,7 @@ def create_app(
         settings_router(application, scan_hours, scan_channels, access), dependencies=signed_in
     )
     app.include_router(check_router(application, access), dependencies=signed_in)
+    app.include_router(overview_router(application), dependencies=admin)
     app.include_router(server_router(application, access, scan_channels), dependencies=admin)
     app.include_router(model_router(availability), dependencies=signed_in)
     app.include_router(user_router(application, access), dependencies=admin)
