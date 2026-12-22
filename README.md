@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx, BIND, Tomcat)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
+> 서버 등록, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리의 취약점 대조(`vuln-agent scan`), 웹 화면과 로그인, 대화로 점검 작성, 알림, 관리자가 승인한 명령으로 조치하기까지 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx, BIND, Tomcat)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다. 아직 하지 않는 일은 [요구사항 목록](docs/requirements/README.md#다음에-할-일)에 있습니다.
 
 ## 하는 일
 
@@ -91,6 +91,28 @@ vuln-agent db upgrade
 ```bash
 pg_dump -d "$DATABASE_OWNER_URL" --schema=archive -Fc -f archive.dump
 ```
+
+웹 화면을 빌드하고(Node.js 22.12 이상), 첫 관리자를 만든 뒤 웹 서버를 켭니다.
+
+```bash
+cd frontend && npm ci && npm run build && cd ..
+vuln-agent user create-admin admin
+vuln-agent web
+```
+
+`http://127.0.0.1:8000`을 열어 "설정 코드가 있어요"에 명령이 출력한 설정 코드를 넣습니다. 로그인하면 **서버**에서 점검할 서버를 등록합니다([대상 서버 준비](#대상-서버-준비)). 웹 서버가 켜져 있으면 정기 점검도 저절로 돕니다.
+
+### 업데이트
+
+```bash
+git pull
+source .venv/bin/activate
+pip install -r requirements-lock.txt && pip install -e .
+vuln-agent db upgrade
+cd frontend && npm ci && npm run build && cd ..
+```
+
+점검 언어가 바뀌었으면 `check-language`도 다시 빌드합니다. 그 뒤 웹 서버를 다시 켭니다.
 
 ## 설정
 
