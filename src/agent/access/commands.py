@@ -574,6 +574,18 @@ _DOTNET_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP -name '*.deps.json' -print
 # Rust program is.
 _EXECUTABLE = r"-type f -size +128 \( -perm -100 -o -perm -010 -o -perm -001 \)"
 
+# `packaged` is true if a package owns $file, which a library search found. dpkg knows a file only by
+# the path in its package, and a root such as /opt may be a link that the search has followed, so the
+# path through the root as it was asked for is tried too.
+_PACKAGED = (
+    _OWNED
+    + r"""
+packaged() {
+  owned "$file" && return
+  [ "$asked" != "$root" ] && owned "${asked%/}${file#"$root"}"
+}"""
+)
+
 # Reads the ELF file $file by od, which goes straight to an offset. `program` prints what
 # find_programs tells of it, or nothing. In it:
 # - numbers is awk code that reads od's bytes, and numbers of the file's byte order from them.
@@ -640,7 +652,7 @@ go_program() {
 }
 program() {
   [ -f "$file" ] || return
-  if ! [ -r "$file" ]; then owned "$file" || framed unreadable; return; fi
+  if ! [ -r "$file" ]; then packaged || framed unreadable; return; fi
   case $(bytes 0 4) in *127*69*76*70*) ;; *) return ;; esac
   found=$(sections); modules=; crates=; comment=; told=
   [ -n "$found" ] || return
@@ -666,10 +678,10 @@ rust$tab$(od -A n -v -t x1 -j "$1" -N "$2" "$file" 2>/dev/null | tr -d ' \n')"
     fi
   fi
   [ -n "$told" ] || return
-  owned "$file" || framed "$told"
+  packaged || framed "$told"
 }
 framed() { printf '\036%s\n%s\n\036\n' "$file" "$1"; }
-""".replace("OWNED", _OWNED)
+""".replace("OWNED", _PACKAGED)
 
 _KNOWN_PROGRAMS = ("nginx", "httpd", "node", "php", "php-fpm", "postgres", "mariadbd", "mysqld")
 _KNOWN_NAMES = " -o ".join(f"-name {name}" for name in (*_KNOWN_PROGRAMS, "openssl"))
@@ -708,8 +720,8 @@ OWNED
             else
               told=unreadable
             fi
-            owned "$file" </dev/null || printf '%s\t%s\t%s\n' "$file" "$name" "$told"
-          done""".replace("OWNED", _OWNED)
+            packaged </dev/null || printf '%s\t%s\t%s\n' "$file" "$name" "$told"
+          done""".replace("OWNED", _PACKAGED)
     .replace("SKIP", _skipping(also=_EXECUTABLE))
     .replace("EXECUTABLE", _EXECUTABLE)
     .replace("NAMES", _KNOWN_NAMES)

@@ -25,6 +25,8 @@ KERNELS = (
     "linux-gke*",
     "linux-nvidia*",
     "linux-kvm*",
+    "linux-vmware*",
+    "linux-realtime*",
     # Such as linux-6.1, the newer kernel of Debian 11.
     "linux-[0-9]*",
     # Red Hat binaries, such as kernel-core and kernel-modules, and SUSE sources, such as

@@ -263,6 +263,19 @@ exit 1
     assert inventory.unknowns == ()
 
 
+@pytest.mark.parametrize("asked", ["opt", "opt/", "opt/vendor"])
+def test_a_package_knows_its_programs_by_the_path_through_a_link(openssh, tmp_path, asked):
+    """/opt may be a link to another disk (#238). dpkg-query knows only the path in the package."""
+    program(tmp_path / "disk/opt/vendor/owned", {".go.buildinfo": go()})
+    mine = program(tmp_path / "disk/opt/vendor/mine", {".go.buildinfo": go(modules="")})
+    (tmp_path / "opt").symlink_to("disk/opt")
+    (openssh.bin / "dpkg-query").write_text(f'#!/bin/sh\n[ "$2" = {tmp_path}/opt/vendor/owned ]\n')
+    (openssh.bin / "dpkg-query").chmod(0o755)
+    inventory = collect(openssh, f"{tmp_path}/{asked}")
+    assert found(inventory) == {("Go", "stdlib", "1.22.3", mine)}
+    assert inventory.unknowns == ()
+
+
 def test_only_programs_are_read(openssh, tmp_path):
     """Not a file nobody may run, a small one, a script, or a file cut in its header."""
     root = tmp_path / "srv"

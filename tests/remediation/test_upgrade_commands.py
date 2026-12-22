@@ -29,6 +29,7 @@ installed linux-libc-dev:amd64 6.1.90-1 linux
 installed linux-base 4.9 linux-base
 installed openssl 3.0.11-1 openssl
 config-files curl 7.88.1-10 curl
+half-configured nginx 1.22.1-9 nginx
 """
 UBUNTU = """\
 installed linux-generic 6.8.0-40.40 linux-meta
@@ -36,6 +37,8 @@ installed linux-image-6.8.0-40-generic 6.8.0-40.40 linux-signed
 installed linux-modules-6.8.0-40-generic 6.8.0-40.40 linux
 installed linux-image-6.8.0-1012-aws 6.8.0-1012.13 linux-signed-aws
 installed linux-aws 6.8.0-1012.13 linux-meta-aws
+installed linux-modules-nvidia-535-aws 6.8.0-1012.13 linux-restricted-modules-aws
+installed linux-image-6.8.0-40-realtime 6.8.0-40.40 linux-signed-realtime
 installed linux-firmware 20240318 linux-firmware
 """
 SUSE = """\
@@ -110,6 +113,8 @@ def run(tmp_path):
     ("ecosystem", "package", "listing", "upgraded"),
     [
         ("Debian:12", "openssl", DEBIAN, ["openssl"]),
+        # Its files are on the server, so the collector lists it too.
+        ("Debian:12", "nginx", DEBIAN, ["nginx"]),
         (
             "Debian:12",
             "linux",
@@ -128,7 +133,14 @@ def run(tmp_path):
             UBUNTU,
             ["linux-generic", "linux-image-6.8.0-40-generic", "linux-modules-6.8.0-40-generic"],
         ),
-        ("Ubuntu:24.04:LTS", "linux-aws", UBUNTU, ["linux-image-6.8.0-1012-aws", "linux-aws"]),
+        # With the GPU driver Ubuntu builds for each kernel.
+        (
+            "Ubuntu:24.04:LTS",
+            "linux-aws",
+            UBUNTU,
+            ["linux-image-6.8.0-1012-aws", "linux-aws", "linux-modules-nvidia-535-aws"],
+        ),
+        ("Ubuntu:24.04:LTS", "linux-realtime", UBUNTU, ["linux-image-6.8.0-40-realtime"]),
         ("openSUSE:Leap 15.5", "kernel-default", SUSE, ["kernel-default"]),
         ("openSUSE:Leap 15.5", "openssh", SUSE, ["openssh-server", "openssh-clients"]),
         ("Alpine:v3.20", "openssl", ALPINE, ["libssl3", "openssl"]),
