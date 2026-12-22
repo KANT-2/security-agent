@@ -48,7 +48,13 @@ from agent.assistant.tool_outcome import ToolOutcome
 from agent.assistant.tool_result_middleware import ToolResultMiddleware
 from agent.assistant.tools import guide_tool, preference_tool
 from agent.assistant.verdict_middleware import VerdictMiddleware
-from agent.models import ModelTask, chosen_effort_settings, create_model, effort_settings
+from agent.models import (
+    ModelTask,
+    chosen_effort_settings,
+    conversation_settings,
+    create_model,
+    effort_settings,
+)
 from agent.storage import DatabaseError
 from agent.users import PreferenceStore
 
@@ -124,7 +130,7 @@ class Assistant:
                 SystemPromptMiddleware(PromptBuilder(tools, guides=listed, role=role)),
                 RedactionMiddleware(redactor),
                 ToolResultMiddleware(),
-                ReasoningEffortMiddleware(chat_effort),
+                ReasoningEffortMiddleware(conversation_settings(model, chat_model, effort)),
                 CallTimingMiddleware(chat_level),
                 ModelFailureMiddleware(),
                 VerdictMiddleware(),
@@ -351,8 +357,11 @@ class Assistant:
                 piece, metadata = chunk
                 # Only the answer: a summary (#51) is written in another node.
                 answer = metadata.get("langgraph_node") == "model"
-                if answer and isinstance(piece, AIMessageChunk) and piece.text:
-                    await emit(StreamEvent(EventKind.TEXT, text=piece.text))
+                if answer and isinstance(piece, AIMessageChunk):
+                    if thought := _thought(piece):
+                        await emit(StreamEvent(EventKind.THINKING, text=thought))
+                    if piece.text:
+                        await emit(StreamEvent(EventKind.TEXT, text=piece.text))
                 continue
             for node, update in chunk.items():
                 if node == "__interrupt__":
@@ -400,6 +409,14 @@ class Assistant:
     @staticmethod
     def _config(thread_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": thread_id}}
+
+
+def _thought(piece: AIMessageChunk) -> str:
+    """The summary of its thinking in a piece of a message, in LangChain's one form for all."""
+    if isinstance(piece.content, str):
+        return ""
+    blocks = (b for b in piece.content_blocks if b["type"] == "reasoning")
+    return "".join(b.get("reasoning") or "" for b in blocks)
 
 
 def _in_call_order(

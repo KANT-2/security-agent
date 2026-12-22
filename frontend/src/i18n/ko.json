@@ -120,6 +120,10 @@
   "turn": {
     "steps": "에이전트가 한 일",
     "thinking": "답을 준비하고 있습니다",
+    "thought": "모델의 생각 요약",
+    "thoughtNote": "모델이 쓴 중간 생각입니다. 판정이 아니며, 대화를 다시 열면 보이지 않습니다.",
+    "seconds": "{{seconds}}초",
+    "minutes": "{{minutes}}분 {{seconds}}초",
     "failed": "요청을 처리하지 못했습니다. {{reason}}",
     "states": {
       "running": "실행 중",
@@ -145,6 +149,14 @@
     "get_runbook": "작업 지시서 확인",
     "list_fixes": "조치할 것 확인",
     "propose_command": "명령 제안"
+  },
+  "toolWork": {
+    "scan_server": "서버에 접속해 패키지와 설정을 읽고, 취약점 자료와 견줍니다. 자료를 새로 받아야 하면 몇 분 걸릴 수 있습니다.",
+    "write_check": "점검을 예시 두 개로 돌려 보고 있습니다.",
+    "run_check": "저장된 스냅숏으로 점검을 돌리고 있습니다.",
+    "explain_impact": "저장된 결과로 영향을 따져 보고 있습니다.",
+    "get_runbook": "저장된 결과로 작업 지시서를 만들고 있습니다.",
+    "list_fixes": "저장된 결과에서 이 서버에 남은 취약점을 모으고 있습니다."
   },
   "failure": {
     "refusal": "모델이 답을 거부했습니다.",

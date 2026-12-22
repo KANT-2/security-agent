@@ -36,6 +36,14 @@ class ModelProvider(ABC):
         """
         return {}
 
+    def thinking_settings(self, model: BaseChatModel, effort: str | None) -> dict[str, Any]:
+        """Settings to bind so the model also sends a summary of its thinking, for a conversation.
+
+        It is only shown while the user waits. {} if asking for it could make the call fail.
+        `effort` is the level bound beside these. The settings hold it if they replace it.
+        """
+        return {}
+
     def profile(self, model: str) -> ModelProfile:
         """What LangChain knows about the model, such as its reasoning effort levels. Empty if it
         knows nothing. Needs the provider's settings, like create."""

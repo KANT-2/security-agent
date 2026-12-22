@@ -1,7 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { AssistantText } from './AssistantText'
 import { Logo } from './Logo'
-import { toolName } from './toolNames'
+import { duration } from './duration'
+import { Seconds } from './Seconds'
+import { toolName, toolWork } from './toolNames'
 import { VerdictCard } from './VerdictCard'
 import type { AgentTurn, Part } from './conversation'
 
@@ -16,6 +18,8 @@ const SHOWN = new Set(['empty', 'failed'])
 export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boolean }) {
   const { t } = useTranslation()
   const groups = group(turn.parts)
+  const last = turn.parts.at(-1)
+  const running = turn.parts.some((part) => part.kind === 'tool' && part.state === 'running')
   return (
     <>
       {groups.map((parts, i) =>
@@ -23,6 +27,13 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
           <div key={i} className="agent-text">
             <AssistantText text={parts[0].text} />
           </div>
+        ) : parts[0].kind === 'thinking' ? (
+          // Open while it is written, so the wait is not silent; folded once something follows it.
+          <details key={`${i}-${writing && i === groups.length - 1}`} className="thought" open={writing && i === groups.length - 1}>
+            <summary>{t('turn.thought')}</summary>
+            <p className="thought-note">{t('turn.thoughtNote')}</p>
+            <AssistantText text={parts[0].text} />
+          </details>
         ) : (
           <ul key={i} className="steps" aria-label={t('turn.steps')}>
             {parts.map(
@@ -34,6 +45,12 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
                     <span className={SHOWN.has(part.state) ? 'step-state' : 'visually-hidden'}>
                       {t(`turn.states.${part.state}`)}
                     </span>
+                    {part.state === 'running' && part.startedAt !== undefined && (
+                      <Seconds since={part.startedAt}>
+                        {toolWork(part.tool) && <span className="step-work">{toolWork(part.tool)}</span>}
+                      </Seconds>
+                    )}
+                    {part.seconds !== undefined && part.seconds >= 3 && <span className="step-time">{duration(part.seconds)}</span>}
                   </li>
                 ),
             )}
@@ -46,13 +63,24 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
         </p>
       )}
       {turn.reports.length > 0 && <VerdictCard reports={turn.reports} />}
-      {writing && turn.parts.length === 0 && (
+      {writing && (running || last?.kind === 'text') && (
+        <p className="thinking">
+          <Logo size={18} spinning />
+          {!running && turn.heardAt !== undefined && (
+            // The text may be done and the model at work on a long request for a tool.
+            <Seconds key={turn.heardAt} since={turn.heardAt}>
+              {t('turn.thinking')}
+            </Seconds>
+          )}
+        </p>
+      )}
+      {writing && !running && last?.kind !== 'text' && (
         <p className="thinking">
           <Logo size={18} spinning />
           {t('turn.thinking')}
+          {turn.heardAt !== undefined && <Seconds since={turn.heardAt} />}
         </p>
       )}
-      {writing && turn.parts.length > 0 && <Logo size={18} spinning className="writing-mark" />}
       {turn.error && (
         <p role="alert" className="turn-error">
           {t('turn.failed', { reason: turn.error })}

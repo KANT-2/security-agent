@@ -1,3 +1,4 @@
+import os
 from typing import Any
 
 from langchain.chat_models import init_chat_model
@@ -36,3 +37,18 @@ class HostedProvider(ModelProvider):
         # send it when the model profile lists the level; the profile is empty for some models.
         levels = (model.profile or {}).get("reasoning_effort_levels") or ()
         return {"reasoning_effort": effort.value} if effort.value in levels else {}
+
+    def thinking_settings(self, model: BaseChatModel, effort: str | None) -> dict[str, Any]:
+        levels = (model.profile or {}).get("reasoning_effort_levels") or ()
+        if not levels:
+            return {}
+        if self.name == "google_genai":
+            return {"include_thoughts": True}
+        if self.name == "anthropic" and "xhigh" in levels:
+            # The models LangChain itself asks for a summary once an effort is set.
+            return {"thinking": {"type": "adaptive", "display": "summarized"}}
+        # OpenAI can refuse the call for organizations that may not see summaries, so an
+        # administrator turns it on. `reasoning` takes the place of `reasoning_effort`.
+        if self.name == "openai" and os.getenv("OPENAI_REASONING_SUMMARY", "").lower() == "true":
+            return {"reasoning": {"summary": "auto"} | ({"effort": effort} if effort else {})}
+        return {}

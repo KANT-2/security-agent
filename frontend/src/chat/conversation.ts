@@ -1,10 +1,14 @@
 import type { PostedResult, RootDecision, ServerReport, Transcript } from '../api/client'
 import type { ActivationRequest, CommandRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
 
-/** A piece of one agent turn: text as it is written, or a tool it ran and how that ended. */
+/**
+ * A piece of one agent turn: text as it is written, a summary of the model's thinking, or a tool it
+ * ran and how that ended. `startedAt` and `seconds` are only known for a tool run while watched.
+ */
 export type Part =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; tool: string; state: 'running' | ToolOutcome | 'stopped' }
+  | { kind: 'thinking'; text: string }
+  | { kind: 'tool'; tool: string; state: 'running' | ToolOutcome | 'stopped'; startedAt?: number; seconds?: number }
 
 /** The administrator's decision on an activation request (SRV-04). */
 export type Decision = { kind: 'all' } | { kind: 'server'; server: string } | { kind: 'dismissed' }
@@ -20,6 +24,8 @@ export type AgentTurn = {
   reports: ServerReport[]
   contradicts?: boolean
   error: string | null
+  /** When something last arrived, to tell how long the agent has been quiet. */
+  heardAt?: number
 }
 
 export type Item =
@@ -105,17 +111,21 @@ export function fromTranscript(transcript: Transcript): Item[] {
   return [...items, ...transcript.requests.map((request) => toItem(request as PendingRequest))]
 }
 
-export function appendText(parts: Part[], text: string): Part[] {
+export function appendText(parts: Part[], text: string, kind: 'text' | 'thinking' = 'text'): Part[] {
   const last = parts.at(-1)
-  if (last?.kind === 'text') return [...parts.slice(0, -1), { ...last, text: last.text + text }]
-  return [...parts, { kind: 'text', text }]
+  if (last?.kind === kind) return [...parts.slice(0, -1), { ...last, text: last.text + text }]
+  return [...parts, { kind, text }]
 }
 
 /** The running tool of that name has ended: with a result, an empty one, or failed. */
 export function finishTool(parts: Part[], tool: string, outcome?: ToolOutcome | null): Part[] {
   const index = parts.findIndex((part) => part.kind === 'tool' && part.tool === tool && part.state === 'running')
   if (index < 0) return parts
-  return parts.map((part, i) => (i === index ? { ...part, state: outcome ?? 'done' } : part))
+  return parts.map((part, i) => {
+    if (i !== index || part.kind !== 'tool') return part
+    const seconds = part.startedAt === undefined ? undefined : Math.floor((Date.now() - part.startedAt) / 1000)
+    return { ...part, state: outcome ?? 'done', seconds }
+  })
 }
 
 /** A tool still running at a normal end is one that asked the user something. */

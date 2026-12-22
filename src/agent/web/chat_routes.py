@@ -340,7 +340,7 @@ def _activity(
 def _encode(event: StreamEvent) -> ServerSentEvent:
     data: dict[str, Any]
     match event.kind:
-        case EventKind.TEXT:
+        case EventKind.TEXT | EventKind.THINKING:
             data = {"text": event.text}
         case EventKind.TOOL_START:
             data = {"tool": event.tool}

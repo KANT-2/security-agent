@@ -6,6 +6,9 @@ class EventKind(StrEnum):
 
     # A piece of the model's answer.
     TEXT = "text"
+    # A piece of the summary of its thinking, where the provider sends one. Only shown meanwhile:
+    # it is no answer and no verdict (AGT-03).
+    THINKING = "thinking"
     # A tool started or ended. Only its name: arguments and results may hold server text.
     TOOL_START = "tool_start"
     TOOL_END = "tool_end"

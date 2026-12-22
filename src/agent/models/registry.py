@@ -98,6 +98,15 @@ def chosen_effort_settings(spec: str, model: BaseChatModel, effort: str | None) 
     return {"reasoning_effort": effort}
 
 
+def conversation_settings(spec: str, model: BaseChatModel, effort: str | None) -> dict[str, Any]:
+    """chosen_effort_settings, and what makes the model send a summary of its thinking too."""
+    chosen = chosen_effort_settings(spec, model, effort)
+    provider, _ = _parse(spec)
+    thinking = provider.thinking_settings(model, effort)
+    # OpenAI takes the effort inside `reasoning`, and not beside it.
+    return thinking if "reasoning" in thinking else {**chosen, **thinking}
+
+
 def create_task_model(spec: str, task: ModelTask) -> Runnable[LanguageModelInput, AIMessage]:
     """The model from `spec`, called at the effort for `task`. For calls outside a conversation.
 

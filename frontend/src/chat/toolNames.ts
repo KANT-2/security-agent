@@ -5,3 +5,9 @@ export function toolName(tool: string): string {
   const names: Record<string, string> = i18n.t('tools', { returnObjects: true })
   return names[tool] ?? tool
 }
+
+/** What a tool that may take long does meanwhile, or nothing for one that is quick. */
+export function toolWork(tool: string): string | undefined {
+  const works: Record<string, string> = i18n.t('toolWork', { returnObjects: true })
+  return works[tool]
+}
