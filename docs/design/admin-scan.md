@@ -3,7 +3,7 @@
 | 항목 | 값 |
 |---|---|
 | 상태 | 무엇을 만들지 정했고 **코드는 없다**. 열린 이슈를 먼저 끝낸 뒤에 만든다 (2026-12-22 정함) |
-| 관련 이슈 | 없음 |
+| 관련 이슈 | #209 |
 | 관련 요구사항 | [WEB-01](../requirements/WEB-01-web-interface.md), [WEB-02](../requirements/WEB-02-chat-delivery.md), [OPS-01](../requirements/OPS-01-scheduled-scans.md), [SRV-05](../requirements/SRV-05-root-access-request.md), [SEC-01](../requirements/SEC-01-read-only.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [AGT-02](../requirements/AGT-02-explain-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [MDL-04](../requirements/MDL-04-no-automatic-fallback.md) |
 
 정기 점검은 거의 다 만들었다. 관리자가 직접 점검하고, 지난 점검을 보고, 찾은 것을 고치러 가는 흐름은 웹 화면에 없다. 2026-12-22에 사용자가 세 가지를 골랐다.
