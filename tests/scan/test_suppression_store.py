@@ -77,10 +77,10 @@ def test_those_in_force_are_told_with_the_servers_they_still_cover(store, server
     gone = store.suppress(ADVISORY, "CVE-2", "Accepted risk", LATER, ["web1"], actor=admin)
     ended = store.suppress(ADVISORY, "CVE-3", "Accepted risk", LATER, ["db1"], actor=admin)
     store.revoke(ended.id, actor=admin)
-    soon = datetime.now(UTC) + timedelta(milliseconds=300)
+    soon = datetime.now(UTC) + timedelta(seconds=3)
     over = store.suppress(ADVISORY, "CVE-4", "Accepted risk", soon, ["db1"], actor=admin)
     assert [s.id for s in store.in_force()] == [over.id, gone.id, both.id]
-    time.sleep(0.35)
+    time.sleep(max(0, (soon - datetime.now(UTC)).total_seconds()) + 0.05)
     assert store.in_force() == [gone, both]
     with pytest.raises(LookupError):
         store.revoke(over.id, actor=admin)
