@@ -513,6 +513,7 @@ def test_checks_in_use_are_listed_and_turned_off(application, empty_database):
         "author": "model",
         "advisories": ["CVE-2026-1"],
         "servers": ["db1", "web1"],
+        "found_on": [],
         "replaced": {},
     }
     assert client.get("/api/checks/in-use").json() == [shown]

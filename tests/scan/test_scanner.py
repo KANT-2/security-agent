@@ -298,3 +298,23 @@ def test_a_database_that_is_down_ends_the_scan(scanner):
     scanner.snapshots.save.side_effect = DatabaseError("Could not connect to the database")
     with pytest.raises(DatabaseError):
         asyncio.run(scanner.scan(["web1", "db1"]))
+
+
+def test_only_a_few_servers_are_connected_to_at_a_time(scanner, monkeypatch):
+    """OPS-01: with hundreds registered, one scan does not open all connections at once."""
+    monkeypatch.setattr("agent.scan.scanner.MOST_AT_ONCE", 1)
+    at_once = []
+    running = 0
+
+    async def collect(server, scheduled):
+        nonlocal running
+        running += 1
+        at_once.append(running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return Snapshot(server.name, COLLECTED_AT)
+
+    scanner.collector.collect.side_effect = collect
+    for work in (scanner.scan, scanner.refresh):
+        assert [r.server for r in asyncio.run(work(["web1", "db1"]))] == ["web1", "db1"]
+    assert at_once == [1, 1, 1, 1]

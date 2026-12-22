@@ -15,6 +15,7 @@ from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
 from agent.remediation.impact_text import format_impact
 from agent.remediation.no_upgrade_tester import NOT_IN_CONVERSATION, NoUpgradeTester
+from agent.remediation.package_fix import PackageFix
 from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
 from agent.remediation.registry import package_manager, upgrade_tester
@@ -54,6 +55,7 @@ __all__ = [
     "Impact",
     "ImpactAnalyzer",
     "NoUpgradeTester",
+    "PackageFix",
     "PackageManager",
     "Remediation",
     "RemediationError",

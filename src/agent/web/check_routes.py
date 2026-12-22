@@ -1,9 +1,11 @@
+from collections import defaultdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
 from agent.application import Application
 from agent.checks import Check, CheckTrial, UnusualCharacter
+from agent.scan import SuppressionTarget
 from agent.users import User
 from agent.web.activation_scope import ActivationScope
 from agent.web.check_detail import CheckDetail
@@ -74,6 +76,16 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
     @router.get("/in-use", dependencies=[Depends(page.admin)])
     def list_in_use() -> list[InUseSummary]:
         """The checks in use and on which servers, to turn off or to apply to more (SRV-04)."""
+        hidden = {
+            (each.target, server)
+            for each in application.suppressions.in_force()
+            if each.target_kind is SuppressionTarget.CHECK
+            for server in each.servers
+        }
+        found: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for result in application.reports.vulnerable_checks():
+            if (result.check, result.server) not in hidden:
+                found[result.check, result.version].append(result.server)
         return [
             InUseSummary(
                 name=each.check.name,
@@ -81,6 +93,7 @@ def check_router(application: Application, access: PageAccess | None = None) -> 
                 author=each.check.author,
                 advisories=list(each.check.advisories),
                 servers=list(each.servers),
+                found_on=found[each.check.name, each.check.version],
                 replaced=dict(each.replaced),
             )
             for each in checks.in_use()

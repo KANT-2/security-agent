@@ -10,6 +10,7 @@ from agent.remediation import (
     MOST_SENT,
     NOT_IN_CONVERSATION,
     Impact,
+    PackageFix,
     RemediationError,
     Runbook,
     RunbookCommand,
@@ -26,6 +27,7 @@ from agent.remediation import (
 from agent.results import FixStatus, exposure_rank
 from agent.users import User
 from agent.web.affected_server import AffectedServer
+from agent.web.package_fix_view import PackageFixView
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
 from agent.web.passphrase_form import PassphraseForm
@@ -39,6 +41,7 @@ from agent.web.runbook_step_view import RunbookStepView
 from agent.web.runbook_target import RunbookTarget
 from agent.web.runbook_together import RunbookTogether
 from agent.web.runbook_view import RunbookView
+from agent.web.server_fixes import ServerFixes
 from agent.web.work_account_form import WorkAccountForm
 from agent.web.work_account_summary import WorkAccountSummary
 from agent.web.work_command_summary import WorkCommandSummary
@@ -180,6 +183,15 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
                 )
                 for impact in impacts
             ],
+            unsettled=None if unsettled is None else str(unsettled.reason),
+        )
+
+    @router.get("/servers/{name}/fixes")
+    def list_fixes(name: str, admin: Actor) -> ServerFixes:
+        """What to fix on the server by package, first things first. It is not connected to."""
+        packages, unsettled = application.remediation.packages_of(name)
+        return ServerFixes(
+            packages=[_package(each) for each in packages],
             unsettled=None if unsettled is None else str(unsettled.reason),
         )
 
@@ -337,3 +349,23 @@ def _others(impact: Impact, server: str) -> list[AffectedServer]:
             )
         )
     return others
+
+
+def _package(fix: PackageFix) -> PackageFixView:
+    impact, first = fix.first
+    return PackageFixView(
+        ecosystem=first.ecosystem,
+        package=first.package,
+        version=first.version,
+        location=first.location,
+        kernel=fix.kernel,
+        malicious=fix.malicious,
+        severity=fix.severity,
+        exposure=min((found.exposure for _, found in fix.found), key=exposure_rank),
+        fixable=fix.fixable,
+        fixed_version=first.fixed_version,
+        restart=first.restart,
+        runbook=impact.advisory_id,
+        advisories=[each.advisory_id for each, _ in fix.found],
+        records=sorted({found.advisory_id for _, found in fix.found}),
+    )

@@ -25,7 +25,8 @@ const ASKED: DraftSummary = {
   needed: false,
   verdicts: {},
 }
-const NEWER: InUseSummary = { name: 'telnet', version: 2, author: 'model', advisories: ['CVE-2026-2'], servers: ['web1'], replaced: {} }
+const NEWER: InUseSummary = { name: 'telnet', version: 2, author: 'model', advisories: ['CVE-2026-2'], servers: ['web1'], found_on: [],
+ replaced: {} }
 const OLDER: InUseSummary = { ...NEWER, version: 1, servers: ['db1'], replaced: { web1: 2 } }
 const HOUSE: InUseSummary = { ...NEWER, name: 'house', version: 4, author: 'admin', advisories: [], servers: ['db1', 'web1'] }
 const SOURCE = '// <b>Only</b> with the module\nfact("telnet.open")'

@@ -1,8 +1,9 @@
 import asyncio
 import logging
-from collections.abc import Iterable
+from collections.abc import Coroutine, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any, TypeVar
 
 from agent.access import RootRequest
 from agent.advisories import NVD, AdvisoryError, AdvisoryUpdater, nvd_product
@@ -24,6 +25,12 @@ from agent.snapshots import (
 from agent.storage import DatabaseError
 
 logger = logging.getLogger(__name__)
+
+# How many servers one scan is connected to at a time: with hundreds registered, all at once would
+# be too much for this computer and its network.
+MOST_AT_ONCE = 20
+
+_T = TypeVar("_T")
 
 
 class Scanner:
@@ -74,8 +81,8 @@ class Scanner:
     async def scan(self, names: Iterable[str], *, scheduled: bool = False) -> list[ServerReport]:
         """Collect a new snapshot of each server, keep it, and report on it."""
         servers = await asyncio.to_thread(self._registered, names)
-        collected = await asyncio.gather(
-            *(self._collected(server, scheduled=scheduled) for server in servers)
+        collected = await self._few_at_once(
+            self._collected(server, scheduled=scheduled) for server in servers
         )
         kept = [await asyncio.to_thread(self._kept, snapshot) for snapshot in collected]
         reports = await self._evaluate(kept)
@@ -104,8 +111,8 @@ class Scanner:
         scheduled ones, which use permanent root grants only (SRV-05).
         """
         servers = await asyncio.to_thread(self._registered, names)
-        snapshots = await asyncio.gather(*(self._trusted_or_new(server) for server in servers))
-        return await self._evaluate(list(snapshots))
+        snapshots = await self._few_at_once(self._trusted_or_new(server) for server in servers)
+        return await self._evaluate(snapshots)
 
     async def reevaluate(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on the latest snapshot of each server without connecting (VUL-06, CHK-06).
@@ -180,6 +187,16 @@ class Scanner:
         notes = self.suppressions.notes_for(report.server)
         report = replace(report, suppressed=tuple(n for n in notes if any(map(n.covers, results))))
         return self.suppressions.with_lowered(report)
+
+    async def _few_at_once(self, work: Iterable[Coroutine[Any, Any, _T]]) -> list[_T]:
+        """The results in order, of at most MOST_AT_ONCE servers at a time."""
+        places = asyncio.Semaphore(MOST_AT_ONCE)
+
+        async def one(each: Coroutine[Any, Any, _T]) -> _T:
+            async with places:
+                return await each
+
+        return await asyncio.gather(*(one(each) for each in work))
 
     def _registered(self, names: Iterable[str]) -> list[Server]:
         return [self.servers.get(name) for name in dict.fromkeys(names)]

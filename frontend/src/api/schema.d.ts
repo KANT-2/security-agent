@@ -512,6 +512,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Overview */
+        get: operations["read_overview_api_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overview/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Places
+         * @description The servers that have one package to fix, the most severe first.
+         */
+        get: operations["read_places_api_overview_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers": {
         parameters: {
             query?: never;
@@ -1068,6 +1105,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/suppressions/together": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suppress Together
+         * @description Hide several results of one server by one decision, such as a package's.
+         */
+        post: operations["suppress_together_api_suppressions_together_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suppressions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Together
+         * @description End several now, such as those one decision made. One that has ended already stays so.
+         */
+        post: operations["revoke_together_api_suppressions_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/suppressions/lowered": {
         parameters: {
             query?: never;
@@ -1189,6 +1266,26 @@ export interface paths {
          * @description The server's unresolved vulnerabilities, from stored findings: it is not connected to.
          */
         get: operations["list_runbooks_api_servers__name__runbooks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/fixes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Fixes
+         * @description What to fix on the server by package, first things first. It is not connected to.
+         */
+        get: operations["list_fixes_api_servers__name__fixes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2145,6 +2242,8 @@ export interface components {
             advisories: string[];
             /** Servers */
             servers: string[];
+            /** Found On */
+            found_on: string[];
             /** Replaced */
             replaced: {
                 [key: string]: number;
@@ -2282,6 +2381,72 @@ export interface components {
             lowerable: string[];
         };
         /**
+         * Overview
+         * @description Where all servers stand, and what to fix first over all of them (WEB-01).
+         */
+        Overview: {
+            /** Servers */
+            servers: components["schemas"]["ServerStandingView"][];
+            /** Packages */
+            packages: components["schemas"]["PackageStandingView"][];
+            /** Exploited At */
+            exploited_at: string | null;
+        };
+        /**
+         * PackageFixView
+         * @description One package to fix on a server, with its open vulnerabilities there (REM-01).
+         */
+        PackageFixView: {
+            /** Ecosystem */
+            ecosystem: string;
+            /** Package */
+            package: string;
+            /** Version */
+            version: string;
+            /** Location */
+            location: string | null;
+            /** Kernel */
+            kernel: boolean;
+            /** Malicious */
+            malicious: boolean;
+            severity: components["schemas"]["Severity"] | null;
+            exposure: components["schemas"]["Exposure"] | null;
+            /** Fixable */
+            fixable: number;
+            /** Fixed Version */
+            fixed_version: string | null;
+            restart: components["schemas"]["Restart"];
+            /** Runbook */
+            runbook: string;
+            /** Advisories */
+            advisories: string[];
+            /** Records */
+            records: string[];
+        };
+        /**
+         * PackageStandingView
+         * @description One package to fix, over all servers (WEB-01). See PackageStanding.
+         */
+        PackageStandingView: {
+            /** Package */
+            package: string;
+            /** Family */
+            family: string;
+            /** Malicious */
+            malicious: boolean;
+            severity: components["schemas"]["Severity"] | null;
+            /** Fixable */
+            fixable: boolean;
+            /** Exploited */
+            exploited: boolean;
+            /** Running */
+            running: boolean;
+            /** Vulnerabilities */
+            vulnerabilities: number;
+            /** Servers */
+            servers: number;
+        };
+        /**
          * PageSession
          * @description Whether the page needs signing in, and who it is for (WEB-01).
          *
@@ -2314,6 +2479,21 @@ export interface components {
              * Format: password
              */
             passphrase: string;
+        };
+        /**
+         * PlaceStandingView
+         * @description One server that has a package to fix, and a vulnerability of it to open there (WEB-01).
+         */
+        PlaceStandingView: {
+            /** Server */
+            server: string;
+            /** Advisory Id */
+            advisory_id: string;
+            severity: components["schemas"]["Severity"] | null;
+            /** Fixable */
+            fixable: boolean;
+            /** Vulnerabilities */
+            vulnerabilities: number;
         };
         /**
          * PostedResult
@@ -2412,6 +2592,14 @@ export interface components {
             answers?: {
                 [key: string]: string[];
             };
+        };
+        /**
+         * RevocationsForm
+         * @description The suppressions an administrator ends together, such as those one decision made (AGT-04).
+         */
+        RevocationsForm: {
+            /** Ids */
+            ids: number[];
         };
         /**
          * Role
@@ -2698,6 +2886,19 @@ export interface components {
             server: string;
         };
         /**
+         * ServerFixes
+         * @description What there is to fix on a server by package, as the last scans stored it (REM-01).
+         *
+         *     `unsettled` says why there may be more: an empty list alone does not make a server safe
+         *     (CHK-04).
+         */
+        ServerFixes: {
+            /** Packages */
+            packages: components["schemas"]["PackageFixView"][];
+            /** Unsettled */
+            unsettled: string | null;
+        };
+        /**
          * ServerForm
          * @description What the administrator types to register a server (SRV-01).
          *
@@ -2851,6 +3052,25 @@ export interface components {
              * @default []
              */
             root_files: components["schemas"]["RootFile"][];
+        };
+        /**
+         * ServerStandingView
+         * @description Where one server stands, as the last scans stored it (WEB-01). See ServerStanding.
+         */
+        ServerStandingView: {
+            /** Name */
+            name: string;
+            /** Judged At */
+            judged_at: string | null;
+            /** To Fix */
+            to_fix: number;
+            /** Malicious */
+            malicious: boolean;
+            severity: components["schemas"]["Severity"] | null;
+            /** Unknowns */
+            unknowns: number;
+            /** Unreachable */
+            unreachable: boolean;
         };
         /**
          * ServerSummary
@@ -3065,6 +3285,34 @@ export interface components {
          * @enum {string}
          */
         SuppressionTarget: "advisory" | "check";
+        /**
+         * SuppressionsForm
+         * @description Results an administrator hides together on one server, such as a package's (AGT-04).
+         */
+        SuppressionsForm: {
+            kind: components["schemas"]["SuppressionTarget"];
+            /** Targets */
+            targets: string[];
+            /** Server */
+            server: string;
+            /** Reason */
+            reason: string;
+            /** Days */
+            days: number;
+        };
+        /**
+         * SuppressionsMade
+         * @description How many results one decision hid, and until when (AGT-04).
+         */
+        SuppressionsMade: {
+            /** Count */
+            count: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
         /**
          * TerminalInfo
          * @description A shell that was opened (REM-02).
@@ -4199,6 +4447,58 @@ export interface operations {
             };
         };
     };
+    read_overview_api_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+        };
+    };
+    read_places_api_overview_places_get: {
+        parameters: {
+            query: {
+                package: string;
+                family?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceStandingView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_servers_api_servers_get: {
         parameters: {
             query?: never;
@@ -5065,6 +5365,70 @@ export interface operations {
             };
         };
     };
+    suppress_together_api_suppressions_together_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuppressionsForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuppressionsMade"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_together_api_suppressions_revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevocationsForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_lowered_api_suppressions_lowered_get: {
         parameters: {
             query?: never;
@@ -5326,6 +5690,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunbookList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_fixes_api_servers__name__fixes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerFixes"];
                 };
             };
             /** @description Validation Error */
