@@ -1,15 +1,18 @@
 """#209: starting a scan from the servers page and following it."""
 
 import time
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.access import RootRequest
+from agent.access import OperatingSystem, RootRequest
 from agent.application import Application
-from agent.results import CheckResult, ServerReport, Status
+from agent.packages import Inventory, Package
+from agent.probes import FactSpec, FactType
+from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan import scheduled_scan
 from agent.snapshots import Snapshot
 from agent.storage import Database
@@ -137,6 +140,49 @@ def test_the_history_and_the_stored_results_show_the_scan(client, send_all):
 
 
 def test_an_unregistered_server_has_no_history(client):
-    for path in ("results", "history"):
+    for path in ("results", "history", "collected"):
         refused = client.get(f"/api/servers/nope/{path}")
         assert refused.json()["code"] == "server_missing"
+
+
+def test_what_was_collected_is_shown_with_why_the_rest_is_not(client, application):
+    """CHK-06, CHK-04: every accepted fact has a value or a reason, and nothing connects."""
+    empty = client.get("/api/servers/web1/collected").json()
+    assert (empty["collected_at"], empty["facts"]) == (None, [])
+
+    for spec in (
+        FactSpec("file.shadow.mode", "file", "/etc/shadow", FactType.NUMBER, "mode", root=True),
+        FactSpec("ssh.kind", "tcp", "22", FactType.TEXT, "product", reason="What answers"),
+        FactSpec(
+            "sshd.permit_root_login",
+            "sshd",
+            "",
+            FactType.CHOICE,
+            "permitrootlogin",
+            ("yes", "no"),
+            root=True,
+        ),
+        FactSpec("vsftpd.running", "service", "vsftpd", FactType.BOOLEAN, "running"),
+    ):
+        application.facts.add(spec)
+    packages = (Package("Debian:12", "openssl", "3"), Package("Debian:12", "bash", "5"))
+    snapshot = Snapshot(
+        "web1",
+        datetime.now(UTC),
+        OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64"),
+        Inventory((*packages, Package("npm", "left-pad", "1.0.0", "/srv/app"))),
+        {"file.shadow.mode": 0o640, "ssh.kind": "OpenSSH"},
+        {"sshd.permit_root_login": Unknown("sshd", UnknownReason.ROOT_REQUIRED, "no rule")},
+    )
+    application.snapshots.save(snapshot)
+    shown = client.get("/api/servers/web1/collected").json()
+    assert (shown["system"], shown["kernel"]) == ("Debian 12", "6.1.0-21-amd64")
+    assert shown["packages"] == {"Debian:12": 2, "npm": 1}
+    facts = {fact["name"]: fact for fact in shown["facts"]}
+    assert len(facts) == len(application.facts.all())
+    assert all((fact["value"] is None) == (fact["missing"] is not None) for fact in facts.values())
+    assert (facts["file.shadow.mode"]["value"], facts["file.shadow.mode"]["octal"]) == (416, True)
+    root = facts["sshd.permit_root_login"]
+    assert (root["missing"], root["detail"], root["root"]) == ("root required", "no rule", True)
+    # Accepted since, so the snapshot knows nothing of it.
+    assert facts["vsftpd.running"]["missing"] == "not collected"

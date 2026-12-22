@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ChecksPage } from '../checks/ChecksPage'
 import { ClassificationsPage } from '../classifications/ClassificationsPage'
+import { CollectedPage } from '../servers/CollectedPage'
 import { HistoryPage } from '../servers/HistoryPage'
 import { RunbookPage } from '../servers/RunbookPage'
 import { ServersPage } from '../servers/ServersPage'
@@ -26,7 +27,7 @@ import { Welcome } from './Welcome'
 import { WorkBar } from './WorkBar'
 
 const WIDE = '(min-width: 52rem)'
-const ADMIN_PAGES: Route['page'][] = ['servers', 'fix', 'history', 'users', 'classifications', 'checks', 'suppressions']
+const ADMIN_PAGES: Route['page'][] = ['servers', 'fix', 'history', 'collected', 'users', 'classifications', 'checks', 'suppressions']
 
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
@@ -109,6 +110,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
       ? t('runbook.title', { server: route.server })
       : route.page === 'history'
         ? t('history.title', { server: route.server })
+      : route.page === 'collected'
+        ? t('collected.title', { server: route.server })
       : route.page !== 'chat'
         ? t(`${route.page}.title`)
         : isMain
@@ -172,7 +175,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             main={mainId ? { id: mainId, unread: !isMain && !!latestResult && latestResult > seenResult() } : null}
             onMain={() => mainId && navigate(mainId)}
             current={current}
-            serversOpen={route.page === 'servers' || route.page === 'fix' || route.page === 'history'}
+            serversOpen={route.page === 'servers' || ['fix', 'history', 'collected'].includes(route.page)}
             waiting={waiting}
             settingsOpen={route.page === 'settings'}
             usersOpen={route.page === 'users'}
@@ -222,6 +225,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
               <RunbookPage key={`${route.server} ${route.advisory}`} server={route.server} advisory={route.advisory} onShell={openShell} />
             ) : route.page === 'history' ? (
               <HistoryPage key={route.server} server={route.server} />
+            ) : route.page === 'collected' ? (
+              <CollectedPage key={route.server} server={route.server} />
             ) : route.page === 'settings' ? (
               <SettingsPage />
             ) : route.page === 'users' ? (

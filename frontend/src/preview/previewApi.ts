@@ -494,6 +494,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   if (scanned) return json(serverScan(decodeURIComponent(scanned[1]), method === 'POST'))
   const past = /^\/api\/servers\/([^/]+)\/(results|history)(\?|$)/.exec(path)
   if (past) return json(past[2] === 'results' ? storedResults(decodeURIComponent(past[1])) : serverHistory(path.includes('?')))
+  if (/^\/api\/servers\/[^/]+\/collected$/.test(path)) return json(COLLECTED)
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {
     servers = servers.filter((s) => s.name !== decodeURIComponent(server[1]))
@@ -698,6 +699,21 @@ function serverScan(server: string, start: boolean) {
   if (server === 'mail1') return { ...ended, state: 'failed', failure: 'DatabaseError' }
   const found = report(server, [['ssh_password_login', 3, 'vulnerable'], ['telnet_open', 1, 'ok']], [['sshd.password_authentication', 'root required']])
   return { ...ended, state: 'finished', verdict: 'vulnerable', report: found, root_files: ROOT_FILES.filter((f) => !rootDecisions[f.fact]) }
+}
+
+const COLLECTED = {
+  collected_at: new Date(Date.now() - 3 * 3600e3).toISOString(),
+  system: 'Debian GNU/Linux 12 (bookworm)',
+  kernel: '6.1.0-21-amd64',
+  packages: { 'Debian:12': 412, PyPI: 38, npm: 214 },
+  facts: [
+    { name: 'etc.shadow.mode', about: 'Permissions of /etc/shadow', root: false, octal: true, value: 0o640, missing: null, detail: '' },
+    { name: 'etc.shadow.owner', about: 'Owner of /etc/shadow', root: false, octal: false, value: 'root', missing: null, detail: '' },
+    { name: 'named.dnssec_validation', about: 'Whether BIND validates DNSSEC', root: false, octal: false, value: null, missing: 'not collected', detail: 'there are no BIND settings' },
+    { name: 'sshd.password_authentication', about: 'Whether sshd takes passwords', root: true, octal: false, value: null, missing: 'root required', detail: 'the sudo rule is missing' },
+    { name: 'telnet.running', about: 'Whether telnet runs', root: false, octal: false, value: false, missing: null, detail: '' },
+    { name: 'sshd.ciphers', about: 'Ciphers sshd offers', root: false, octal: false, value: ['chacha20-poly1305@openssh.com', 'aes256-gcm@openssh.com'], missing: null, detail: '' },
+  ],
 }
 
 function rootTurn(text: string): Event[] {

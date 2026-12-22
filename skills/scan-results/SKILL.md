@@ -52,7 +52,8 @@ users do not see the page.
 
 ## See what past scans found (administrators)
 
-1. Open **서버** in the sidebar and press **이력** on the server.
+1. Open **서버** in the sidebar and press **이력** on the server. **수집한 값** there shows the values
+   the last scan read, and why the others could not be read.
 2. **최근 결과** shows what the last scans stored and is still there. **지난 점검** lists the scans
    of the last 12 months, newest first: who or what started each, whether the server was collected
    again and why, and what appeared or went away. Suppressions are among them.

@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Sequence
 from typing import Annotated
 
@@ -15,11 +16,14 @@ from agent.access import (
     render_sudo_rules,
 )
 from agent.application import Application
-from agent.probes import FactError
-from agent.results import UnknownError
+from agent.probes import FactError, FactSpec
+from agent.results import UnknownError, UnknownReason
 from agent.scan import ServerHistory
 from agent.servers import Server, ServerError
+from agent.snapshots import Snapshot
 from agent.users import User
+from agent.web.collected_fact import CollectedFact
+from agent.web.collected_view import CollectedView
 from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
 from agent.web.page_access import PageAccess
@@ -186,6 +190,24 @@ def server_router(
         report, judged = stored
         return StoredResults(judged_at=judged, report=application.scanner.with_suppressed(report))
 
+    @router.get("/{name}/collected")
+    def read_collected(name: str) -> CollectedView:
+        """What the last snapshot of a server holds, without connecting to it (CHK-06).
+
+        Every accepted fact is told: its value, or why there is none (CHK-04).
+        """
+        snapshot = application.snapshots.latest(application.servers.get(name).name)
+        if snapshot is None:
+            return CollectedView()
+        found = Counter(package.ecosystem for package in snapshot.inventory.packages)
+        return CollectedView(
+            collected_at=snapshot.collected_at,
+            system=snapshot.system.label if snapshot.system else None,
+            kernel=snapshot.system.running_kernel if snapshot.system else None,
+            packages=dict(sorted(found.items())),
+            facts=[_collected(spec, snapshot) for spec in application.facts.all()],
+        )
+
     @router.get("/{name}/history")
     def read_history(name: str, before: AwareDatetime | None = None) -> ServerHistory:
         """The scans of a server and what each changed, newest first (#209).
@@ -266,3 +288,17 @@ def server_router(
 def catalog_files(application: Application) -> list[str]:
     """The files of the fact catalog, whose attributes are read as root when need be (SRV-05)."""
     return [spec.subject for spec in application.facts.all() if spec.probe == "file"]
+
+
+def _collected(spec: FactSpec, snapshot: Snapshot) -> CollectedFact:
+    fact = CollectedFact(name=spec.name, about=spec.reason, root=spec.root, octal=spec.octal)
+    if spec.name in snapshot.facts:
+        return fact.model_copy(update={"value": snapshot.facts[spec.name]})
+    unknown = snapshot.missing.get(spec.name)
+    # An entry accepted after the snapshot was taken is in neither.
+    return fact.model_copy(
+        update={
+            "missing": unknown.reason if unknown else UnknownReason.NOT_COLLECTED,
+            "detail": unknown.detail if unknown else "",
+        }
+    )

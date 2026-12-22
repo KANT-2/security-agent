@@ -33,9 +33,14 @@ export function HistoryPage({ server }: { server: string }) {
         </a>
         <div className="section-head">
           <h1>{t('history.title', { server })}</h1>
-          <a className="button" href={`#/fix/${server}`}>
-            {t('servers.fix')}
-          </a>
+          <div className="server-actions">
+            <a className="button" href={`#/collected/${server}`}>
+              {t('collected.open')}
+            </a>
+            <a className="button" href={`#/fix/${server}`}>
+              {t('servers.fix')}
+            </a>
+          </div>
         </div>
         <p className="page-lead">{t('history.lead')}</p>
       </div>

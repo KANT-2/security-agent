@@ -302,6 +302,37 @@ textarea {
   color: var(--alarm);
 }
 
+.collected-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.collected-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.collected-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.collected-list dt {
+  overflow-wrap: anywhere;
+}
+
+.collected-about {
+  margin: 0.15rem 0 0;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
 .turn-contradicts {
   margin-top: 0.75rem;
   padding: 0.6rem 0.9rem;
