@@ -1068,6 +1068,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/suppressions/lowered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lowered
+         * @description The severities lowered now, newest first.
+         */
+        get: operations["list_lowered_api_suppressions_lowered_get"];
+        put?: never;
+        /** Lower */
+        post: operations["lower_api_suppressions_lowered_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/suppressions/{suppression_id}/revoke": {
         parameters: {
             query?: never;
@@ -1907,6 +1928,9 @@ export interface components {
         /**
          * Finding
          * @description One known vulnerability, or malicious package, on one server.
+         *
+         *     `severity` is how the data rates it, or None if it does not (#39). When an administrator
+         *     lowered it on the server, it is the lowered one and `lowered_from` the data's (AGT-04).
          */
         Finding: {
             /** Server */
@@ -1929,6 +1953,8 @@ export interface components {
              * @default false
              */
             malicious: boolean;
+            severity?: components["schemas"]["Severity"] | null;
+            lowered_from?: components["schemas"]["Severity"] | null;
         };
         /**
          * FixStatus
@@ -2038,6 +2064,8 @@ export interface components {
          * HistorySuppression
          * @description When an administrator suppressed a result on a server, or when that ended (#209, AGT-04).
          *
+         *     With `severity` the administrator lowered the severity to it instead (#39).
+         *
          *     `login` is who made or revoked it, and None when it expired by itself.
          */
         HistorySuppression: {
@@ -2063,6 +2091,7 @@ export interface components {
             until: string;
             /** Login */
             login?: string | null;
+            severity?: components["schemas"]["Severity"] | null;
         };
         /**
          * HostKeySummary
@@ -2105,6 +2134,53 @@ export interface components {
          * @enum {string}
          */
         LookAction: "kept" | "collected" | "judged";
+        /**
+         * LoweringForm
+         * @description A severity an administrator lowers on some servers, why, and for how many days (AGT-04).
+         *
+         *     `lowered_from` is the severity the page showed, so a decision never applies to another one.
+         */
+        LoweringForm: {
+            /** Target */
+            target: string;
+            severity: components["schemas"]["Severity"];
+            lowered_from: components["schemas"]["Severity"];
+            /** Servers */
+            servers: string[];
+            /** Reason */
+            reason: string;
+            /** Days */
+            days: number;
+        };
+        /**
+         * LoweringSummary
+         * @description One lowered severity in force: from what to what, where, why, until when and by whom.
+         */
+        LoweringSummary: {
+            /** Id */
+            id: number;
+            kind: components["schemas"]["SuppressionTarget"];
+            /** Target */
+            target: string;
+            /** Servers */
+            servers: string[];
+            /** Reason */
+            reason: string;
+            /** Created By */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            severity: components["schemas"]["Severity"];
+            lowered_from: components["schemas"]["Severity"];
+        };
         /**
          * MainConversationInfo
          * @description The user's main conversation, where scheduled scans post results (WEB-02).
@@ -2179,6 +2255,9 @@ export interface components {
             packages: string[];
             /** Servers */
             servers: string[];
+            severity: components["schemas"]["Severity"] | null;
+            /** Lowerable */
+            lowerable: string[];
         };
         /**
          * PageSession
@@ -2493,6 +2572,7 @@ export interface components {
             fixable: boolean;
             /** Suppressed */
             suppressed: boolean;
+            severity: components["schemas"]["Severity"] | null;
         };
         /**
          * RunbookView
@@ -2786,6 +2866,15 @@ export interface components {
             /** Hours */
             hours: number;
         };
+        /**
+         * Severity
+         * @description How bad a vulnerability is, as the vulnerability data rates it (#39).
+         *
+         *     Code reads it from the data and never a model (AGT-03). A record without a rating has none:
+         *     that is told as not rated, never as low (CHK-04). It changes no verdict.
+         * @enum {string}
+         */
+        Severity: "low" | "medium" | "high" | "critical";
         /**
          * SignInForm
          * @description A password and a code: the authenticator app's, or one of the recovery codes (WEB-01).
@@ -4928,6 +5017,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenResultSummary"][];
+                };
+            };
+        };
+    };
+    list_lowered_api_suppressions_lowered_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoweringSummary"][];
+                };
+            };
+        };
+    };
+    lower_api_suppressions_lowered_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoweringForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoweringSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1551,6 +1551,7 @@ textarea {
   margin: 0.5rem 0;
 }
 
+.suppression-form select,
 .try-check-form select {
   min-width: 9rem;
   max-width: 100%;
@@ -1563,6 +1564,7 @@ textarea {
   font: inherit;
 }
 
+.suppression-form select:focus-visible,
 .try-check-form select:focus-visible {
   outline: none;
   border-color: var(--form);
@@ -1752,6 +1754,19 @@ textarea {
 
 .runbook-tag-alarm {
   color: var(--alarm);
+}
+
+.severity {
+  color: var(--ink-soft);
+}
+
+.severity-critical,
+.severity-high {
+  color: var(--alarm);
+}
+
+.severity-critical {
+  font-weight: 600;
 }
 
 .runbook {

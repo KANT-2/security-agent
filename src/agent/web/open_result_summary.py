@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 
+from agent.results import Severity
 from agent.scan import SuppressionTarget
 
 
@@ -14,3 +15,8 @@ class OpenResultSummary(BaseModel):
     packages: list[str]
     # The servers it was found on and is not suppressed on.
     servers: list[str]
+    # How the data rates a vulnerability: the highest on the servers it can be lowered on. None for
+    # a check, a malicious package and what is not rated.
+    severity: Severity | None
+    # The servers its severity can be lowered on: rated above low there, and not lowered yet.
+    lowerable: list[str]

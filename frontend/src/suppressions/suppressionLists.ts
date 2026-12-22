@@ -1,6 +1,7 @@
-/** Where the page keeps its two lists. Hiding a result or showing it again changes both. */
+/** Where the page keeps its lists. Deciding on a result or ending a decision changes them all. */
 export const SUPPRESSION_LISTS = ['suppressions']
 export const IN_FORCE = [...SUPPRESSION_LISTS, 'in-force']
+export const LOWERED = [...SUPPRESSION_LISTS, 'lowered']
 export const OPEN_RESULTS = [...SUPPRESSION_LISTS, 'open-results']
 
 /** The longest a result can be hidden, as the server limits it (AGT-04). */

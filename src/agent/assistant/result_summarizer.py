@@ -20,6 +20,7 @@ from agent.results import (
     finding_rank,
     finding_totals,
     fixable_groups,
+    severity_totals,
 )
 
 SUMMARY_TASK = TaskSpec(ModelTask.EXPLAIN, RESULT_SUMMARY_PROMPT, ResultSummary)
@@ -121,6 +122,9 @@ def summary_input(reports: Sequence[ServerReport]) -> str:
             f" servers counts twice. All are counted, also those the lists below leave out:\n"
             + totals
         )
+        if rated := severity_totals(all_findings):
+            told = ", ".join(f"{name}: {count}" for name, count in rated)
+            parts.append(f"Severity, as the vulnerability data rates them: {told}")
         if groups := fixable_groups(all_findings):
             parts.append(
                 "Fix available, by package and fixed version, most first:\n"
@@ -174,4 +178,5 @@ def _finding(finding: Finding) -> str:
         fix = "no fix known: NVD gives no version range"
     else:
         fix = "no fix yet"
-    return f"{finding.advisory_id} {finding.ecosystem}/{finding.package}: {fix}"
+    severity = f" ({finding.severity_text})" if finding.severity else ""
+    return f"{finding.advisory_id}{severity} {finding.ecosystem}/{finding.package}: {fix}"

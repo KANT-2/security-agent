@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.application import Application
-from agent.results import CheckResult, Finding, FixStatus, ServerReport, Status
+from agent.results import CheckResult, Finding, FixStatus, ServerReport, Severity, Status
 from agent.servers import Server
 from agent.web import create_app
 
@@ -71,6 +71,8 @@ def test_open_results_are_listed_as_an_alert_tells_them(client):
             "malicious": True,
             "packages": ["evil"],
             "servers": ["web1"],
+            "severity": None,
+            "lowerable": [],
         },
         {
             "kind": "advisory",
@@ -78,6 +80,8 @@ def test_open_results_are_listed_as_an_alert_tells_them(client):
             "malicious": False,
             "packages": ["libssl3", "openssl"],
             "servers": ["db1", "web1"],
+            "severity": None,
+            "lowerable": [],
         },
         {
             "kind": "check",
@@ -85,6 +89,8 @@ def test_open_results_are_listed_as_an_alert_tells_them(client):
             "malicious": False,
             "packages": [],
             "servers": ["db1", "web1"],
+            "severity": None,
+            "lowerable": [],
         },
     ]
 
@@ -159,3 +165,89 @@ def test_an_unregistered_server_is_not_listed(application, client):
     application.unregister("web1")
     assert client.get("/api/suppressions").json() == []
     assert listed(client) == [("CVE-2026-1", ["db1"]), ("ports", ["db1"])]
+
+
+LOWER = {
+    "target": "CVE-2026-1",
+    "severity": "low",
+    "lowered_from": "high",
+    "servers": ["web1"],
+    "reason": "Not reachable",
+    "days": 30,
+}
+
+
+@pytest.fixture
+def rated(application):
+    """CVE-2026-1 is high on web1 and medium on db1, and CVE-2026-2 is low."""
+
+    def save(server, severity):
+        found = [
+            Finding(server, name, "Debian:12", "openssl", "1", FixStatus.NONE, severity=rating)
+            for name, rating in (("CVE-2026-1", severity), ("CVE-2026-2", Severity.LOW))
+        ]
+        application.reports.save(ServerReport(server, tuple(found), (), (), AT))
+
+    save("db1", Severity.MEDIUM)
+    save("web1", Severity.HIGH)
+    return save
+
+
+def lowerable(client):
+    results = client.get("/api/suppressions/open-results").json()
+    return {r["target"]: (r["severity"], r["lowerable"]) for r in results}
+
+
+def test_a_severity_is_lowered_until_it_is_revoked(application, client, rated):
+    assert lowerable(client) == {
+        "CVE-2026-1": ("high", ["db1", "web1"]),
+        "CVE-2026-2": ("low", []),
+    }
+    made = client.post("/api/suppressions/lowered", json=LOWER)
+    assert made.status_code == 201
+    shown = made.json()
+    assert (shown["severity"], shown["lowered_from"], shown["servers"]) == ("low", "high", ["web1"])
+    assert (shown["reason"], shown["created_by"]) == ("Not reachable", "admin")
+    assert client.get("/api/suppressions/lowered").json() == [shown]
+    # It stays among the results, still told and still able to be hidden.
+    assert client.get("/api/suppressions").json() == []
+    assert ("CVE-2026-1", ["db1", "web1"]) in listed(client)
+    assert lowerable(client)["CVE-2026-1"] == ("medium", ["db1"])
+    results = client.get("/api/servers/web1/results").json()["report"]["findings"]
+    assert [(f["advisory_id"], f["severity"], f["lowered_from"]) for f in results] == [
+        ("CVE-2026-1", "low", "high"),
+        ("CVE-2026-2", "low", None),
+    ]
+    runbooks = client.get("/api/servers/web1/runbooks").json()["vulnerabilities"]
+    assert {r["advisory_id"]: r["severity"] for r in runbooks}["CVE-2026-1"] == "low"
+
+    # Rated higher than what the administrator saw, it can be decided on again.
+    rated("web1", Severity.CRITICAL)
+    assert lowerable(client)["CVE-2026-1"] == ("critical", ["db1", "web1"])
+    rated("web1", Severity.HIGH)
+    assert client.post(f"/api/suppressions/{shown['id']}/revoke").status_code == 204
+    assert client.get("/api/suppressions/lowered").json() == []
+    assert lowerable(client)["CVE-2026-1"] == ("high", ["db1", "web1"])
+
+
+@pytest.mark.parametrize(
+    ("changes", "status", "code"),
+    [
+        ({"days": 91}, 422, None),
+        ({"servers": []}, 422, None),
+        ({"severity": "none"}, 422, None),
+        ({"reason": " "}, 400, "suppression_reason"),
+        # Not lower, not what it is rated, not rated above low, not found, and not registered.
+        ({"severity": "high"}, 409, "severity_not_lowerable"),
+        ({"severity": "critical"}, 409, "severity_not_lowerable"),
+        ({"lowered_from": "critical"}, 409, "severity_not_lowerable"),
+        ({"target": "CVE-2026-2"}, 409, "severity_not_lowerable"),
+        ({"target": "MAL-2026-1"}, 409, "severity_not_lowerable"),
+        ({"target": "ports"}, 409, "severity_not_lowerable"),
+        ({"servers": ["web1", "10.0.0.5"]}, 409, "severity_not_lowerable"),
+    ],
+)
+def test_only_the_severity_shown_is_lowered(client, rated, changes, status, code):
+    refused = client.post("/api/suppressions/lowered", json=LOWER | changes)
+    assert (refused.status_code, refused.json().get("code")) == (status, code)
+    assert client.get("/api/suppressions/lowered").json() == []

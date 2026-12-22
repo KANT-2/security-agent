@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 
-from agent.results import SuppressedResult
+from agent.results import Finding, ServerReport, Severity, SuppressedResult
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
 from agent.servers import ServerError
@@ -16,13 +16,18 @@ MAX_SUPPRESSION = timedelta(days=90)
 _COLUMNS = (
     "s.id, s.target_kind, s.target, s.reason,"
     " array(SELECT server FROM suppression_servers WHERE suppression_id = s.id ORDER BY server),"
-    " s.created_by, s.created_at, s.expires_at, v.revoked_by, v.revoked_at"
+    " s.created_by, s.created_at, s.expires_at, v.revoked_by, v.revoked_at, s.severity,"
+    " s.lowered_from"
 )
 # Made after the server was registered under its name: an older one is about another server.
 _COVERS = (
     "EXISTS (SELECT 1 FROM suppression_servers p JOIN servers g ON g.name = p.server"
     " WHERE p.suppression_id = s.id AND p.server = %s AND g.registered_at <= s.created_at)"
 )
+# What a row does: hide a result, or lower a severity. Each question below is about one of them,
+# so nothing that is only lowered is ever hidden.
+_HIDES = "s.action = 'suppress'"
+_LOWERS = "s.action = 'downgrade'"
 
 
 class SuppressionStore:
@@ -30,7 +35,8 @@ class SuppressionStore:
 
     Only an approved administrator suppresses or revokes, and never through the model (SEC-06).
     A suppression always has a reason and an expiry, and stops applying on its own once it has
-    expired. Lowering a severity waits for severities to exist.
+    expired. Lowering a severity is kept beside them, as it is decided and ends the same way: it
+    hides nothing, and changes only the severity shown and the order of lists (#39).
     """
 
     def __init__(self, database: Database) -> None:
@@ -51,6 +57,42 @@ class SuppressionStore:
         Raises ValueError without a target, a reason, a server or an expiry within
         MAX_SUPPRESSION from now.
         """
+        return self._add(target_kind, target, reason, expires_at, servers, actor)
+
+    def lower(
+        self,
+        advisory_id: str,
+        severity: Severity,
+        lowered_from: Severity,
+        reason: str,
+        expires_at: datetime,
+        servers: Sequence[str] | None = None,
+        *,
+        actor: int,
+    ) -> Suppression:
+        """Lower the severity of a vulnerability on the given servers, with the rules of suppress.
+
+        `lowered_from` is the severity the administrator saw. Raises ValueError unless the new one
+        is lower.
+        """
+        if severity.level >= lowered_from.level:
+            raise ValueError("The new severity is not lower")
+        kind = SuppressionTarget.ADVISORY
+        return self._add(
+            kind, advisory_id, reason, expires_at, servers, actor, severity, lowered_from
+        )
+
+    def _add(
+        self,
+        target_kind: SuppressionTarget,
+        target: str,
+        reason: str,
+        expires_at: datetime,
+        servers: Sequence[str] | None,
+        actor: int,
+        severity: Severity | None = None,
+        lowered_from: Severity | None = None,
+    ) -> Suppression:
         if expires_at > datetime.now(UTC) + MAX_SUPPRESSION:
             raise ValueError(f"A suppression lasts {MAX_SUPPRESSION.days} days at most")
         try:
@@ -69,9 +111,18 @@ class SuppressionStore:
                     raise ServerError("No server is registered under that name")
                 (suppression_id,) = connection.execute(
                     "INSERT INTO suppressions"
-                    " (target_kind, target, action, reason, created_by, expires_at)"
-                    " VALUES (%s, %s, 'suppress', %s, %s, %s) RETURNING id",
-                    (target_kind, target, reason, actor, expires_at),
+                    " (target_kind, target, action, reason, created_by, expires_at, severity,"
+                    " lowered_from) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                    (
+                        target_kind,
+                        target,
+                        "suppress" if severity is None else "downgrade",
+                        reason,
+                        actor,
+                        expires_at,
+                        severity,
+                        lowered_from,
+                    ),
                 ).fetchone()
                 with connection.cursor() as cursor:
                     cursor.executemany(
@@ -85,7 +136,7 @@ class SuppressionStore:
             ) from None
 
     def revoke(self, suppression_id: int, *, actor: int) -> None:
-        """End a suppression before its expiry. It stays in the record, and so does who ended it.
+        """End a suppression, or the lowering of a severity, before its expiry. It stays in the record, and so does who ended it.
 
         Raises LookupError if there is none by that id, or if it has ended.
         """
@@ -102,7 +153,7 @@ class SuppressionStore:
                 raise LookupError("No such suppression in force")
 
     def all(self) -> list[Suppression]:
-        """Every suppression, newest first, ended ones included."""
+        """Every suppression and lowering, newest first, ended ones included."""
         with self.database.transaction() as connection:
             return _read(connection, "true", ())
 
@@ -112,6 +163,13 @@ class SuppressionStore:
         A server that was unregistered since, or registered again, is left out, and so is a
         suppression that covers none.
         """
+        return self._in_force(_HIDES)
+
+    def lowered(self) -> list[Suppression]:
+        """The severities lowered now, newest first, as in_force tells what is hidden."""
+        return self._in_force(_LOWERS)
+
+    def _in_force(self, action: str) -> list[Suppression]:
         with self.database.transaction() as connection:
             covered: dict[int, list[str]] = {}
             for suppression_id, server in connection.execute(
@@ -121,7 +179,11 @@ class SuppressionStore:
                 " WHERE s.expires_at > clock_timestamp() ORDER BY p.server"
             ).fetchall():
                 covered.setdefault(suppression_id, []).append(server)
-            made = _read(connection, "v.revoked_at IS NULL AND s.id = ANY(%s)", (list(covered),))
+            made = _read(
+                connection,
+                f"{action} AND v.revoked_at IS NULL AND s.id = ANY(%s)",
+                (list(covered),),
+            )
         return [replace(each, servers=tuple(covered[each.id])) for each in made]
 
     def active_for(self, server: str, at: datetime | None = None) -> list[Suppression]:
@@ -132,9 +194,28 @@ class SuppressionStore:
         with self.database.transaction() as connection:
             return _read(
                 connection,
-                f"v.revoked_at IS NULL AND s.expires_at > coalesce(%s, clock_timestamp()) AND {_COVERS}",
+                f"{_HIDES} AND v.revoked_at IS NULL"
+                f" AND s.expires_at > coalesce(%s, clock_timestamp()) AND {_COVERS}",
                 (at, server),
             )
+
+    def with_lowered(self, report: ServerReport) -> ServerReport:
+        """The report with the severities administrators lowered on its server now (AGT-04).
+
+        No verdict changes and nothing is left out. Of several, the newest that applies counts.
+        """
+        if not any(finding.severity is not None for finding in report.findings):
+            return report
+        with self.database.transaction() as connection:
+            made = _read(
+                connection,
+                f"{_LOWERS} AND v.revoked_at IS NULL AND s.expires_at > clock_timestamp()"
+                f" AND {_COVERS}",
+                (report.server,),
+            )
+        if not made:
+            return report
+        return replace(report, findings=tuple(_lowered(f, made) for f in report.findings))
 
     def notes_for(self, server: str) -> list[SuppressedResult]:
         """What is suppressed on a server now, for its reports: until when, why and by whom.
@@ -147,7 +228,8 @@ class SuppressionStore:
                 " s.target_kind, s.target, s.expires_at, s.reason, u.login"
                 " FROM suppressions s JOIN users u ON u.id = s.created_by"
                 " LEFT JOIN suppression_revocations v ON v.suppression_id = s.id"
-                f" WHERE v.revoked_at IS NULL AND s.expires_at > clock_timestamp() AND {_COVERS}"
+                f" WHERE {_HIDES} AND v.revoked_at IS NULL AND s.expires_at > clock_timestamp()"
+                f" AND {_COVERS}"
                 " ORDER BY s.target_kind, s.target, s.expires_at DESC, s.id DESC",
                 (server,),
             ).fetchall()
@@ -160,7 +242,16 @@ class SuppressionStore:
         report again because their suppression has just ended (AGT-04).
         """
         with self.database.transaction() as connection:
-            return _read(connection, _COVERS, (server,))
+            return _read(connection, f"{_HIDES} AND {_COVERS}", (server,))
+
+
+def _lowered(finding: Finding, made: Sequence[Suppression]) -> Finding:
+    if finding.lowered_from is not None:
+        return finding
+    for lowering in made:
+        if lowering.lowers(finding):
+            return replace(finding, severity=lowering.severity, lowered_from=finding.severity)
+    return finding
 
 
 def _check_admin(connection: psycopg.Connection, actor: int) -> None:
@@ -179,6 +270,15 @@ def _read(connection: psycopg.Connection, where: str, parameters: tuple) -> list
         parameters,
     ).fetchall()
     return [
-        Suppression(suppression_id, SuppressionTarget(kind), target, reason, tuple(servers), *rest)
-        for suppression_id, kind, target, reason, servers, *rest in rows
+        Suppression(
+            suppression_id,
+            SuppressionTarget(kind),
+            target,
+            reason,
+            tuple(servers),
+            *rest,
+            severity=Severity(severity) if severity else None,
+            lowered_from=Severity(lowered_from) if lowered_from else None,
+        )
+        for suppression_id, kind, target, reason, servers, *rest, severity, lowered_from in rows
     ]

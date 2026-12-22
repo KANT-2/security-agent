@@ -6,7 +6,7 @@ from datetime import datetime
 
 import psycopg
 
-from agent.results import Status, UnknownReason
+from agent.results import Severity, Status, UnknownReason
 from agent.scan.history_change import HistoryChange
 from agent.scan.history_change_kind import HistoryChangeKind
 from agent.scan.history_scan import HistoryScan
@@ -58,7 +58,8 @@ _CHECKS = _CHANGED.format(table="check_results", columns='f."check", f.version, 
 _UNKNOWNS = _CHANGED.format(table="unknown_results", columns="f.subject, f.reason")
 
 _SUPPRESSIONS = """
-    SELECT c.at, c.event, s.target_kind, s.target, s.reason, s.expires_at, c.login
+    SELECT c.at, c.event, s.target_kind, s.target, s.reason, s.expires_at, c.login,
+        s.severity
     FROM suppressions s
     JOIN suppression_servers p ON p.suppression_id = s.id AND p.server = %(server)s
     JOIN users m ON m.id = s.created_by
@@ -112,8 +113,16 @@ class ServerHistoryStore:
                 asked["since"] = scans[-1].at
             changes = _changes(connection, asked)
             suppressions = [
-                HistorySuppression(at, event, SuppressionTarget(kind), *rest)
-                for at, event, kind, *rest in connection.execute(_SUPPRESSIONS, asked).fetchall()
+                HistorySuppression(
+                    at,
+                    event,
+                    SuppressionTarget(kind),
+                    *rest,
+                    severity=Severity(severity) if severity else None,
+                )
+                for at, event, kind, *rest, severity in connection.execute(
+                    _SUPPRESSIONS, asked
+                ).fetchall()
             ]
         return ServerHistory(
             tuple(_with_changes(scans, changes)),

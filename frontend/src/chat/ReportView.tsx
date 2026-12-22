@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { ServerReport } from '../api/client'
 import { byUrgency, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
 import { Fold } from './Fold'
+import { SeverityTag } from './SeverityTag'
 import { formatTime, reportStatus } from './resultText'
 import { SuppressedItem } from './SuppressedItem'
 import { splitSuppressed } from './suppressedResults'
@@ -89,7 +90,14 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
             <code>
               {finding.ecosystem}/{finding.package} {finding.version}
             </code>{' '}
-            <Advisory finding={finding} fixes={fixes} /> · {fix(finding, t)}
+            <Advisory finding={finding} fixes={fixes} /> 
+            {finding.severity && (
+              <>
+                {' '}
+                · <SeverityTag severity={finding.severity} loweredFrom={finding.lowered_from} />
+              </>
+            )}{' '}
+            · {fix(finding, t)}
           </li>
         )}
       </LongList>

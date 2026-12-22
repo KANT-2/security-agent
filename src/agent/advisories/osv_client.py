@@ -13,6 +13,7 @@ from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_error import AdvisoryError
 from agent.advisories.affected_range import AffectedRange
 from agent.advisories.limited_download import limited_get, too_large
+from agent.advisories.severity_rating import osv_severity
 
 BASE_URL = "https://osv-vulnerabilities.storage.googleapis.com"
 
@@ -199,6 +200,7 @@ def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
             bool(record.get("withdrawn")),
             published_at(record.get("published")),
             listed if package["ecosystem"] in _RELEASES_KEPT else (),
+            osv_severity(record, affected),
         )
 
 

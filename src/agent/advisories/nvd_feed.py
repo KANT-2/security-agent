@@ -19,6 +19,7 @@ from agent.advisories.nvd_cpe_match import NvdCpeMatch
 from agent.advisories.nvd_feed_meta import NvdFeedMeta
 from agent.advisories.nvd_node import NvdNode
 from agent.advisories.nvd_record import NvdRecord
+from agent.advisories.severity_rating import nvd_severity
 
 CHUNK = 1 << 20
 # Errors of a file that is not the gzip-compressed JSON a feed should be.
@@ -56,7 +57,8 @@ def read_records(feed: str, path: Path) -> Iterator[NvdRecord]:
 
 
 def record(cve: dict[str, Any]) -> NvdRecord:
-    """What is kept of a CVE in NVD's JSON 2.0 format. Metrics and references are dropped."""
+    """What is kept of a CVE in NVD's JSON 2.0 format. References are dropped, and of the
+    metrics only the severity is kept (#39)."""
     description = next(
         (d["value"] for d in cve.get("descriptions", ()) if d.get("lang") == "en"), ""
     )
@@ -67,6 +69,7 @@ def record(cve: dict[str, Any]) -> NvdRecord:
         description,
         cve.get("vulnStatus") == "Rejected",
         tuple(_configuration(c) for c in cve.get("configurations", ())),
+        nvd_severity(cve.get("metrics")),
     )
 
 

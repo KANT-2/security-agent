@@ -11,11 +11,13 @@ from agent.results.finding_counts import (
     finding_rank,
     finding_totals,
     fixable_groups,
+    severity_totals,
 )
 from agent.results.fix_status import FixStatus
 from agent.results.formatting import format_report
 from agent.results.plain_text import is_plain, one_line
 from agent.results.server_report import ServerReport
+from agent.results.severity import Severity, highest_severity, severity_rank
 from agent.results.status import Status
 from agent.results.suppressed_result import SuppressedResult
 from agent.results.unknown import Unknown
@@ -28,6 +30,7 @@ __all__ = [
     "Finding",
     "FixStatus",
     "ServerReport",
+    "Severity",
     "Status",
     "SuppressedResult",
     "Unknown",
@@ -38,6 +41,9 @@ __all__ = [
     "finding_totals",
     "fixable_groups",
     "format_report",
+    "highest_severity",
     "is_plain",
     "one_line",
+    "severity_rank",
+    "severity_totals",
 ]

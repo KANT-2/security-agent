@@ -11,16 +11,18 @@ from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_error import AdvisoryError
 from agent.advisories.affected_range import AffectedRange
 from agent.ecosystems import get_ecosystem
+from agent.results import Severity
 
 # Rows inserted at once.
 INSERT_BATCH = 1000
 # How long a write waits for another process that is writing.
 LOCK_TIMEOUT_SECONDS = 120.0
 LOCK_RETRY_SECONDS = 0.2
-# What the records of a release hold. 1: their publication date (AGT-05, 2026-12-20). A release
+# What the records of a release hold. 1: their publication date (AGT-05, 2026-12-20). 2: their severity
+# (#39, 2026-12-22). A release
 # downloaded in full before it is downloaded in full again: changes alone would leave the
 # records that did not change without a date.
-FORMAT = 1
+FORMAT = 2
 
 _SCHEMA = (
     (
@@ -252,6 +254,8 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
     }
     if advisory.releases:
         data["releases"] = list(advisory.releases)
+    if advisory.severity:
+        data["severity"] = advisory.severity
     package = get_ecosystem(advisory.ecosystem).normalize(advisory.package)
     return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
 
@@ -269,6 +273,7 @@ def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advis
         fields["malicious"],
         published=_published(fields.get("published")),
         releases=tuple(fields.get("releases", ())),
+        severity=Severity(fields["severity"]) if fields.get("severity") else None,
     )
 
 

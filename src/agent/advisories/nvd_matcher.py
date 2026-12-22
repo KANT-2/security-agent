@@ -123,6 +123,7 @@ class NvdMatcher:
                             fix,
                             fixed,
                             place,
+                            severity=record.severity,
                         )
                     )
                 elif reason:

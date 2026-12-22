@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from agent.remediation.server_impact import ServerImpact
-from agent.results import FixStatus, Unknown
+from agent.results import FixStatus, Severity, Unknown, highest_severity
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,11 @@ class Impact:
     def fixable(self) -> bool:
         """Whether a fixed version is available on at least one server."""
         return any(s.fix is FixStatus.AVAILABLE for s in self.servers)
+
+    @property
+    def severity(self) -> Severity | None:
+        """The highest it has on any of the servers, or None if it is not rated (#39)."""
+        return highest_severity(server.severity for server in self.servers)
 
     @property
     def server_count(self) -> int:

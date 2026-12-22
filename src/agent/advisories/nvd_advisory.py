@@ -20,6 +20,7 @@ def nvd_advisory(record: NvdRecord, package: str) -> Advisory:
         package,
         summary=record.description,
         published=_published(record.published),
+        severity=record.severity,
     )
 
 

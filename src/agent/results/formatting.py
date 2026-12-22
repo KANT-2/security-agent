@@ -6,6 +6,7 @@ from agent.results.finding import Finding
 from agent.results.fix_status import FixStatus
 from agent.results.plain_text import one_line
 from agent.results.server_report import ServerReport
+from agent.results.severity import severity_rank
 from agent.results.status import Status
 from agent.results.suppressed_result import SuppressedResult
 from agent.results.unknown import Unknown
@@ -134,7 +135,9 @@ def _package(finding: Finding) -> str:
 
 
 def _ids(findings: list[Finding]) -> str:
-    return ", ".join(sorted({finding.advisory_id for finding in findings}))
+    """Each once, most severe first, with its severity if the data rates it (#39)."""
+    told = {(severity_rank(f.severity), f.advisory_id, f.severity_text) for f in findings}
+    return ", ".join(f"{name} ({text})" if text else name for _, name, text in sorted(told))
 
 
 def _sorted(results: tuple[CheckResult, ...] | list[CheckResult]) -> list[CheckResult]:

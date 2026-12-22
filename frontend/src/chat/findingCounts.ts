@@ -1,4 +1,5 @@
 import type { ServerReport } from '../api/client'
+import { severityRank } from './severity'
 
 type Finding = ServerReport['findings'][number]
 
@@ -44,12 +45,12 @@ export function fixableGroups(findings: Finding[]): FixableGroup[] {
   )
 }
 
-/** Most urgent first, then by package and advisory. A copy: the report is not changed. */
+/** Most urgent first, then by severity, package and advisory. A copy: the report is not changed. */
 export function byUrgency(findings: Finding[]): Finding[] {
   // No fix and no known range share the last place.
   const rank = (finding: Finding) => Math.min(KINDS.indexOf(kindOf(finding)), KINDS.indexOf('none'))
   return [...findings].sort(
-    (a, b) => rank(a) - rank(b) || compare(a.package, b.package) || compare(a.advisory_id, b.advisory_id),
+    (a, b) => rank(a) - rank(b) || severityRank(a.severity) - severityRank(b.severity) || compare(a.package, b.package) || compare(a.advisory_id, b.advisory_id),
   )
 }
 

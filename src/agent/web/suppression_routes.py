@@ -1,13 +1,16 @@
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Response
 
 from agent.application import Application
+from agent.results import Severity, highest_severity, severity_rank
 from agent.scan import Suppression, SuppressionTarget
 from agent.storage import storable_text
 from agent.users import User
+from agent.web.lowering_form import LoweringForm
+from agent.web.lowering_summary import LoweringSummary
 from agent.web.open_result_summary import OpenResultSummary
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
@@ -18,11 +21,15 @@ NO_ADMIN = "There is no administrator yet. Make one with: vuln-agent user create
 NOT_AN_ADMIN = "Only an approved administrator can do this"
 NOT_OPEN = "The result is not open on every server chosen, or is suppressed there already"
 NO_REASON = "A suppression needs a reason"
+NOT_LOWERABLE = (
+    "The severity cannot be lowered so on every server chosen: it changed, or is lowered already"
+)
 NOT_IN_FORCE = "No such suppression is in force"
 
 
 def suppression_router(application: Application, access: PageAccess | None = None) -> APIRouter:
-    """Hiding a result from the alerts until a date, by administrators only (AGT-04).
+    """Hiding a result from the alerts until a date, or lowering its severity, by administrators
+    only (AGT-04).
 
     It goes straight into the store: never through a conversation, and no tool of the model
     reaches these routes (SEC-06). Verdicts and the record of results stay as they are. Only what
@@ -40,16 +47,26 @@ def suppression_router(application: Application, access: PageAccess | None = Non
 
     Actor = Annotated[int, Depends(actor)]
 
+    def fields(suppression: Suppression, logins: dict[int, str]) -> dict[str, Any]:
+        return {
+            "id": suppression.id,
+            "kind": suppression.target_kind,
+            "target": suppression.target,
+            "servers": list(suppression.servers),
+            "reason": suppression.reason,
+            "created_by": logins[suppression.created_by],
+            "created_at": suppression.created_at,
+            "expires_at": suppression.expires_at,
+        }
+
     def summary(suppression: Suppression, logins: dict[int, str]) -> SuppressionSummary:
-        return SuppressionSummary(
-            id=suppression.id,
-            kind=suppression.target_kind,
-            target=suppression.target,
-            servers=list(suppression.servers),
-            reason=suppression.reason,
-            created_by=logins[suppression.created_by],
-            created_at=suppression.created_at,
-            expires_at=suppression.expires_at,
+        return SuppressionSummary(**fields(suppression, logins))
+
+    def lowering(suppression: Suppression, logins: dict[int, str]) -> LoweringSummary:
+        return LoweringSummary(
+            **fields(suppression, logins),
+            severity=suppression.severity,
+            lowered_from=suppression.lowered_from,
         )
 
     def open_results() -> list[OpenResultSummary]:
@@ -61,6 +78,13 @@ def suppression_router(application: Application, access: PageAccess | None = Non
         servers: dict[tuple[SuppressionTarget, str], set[str]] = defaultdict(set)
         packages: dict[str, set[str]] = defaultdict(set)
         malicious = set()
+        # Up to which severity of the data each is lowered: one rated higher since is not (AGT-04).
+        lowered = {
+            (each.target, server): each.lowered_from
+            for each in reversed(store.lowered())
+            for server in each.servers
+        }
+        rated: dict[str, dict[str, Severity]] = defaultdict(dict)
         for found in application.reports.open_findings():
             finding = found.finding
             key = (SuppressionTarget.ADVISORY, finding.advisory_id)
@@ -70,10 +94,30 @@ def suppression_router(application: Application, access: PageAccess | None = Non
             packages[finding.advisory_id].add(finding.package)
             if finding.malicious:
                 malicious.add(finding.advisory_id)
+            elif finding.severity is not None:
+                on = rated[finding.advisory_id]
+                on[finding.server] = highest_severity([finding.severity, on.get(finding.server)])
         for result in application.reports.vulnerable_checks():
             key = (SuppressionTarget.CHECK, result.check)
             if (*key, result.server) not in hidden:
                 servers[key].add(result.server)
+
+        def lowerable(kind: SuppressionTarget, target: str) -> list[str]:
+            if kind is not SuppressionTarget.ADVISORY or target in malicious:
+                return []
+            return sorted(
+                server
+                for server, severity in rated.get(target, {}).items()
+                if severity is not Severity.LOW
+                and ((seen := lowered.get((target, server))) is None or severity.level > seen.level)
+            )
+
+        def severity(kind: SuppressionTarget, target: str) -> Severity | None:
+            if kind is not SuppressionTarget.ADVISORY or target in malicious:
+                return None
+            on = rated.get(target, {})
+            return highest_severity(on[s] for s in lowerable(kind, target) or on)
+
         shown = [
             OpenResultSummary(
                 kind=kind,
@@ -81,11 +125,15 @@ def suppression_router(application: Application, access: PageAccess | None = Non
                 malicious=kind is SuppressionTarget.ADVISORY and target in malicious,
                 packages=sorted(packages[target]) if kind is SuppressionTarget.ADVISORY else [],
                 servers=sorted(on),
+                severity=severity(kind, target),
+                lowerable=lowerable(kind, target),
             )
             for (kind, target), on in servers.items()
         ]
-        # As an alert tells them: malicious packages, vulnerabilities, checks.
-        return sorted(shown, key=lambda r: (not r.malicious, r.kind, r.target))
+        # As an alert tells them: malicious packages, vulnerabilities by severity, checks.
+        return sorted(
+            shown, key=lambda r: (not r.malicious, r.kind, severity_rank(r.severity), r.target)
+        )
 
     @router.get("")
     def list_suppressions() -> list[SuppressionSummary]:
@@ -116,6 +164,46 @@ def suppression_router(application: Application, access: PageAccess | None = Non
         except PermissionError:
             raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
         return summary(made, {admin: application.users.get(admin).login})
+
+    @router.get("/lowered")
+    def list_lowered() -> list[LoweringSummary]:
+        """The severities lowered now, newest first."""
+        logins = {user.id: user.login for user in application.users.all()}
+        return [lowering(each, logins) for each in store.lowered()]
+
+    @router.post("/lowered", status_code=201)
+    def lower(form: LoweringForm, admin: Actor) -> LoweringSummary:
+        reason = storable_text(form.reason).strip()
+        if not reason:
+            raise PageError(400, NO_REASON, code="suppression_reason")
+        found = next(
+            (
+                r
+                for r in open_results()
+                if (r.kind, r.target) == (SuppressionTarget.ADVISORY, form.target)
+            ),
+            None,
+        )
+        if (
+            found is None
+            or found.severity is not form.lowered_from
+            or form.severity.level >= form.lowered_from.level
+            or not set(form.servers) <= set(found.lowerable)
+        ):
+            raise PageError(409, NOT_LOWERABLE, code="severity_not_lowerable")
+        try:
+            made = store.lower(
+                form.target,
+                form.severity,
+                form.lowered_from,
+                reason,
+                datetime.now(UTC) + timedelta(days=form.days),
+                form.servers,
+                actor=admin,
+            )
+        except PermissionError:
+            raise PageError(403, NOT_AN_ADMIN, code="admin_only") from None
+        return lowering(made, {admin: application.users.get(admin).login})
 
     @router.post("/{suppression_id}/revoke", status_code=204)
     def revoke(suppression_id: Annotated[int, Path(ge=1, le=2**63 - 1)], admin: Actor) -> Response:

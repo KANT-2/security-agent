@@ -54,6 +54,8 @@ export type AttemptSummary = components['schemas']['AttemptSummary']
 export type AttemptKind = components['schemas']['AttemptKind']
 export type SuppressionSummary = components['schemas']['SuppressionSummary']
 export type OpenResultSummary = components['schemas']['OpenResultSummary']
+export type LoweringSummary = components['schemas']['LoweringSummary']
+export type Severity = components['schemas']['Severity']
 export type DecisionSummary = components['schemas']['DecisionSummary']
 export type Triage = components['schemas']['Triage']
 

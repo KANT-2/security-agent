@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from agent.advisories.cpe import Cpe
 from agent.advisories.nvd_configuration import NvdConfiguration
+from agent.results import Severity
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +20,7 @@ class NvdRecord:
     description: str = ""
     rejected: bool = False
     configurations: tuple[NvdConfiguration, ...] = ()
+    severity: Severity | None = None
 
     @property
     def products(self) -> frozenset[tuple[str, str]]:
