@@ -8,6 +8,7 @@ from typing import Self
 
 import psycopg
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.errors import UndefinedColumn, UndefinedTable
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, ConnectionPool, PoolTimeout
 
@@ -18,6 +19,8 @@ from agent.storage.postgres_checkpointer import PostgresCheckpointer
 # in 'pool-1': connection to server at ..."), and they keep reconnecting while the web server
 # runs. Their warnings stay out of the log; a failure reaches the caller as DatabaseError.
 logging.getLogger("psycopg").setLevel(logging.ERROR)
+
+NOT_UPGRADED = "The database lacks tables this version needs: run vuln-agent db upgrade"
 
 
 class Database:
@@ -77,6 +80,9 @@ class Database:
         try:
             with self._pool.connection() as connection:
                 yield connection
+        except (UndefinedTable, UndefinedColumn):
+            # A new install, or one whose code is newer than its tables.
+            raise DatabaseError(NOT_UPGRADED) from None
         except PoolTimeout:
             raise DatabaseError("No database connection became free in time") from None
 

@@ -154,3 +154,12 @@ def test_failed_connection_leaves_no_connection_details_in_the_log(caplog):
         Database("postgresql://agent_login@127.0.0.1:1/agent", timeout=1).open()
     assert "127.0.0.1" not in caplog.text
     assert "agent_login" not in caplog.text
+
+
+@pytest.mark.parametrize("query", ["SELECT 1 FROM not_made", "SELECT not_made FROM users"])
+def test_tables_not_made_yet_say_what_to_run(database, query):
+    """A new install, or new code before its migration."""
+    expected = pytest.raises(DatabaseError, match="run vuln-agent db upgrade")
+    with expected as raised, database.transaction() as connection:
+        connection.execute(query)
+    assert raised.value.__suppress_context__
