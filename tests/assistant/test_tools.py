@@ -22,6 +22,7 @@ from agent.assistant import Assistant, Redactor, build_tools
 from agent.checks import Activation, Author, Check, CheckError, CheckExample, CheckStore
 from agent.packages import Inventory, Package
 from agent.probes import FactCatalog, FactSpec, FactType
+from agent.probes.bind_probe import BIND_KEYS
 from agent.probes.nginx_probe import NGINX_KEYS
 from agent.probes.samba_probe import SAMBA_KEYS
 from agent.results import (
@@ -224,12 +225,13 @@ def test_the_model_is_told_what_settings_of_programs_mean(parts, call):
     _, facts, _, _ = parts
     facts.all.return_value = [
         FactSpec(f"{probe}.{key}", probe, "", kind, key, choices=("yes",))
-        for probe, keys in (("samba", SAMBA_KEYS), ("nginx", NGINX_KEYS))
+        for probe, keys in (("samba", SAMBA_KEYS), ("nginx", NGINX_KEYS), ("bind", BIND_KEYS))
         for key, kind in keys.items()
     ]
     meanings = {fact["name"]: fact["meaning"] for fact in call("list_facts")}
-    assert len(meanings) == 7
+    assert len(meanings) == 8
     assert "HTTP/2 on or off" in meanings["nginx.http2_max_concurrent_streams"]
+    assert "only authoritative" in meanings["bind.dnssec_validation"]
 
 
 def test_text_facts_alone_reach_the_model_as_text(parts):

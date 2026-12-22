@@ -14,8 +14,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 ## What a fact is
 
 - The agent reads only a fixed list of items from the servers, called facts: the permissions of a
-  file, whether a service runs, whether a port is open, a setting of sshd, Samba, nginx or the
-  kernel. Checks judge by these facts and by nothing else.
+  file, whether a service runs, whether a port is open, a setting of sshd, Samba, nginx, BIND
+  or the kernel. Checks judge by these facts and by nothing else.
 - When a check needs an item that is not on the list, the agent proposes it. Nothing is collected
   until an administrator accepts it. Then it is collected from every registered server.
 - The result of classifying new vulnerabilities names the vulnerabilities whose checks wait for
@@ -33,7 +33,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 - Read it carefully first. There is no command to change or remove a fact once accepted, and its
   name can never be used for another one, also after rejecting it.
 - Nothing inside a file can be proposed. Of a file, only its existence, kind, owner, group and
-  permissions are read. The settings of Samba and nginx that can be read are on the list already.
+  permissions are read. The settings of Samba, nginx and BIND that can be read are on the list
+  already.
 
 ## Facts that need root
 

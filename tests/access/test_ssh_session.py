@@ -475,13 +475,17 @@ printf '[global]\\n\\tldap admin dn = %s\\n\\tnt pipe support = No\\n' hunter2-s
 printf '\\tserver schannel = Yes\\n\\tvfs objects = \\n\\n[media]\\n\\tvfs objects = catia fruit\\n'
 exit 1
 """
+# named-checkconf as BIND 9.20 prints with -px, which hides the secrets of keys.
+CHECKCONF = """#!/bin/sh
+printf 'options {\\n\\trecursion yes;\\n};\\nkey "hunter2-bind" {\\n\\tsecret "????";\\n};\\n'
+"""
 
 
 def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, monkeypatch):
-    """CHK-01, CHK-06: over SSH and without root, what Samba and nginx use. A password in their
-    settings is not in the snapshot, and nothing on the server changes.
+    """CHK-01, CHK-06: over SSH and without root, what Samba, nginx and BIND use. A password in
+    their settings is not in the snapshot, and nothing on the server changes.
 
-    The files and the commands are real; testparm stands in for the one of Samba.
+    The files and the commands are real; testparm and named-checkconf are stand-ins.
     """
     root = tmp_path / "server"
     server_tree(root)
@@ -497,6 +501,11 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
     (root / "etc/samba/smb.conf").write_text("[global]\n  ldap admin dn = hunter2-samba\n")
     (openssh.bin / "testparm").write_text(TESTPARM)
     (openssh.bin / "testparm").chmod(0o755)
+    (root / "etc/bind").mkdir()
+    (root / "etc/bind/named.conf").write_text('key "hunter2-bind" { secret "aHVudGVyMg=="; };\n')
+    (openssh.bin / "named-checkconf").write_text(CHECKCONF)
+    (openssh.bin / "named-checkconf").chmod(0o755)
+    monkeypatch.setattr(commands, "BIND_CONFS", (str(root / "etc/bind/named.conf"),))
     monkeypatch.setattr(commands, "SAMBA_CONF", str(root / "etc/samba/smb.conf"))
     monkeypatch.setattr(commands, "NGINX_CONF", str(nginx / "nginx.conf"))
     monkeypatch.setattr(commands, "NGINX_PLACES", (str(nginx),))
@@ -519,6 +528,7 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
                 ("nginx", "http2", FactType.BOOLEAN),
                 ("nginx", "http2_max_concurrent_streams", FactType.NUMBER),
                 ("nginx", "php_unchecked_path_info", FactType.BOOLEAN),
+                ("bind", "dnssec_validation", FactType.BOOLEAN),
             )
         ),
     ]
@@ -536,6 +546,7 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
         "nginx.http2": True,
         "nginx.http2_max_concurrent_streams": 256,
         "nginx.php_unchecked_path_info": False,
+        "bind.dnssec_validation": True,
     }
     assert "hunter2" not in repr(snapshot)
     assert server_files(root) == before

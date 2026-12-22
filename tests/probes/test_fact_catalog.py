@@ -392,6 +392,25 @@ def test_the_facts_of_program_settings_are_accepted_as_chosen(
     assert not any(entry.root or entry.subject for entry in entries.values())
 
 
+def test_the_fact_of_bind_is_accepted_as_chosen(database, empty_database, postgres, monkeypatch):
+    """CHK-06 (2026-12-22, #206): not read as root. Run again, it changes nothing."""
+    module = migration("0037_bind_setting")
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    module.upgrade()
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in statements * 2:
+            owner.execute(statement)
+    [entry] = FactCatalog(database).all()
+    _validate(entry)
+    assert (entry.name, entry.probe, entry.key) == (
+        "named.dnssec_validation",
+        "bind",
+        "dnssec_validation",
+    )
+    assert (entry.type, entry.subject, entry.root) == (FactType.BOOLEAN, "", False)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -401,6 +420,7 @@ def test_the_facts_of_program_settings_are_accepted_as_chosen(
         {"type": FactType.NUMBER},
         {"many": True},
         {"probe": "samba"},
+        {"probe": "bind"},
         {"probe": "samba", "key": "server_schannel", "type": FactType.CHOICE, "choices": ("on",)},
     ],
 )

@@ -25,7 +25,6 @@ CHOICES = {
         "no",
     ),
     "samba.server_schannel": ("yes", "no", "auto"),
-    "named.dnssec_validation": ("yes", "no", "auto"),
 }
 TYPES = {
     "sshd.permit_root_login": FactType.CHOICE,
@@ -60,7 +59,7 @@ TYPES = {
     "kernel.unprivileged_bpf_disabled": FactType.NUMBER,
     "kernel.modules": FactType.TEXT,
     "kernel.modules_blocked": FactType.TEXT,
-    "named.dnssec_validation": FactType.CHOICE,
+    "named.dnssec_validation": FactType.BOOLEAN,
 }
 LISTS = {
     "sshd.ciphers",
@@ -226,9 +225,9 @@ ciphers.any(c => c == "chacha20-poly1305@openssh.com")
     ),
     (
         "CVE-2023-50387 KeyTrap",
-        'fact("named.dnssec_validation") != "no"',
-        {"named.dnssec_validation": "auto"},
-        {"named.dnssec_validation": "no"},
+        'fact("named.dnssec_validation")',
+        {"named.dnssec_validation": True},
+        {"named.dnssec_validation": False},
     ),
 ]
 
@@ -263,9 +262,14 @@ def test_check_tells_a_vulnerable_server_from_a_safe_one(language, source, vulne
 
 
 def test_facts_there_are_have_the_shape_the_checks_were_written_for():
-    """Checks of seventeen vulnerabilities can run with the catalog of 2026-12-21 (CHK-06)."""
+    """Checks of eighteen vulnerabilities can run with the catalog of 2026-12-22 (CHK-06)."""
     shapes = {}
-    for name in ("0017_first_fact_catalog", "0028_kernel_facts", "0030_program_settings"):
+    for name in (
+        "0017_first_fact_catalog",
+        "0028_kernel_facts",
+        "0030_program_settings",
+        "0037_bind_setting",
+    ):
         path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
         spec = importlib.util.spec_from_file_location(f"written_{name}", path)
         module = importlib.util.module_from_spec(spec)
@@ -279,5 +283,5 @@ def test_facts_there_are_have_the_shape_the_checks_were_written_for():
         for title, source, _, _ in CHECKS
         if set(re.findall(r'fact\("([^"]+)"\)', source)) <= shapes.keys()
     ]
-    assert sum(title.startswith("CVE-") for title in runnable) == 17
-    assert len(runnable) == 21
+    assert sum(title.startswith("CVE-") for title in runnable) == 18
+    assert len(runnable) == 22

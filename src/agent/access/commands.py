@@ -91,6 +91,9 @@ SETTINGS_TIMEOUT_SECONDS = 20.0
 # Samba's settings, where the distributions keep them.
 SAMBA_CONF = "/etc/samba/smb.conf"
 
+# BIND's settings: where Debian and Ubuntu keep them, and where RHEL and SUSE do.
+BIND_CONFS = ("/etc/bind/named.conf", "/etc/named.conf")
+
 # Where nginx's settings are read: where Debian, Ubuntu, RHEL, SUSE, Alpine and nginx.org keep
 # them, the modules RHEL's nginx.conf includes, and what certbot adds to a server. An include of
 # another place is not followed, and what depends on it is unknown.
@@ -910,6 +913,62 @@ testparm -s -v "$settings" 2>/dev/null </dev/null | awk '
   }'
 """
     script = script.replace("SAMBA_CONF", SAMBA_CONF)
+    return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
+
+
+def bind_settings() -> ReadCommand:
+    """Read what BIND's settings say of recursion and DNSSEC validation (CHK-01).
+
+    named-checkconf reads named.conf and what it includes, and prints them in one form, with the
+    secrets of keys hidden (`-x`). It tells no defaults, needs no root and changes nothing. One
+    line each, a name and a value separated by a tab:
+
+    - `file`: `missing`, `several` if there are settings in more than one place, or `unreadable`,
+      or `checkconf`: `missing`. Nothing else follows.
+    - `section`: `options` or `view`, never the view's name, and then `recursion` and
+      `dnssec-validation` where it sets them: `yes`, `no`, `auto`, or `other`.
+    - `denied`: `yes` if the account may not read a file or enter a folder the settings name.
+    - `exit`: the exit code. It is 0 only if all was read and BIND would take it, warnings aside.
+      `unclear` if a quote was left open, as settings may then have been passed over.
+    """
+    script = r"""
+LC_ALL=C; export LC_ALL
+PATH="$PATH:/usr/sbin:/sbin"
+settings=
+for each in BIND_CONFS; do
+  [ -e "$each" ] || continue
+  if [ -z "$settings" ]; then settings=$each
+  elif [ "$(readlink -f "$each")" != "$(readlink -f "$settings")" ]; then
+    printf 'file\tseveral\n'; exit 0
+  fi
+done
+if [ -z "$settings" ]; then printf 'file\tmissing\n'; exit 0; fi
+if [ ! -r "$settings" ]; then printf 'file\tunreadable\n'; exit 0; fi
+if ! command -v named-checkconf >/dev/null 2>&1; then printf 'checkconf\tmissing\n'; exit 0; fi
+{ named-checkconf -px "$settings" 2>&1 </dev/null; printf '\n\036%s\n' "$?"; } | awk '
+  substr($0, 1, 1) == "\036" {
+    printf "exit\t%s\n", open ? "unclear" : substr($0, 2)
+    next
+  }
+  /^\/.*: permission denied$/ && !denied { denied = 1; printf "denied\tyes\n" }
+  {
+    # A quoted text may go on over lines that look like settings.
+    text = $0; gsub(/\\./, "", text)
+    quoted = open; if (gsub(/"/, "", text) % 2) open = !open
+    if (quoted) next
+  }
+  /^[a-z]/ {
+    inside = $1 == "options" || $1 == "view"
+    if (inside) printf "section\t%s\n", $1
+    next
+  }
+  inside && /^\t[a-z]/ && NF == 2 && ($1 == "recursion" || $1 == "dnssec-validation") {
+    value = substr($2, 1, length($2) - 1)
+    if (value != "yes" && value != "no" && value != "auto") value = "other"
+    printf "%s\t%s\n", $1, value
+  }'
+"""
+    script = script.replace("BIND_CONFS", " ".join(BIND_CONFS))
     return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
 
 

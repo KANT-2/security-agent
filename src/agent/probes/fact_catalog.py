@@ -3,6 +3,7 @@ from dataclasses import replace
 import psycopg
 
 from agent.access import KERNEL_SETTING, SERVICE_NAME, commands
+from agent.probes.bind_probe import BIND_KEYS
 from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec
 from agent.probes.fact_type import FactType
@@ -190,6 +191,8 @@ def _validate(spec: FactSpec) -> None:
             raise FactError(f"The choices of server_schannel are {', '.join(SCHANNEL)}")
     if spec.probe == "nginx":
         _validate_program(spec, NGINX_KEYS, "an nginx setting")
+    if spec.probe == "bind":
+        _validate_program(spec, BIND_KEYS, "a BIND setting")
 
 
 def _validate_root(spec: FactSpec) -> None:
