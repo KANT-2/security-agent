@@ -366,6 +366,11 @@ def find_java_packages(roots: Iterable[str]) -> ReadCommand:
 def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     """Run `place` in each root and each local file system mounted below it, at low priority.
 
+    A root that is a link is searched as the folder it leads to, under that folder's own path: find
+    does not enter a link it is given, and mounts and the distribution's places are told by their
+    paths (#238). A root the scan account cannot reach is printed as find's error, and a missing one
+    is not searched.
+
     Network drives are not searched: each is printed as #network<tab><mount point>. After each
     root, #searched<tab><root> is printed, so roots the time limit cut off can be told. Errors of
     find, such as directories it may not read, are printed as find prints them. The roots come from
@@ -374,7 +379,9 @@ def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     Anyone with an account on the server can name files, and a line break or a record separator in a
     name would pose as other lines of the output. So a directory with a control character in its
     name is not entered, nor a file named so read or listed: #skipped is printed for each, without
-    the name (SEC-06). Mount points with such names, which /proc/mounts escapes, are skipped too.
+    the name (SEC-06). Mount points with such names, which /proc/mounts escapes, are skipped too, and
+    so is a folder that a root leads to if its path has one, or a backslash, which awk would read as
+    an escape.
     """
     roots = tuple(roots)
     if not all(root.startswith("/") for root in roots):
@@ -394,9 +401,20 @@ _NETWORK_FILESYSTEMS = "^(nfs|nfs4|cifs|smb3|smbfs|fuse[.]sshfs|fuse[.]s3fs|9p|c
 
 _SEARCH = r"""
 command -v ionice >/dev/null 2>&1 && ionice -c 3 -p $$ >/dev/null 2>&1
-for root in "$@"; do
-  case "$root" in /*) ;; *) continue ;; esac
-  if [ -d "$root" ]; then
+for asked in "$@"; do
+  case "$asked" in /*) ;; *) continue ;; esac
+  LC_ALL=C find "$asked/" -maxdepth 0 2>&1 >/dev/null
+  root=
+  if [ -d "$asked" ]; then
+    root=$(readlink -f "$asked" && echo .)
+    root=${root%??}
+    case "$root" in
+      /*[[:cntrl:]]*|/*\\*) echo '#skipped'; root= ;;
+      /*) ;;
+      *) printf 'find: %s: its folder could not be told\n' "$asked"; root= ;;
+    esac
+  fi
+  if [ -n "$root" ]; then
     places=$(awk -v root="$root" -v netfs='NETWORK_FILESYSTEMS' '
       function under(path, dir) { return dir == "/" || path == dir || index(path, dir "/") == 1 }
       { mount = $2; gsub(/\\040/, " ", mount) }
@@ -414,7 +432,7 @@ for root in "$@"; do
       esac
     done
   fi
-  printf '#searched\t%s\n' "$root"
+  printf '#searched\t%s\n' "$asked"
 done
 """
 
