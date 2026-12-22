@@ -349,7 +349,7 @@ def test_a_server_without_unzip_lists_its_archives(tmp_path):
     (root / "locked").chmod(0o700)
     tools = tmp_path / "bin"
     tools.mkdir()
-    for program in ("sh", "nice", "timeout", "find", "awk", "head", "ionice"):
+    for program in ("sh", "nice", "timeout", "find", "awk", "head", "readlink", "ionice"):
         if found := shutil.which(program):
             (tools / program).symlink_to(found)
     command = commands.find_java_packages([str(root), str(tmp_path / "empty")])
