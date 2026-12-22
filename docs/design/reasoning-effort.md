@@ -56,6 +56,17 @@
 - `OpenAICompatibleProvider`: vLLM, Ollama 같은 서버는 이 옵션을 모를 수 있다. `OPENAI_COMPATIBLE_REASONING_EFFORT=true`일 때만 보낸다.
 - 새 제공사는 기본 구현(`{}`)을 그대로 두면 강도 없이 불린다.
 
+## 생각 요약
+
+대화에서는 답을 기다리는 동안 보일 생각 요약도 청한다(`ModelProvider.thinking_settings()`). 호출이 실패할 수 있으면 청하지 않는다.
+
+- Anthropic: `xhigh`가 있는 모델에 `thinking = {"type": "adaptive", "display": "summarized"}`. LangChain이 강도를 정했을 때 스스로 보내는 값과 같다.
+- Google: 강도 단계가 있는 모델에 `include_thoughts = True`.
+- OpenAI: `OPENAI_REASONING_SUMMARY=true`일 때만 `reasoning.summary = "auto"`. 인증하지 않은 조직의 요청은 거부될 수 있어서 관리자가 켠다.
+- 호환 서버: 청하지 않는다.
+
+요약은 판정에 쓰지 않는다 (AGT-03).
+
 ## 부르는 방법
 
 - **대화 안:** 사용자가 고른 강도를 `ReasoningEffortMiddleware`가 모델을 부를 때마다 `model_settings`에 더한다. LangChain은 `request.model.bind(**request.model_settings)`(도구가 있으면 `bind_tools(..., **model_settings)`)로 부르므로 모델 객체는 그대로이고 설정만 붙는다.

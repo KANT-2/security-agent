@@ -630,6 +630,14 @@ def test_streamed_answer_comes_in_pieces_and_ends(start, add_model):
     assert [m.content for m in add_model.sent[-1][1:]] == ["Hi", "Hello there", "And?"]
 
 
+def test_a_summary_of_the_thinking_is_told_apart_from_the_answer(start, add_model):
+    thought = {"type": "reasoning", "reasoning": "web1 first", "index": 0}
+    reply = AIMessage([thought, {"type": "text", "text": "Hello", "index": 1}])
+    streamed = events(start(add_model("a", reply)).stream_ask("t", "Hi"))
+    told = [(e.kind, e.text) for e in streamed if e.text]
+    assert told == [(EventKind.THINKING, "web1 first"), (EventKind.TEXT, "Hello")]
+
+
 def test_tool_events_carry_only_the_name_and_outcome(start, add_model, scanner, monkeypatch):
     monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
     scanner.check_report.return_value = ServerReport(

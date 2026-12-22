@@ -6,6 +6,7 @@ from agent.models import (
     ModelProvider,
     ModelTask,
     ReasoningEffort,
+    conversation_settings,
     create_model,
     create_task_model,
     effort_settings,
@@ -125,3 +126,34 @@ def test_providers_that_say_nothing_get_no_effort(monkeypatch):
 
     monkeypatch.setitem(PROVIDERS, "plain", Provider())
     assert create_task_model("plain:any", ModelTask.WRITE_CHECK).kwargs == {}
+
+
+def test_a_conversation_asks_for_a_summary_of_the_thinking_only_where_no_call_can_fail(monkeypatch):
+    message = [HumanMessage("Hi")]
+
+    def settings(spec, effort=None):
+        model = create_model(spec)
+        return model, conversation_settings(spec, model, effort)
+
+    for effort in (None, "low"):
+        model, bound = settings("anthropic:claude-opus-5-5", effort)
+        sent = model._get_request_payload(message, **bound)
+        assert sent["thinking"] == {"type": "adaptive", "display": "summarized"}
+        assert sent.get("output_config") == ({"effort": "low"} if effort else None)
+
+    model, bound = settings("google_genai:gemini-3-pro-preview", "low")
+    thinking = model._prepare_request(message, **bound)["config"].thinking_config
+    assert (thinking.include_thoughts, thinking.thinking_level.value) == (True, "LOW")
+
+    # OpenAI may refuse the call, so an administrator turns it on.
+    assert settings("openai:gpt-5", "low")[1] == {"reasoning_effort": "low"}
+    monkeypatch.setenv("OPENAI_REASONING_SUMMARY", "true")
+    model, bound = settings("openai:gpt-5", "low")
+    sent = model._get_request_payload(message, **bound)
+    assert sent["reasoning"] == {"effort": "low", "summary": "auto"}
+    assert "reasoning_effort" not in sent
+    assert settings("openai:gpt-5")[1] == {"reasoning": {"summary": "auto"}}
+
+    # A model without effort levels, and another server, are asked for nothing.
+    assert settings("openai:gpt-4.1")[1] == {}
+    assert settings("openai_compatible:qwen3:8b")[1] == {}

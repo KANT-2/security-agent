@@ -165,9 +165,12 @@ def add_model(monkeypatch):
             return super()._generate(messages, *args, **kwargs)
 
         def _stream(self, messages, stop=None, run_manager=None, **kwargs):
-            # Like a provider: the words first, then the tool calls and metadata in a last piece.
+            # Like a provider: its thinking and the words first, then the tool calls and metadata in a last piece.
             [generation] = self._generate(messages, stop=stop, **kwargs).generations
             reply = generation.message
+            for block in reply.content if isinstance(reply.content, list) else []:
+                if block["type"] == "reasoning":
+                    yield ChatGenerationChunk(message=AIMessageChunk([block], id=reply.id))
             for word in re.split(r"(\s)", reply.text) if reply.text else []:
                 yield ChatGenerationChunk(message=AIMessageChunk(word, id=reply.id))
             calls = [

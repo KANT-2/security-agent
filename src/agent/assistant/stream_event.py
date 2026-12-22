@@ -11,7 +11,7 @@ from agent.results import ServerReport
 class StreamEvent:
     """One event of a streamed turn (#48). Only the fields of its kind are set.
 
-    - TEXT: `text`
+    - TEXT, THINKING: `text`
     - TOOL_START, TOOL_END: `tool`, the name only. TOOL_END also has the `outcome`: a result, an
       empty result or a failure, never the result itself
     - ACTIVATION_REQUEST: `activation_requests`, as in Reply, each with its `id` and `type`. Their

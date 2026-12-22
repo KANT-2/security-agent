@@ -227,7 +227,8 @@ textarea {
 
 .step {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
   align-items: center;
 }
 
@@ -274,6 +275,35 @@ textarea {
   content: '· ';
 }
 
+.step-time {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-time::before {
+  content: '· ';
+}
+
+.step-work {
+  flex-basis: 100%;
+  padding-left: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.thought {
+  margin: 0.6rem 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.thought summary {
+  cursor: pointer;
+}
+
+.thought-note {
+  margin: 0.3rem 0;
+}
+
 .thinking {
   display: flex;
   align-items: center;
@@ -289,10 +319,6 @@ textarea {
 /* The petals turning, while the agent works. */
 .logo-spin {
   animation: turn 1.8s linear infinite;
-}
-
-.writing-mark {
-  margin-top: 0.4rem;
 }
 
 .turn-error {

@@ -24,6 +24,7 @@
 | 사건 (`EventKind`) | 담는 것 |
 |---|---|
 | `text` | 모델이 만든 글자 조각 |
+| `thinking` | 모델이 생각을 요약한 글자 조각. 제공사가 줄 때만 온다. 답도 판정도 아니라서 기다리는 동안 화면에만 보이고, 대화를 다시 열면 없다 |
 | `tool_start`, `tool_end` | 도구 이름만. `tool_end`는 어떻게 끝났는지(`outcome`: `done`, `empty`, `failed`)도 담는다([도구 결과 구분](hooks.md#도구-결과-구분)). 인자와 결과에는 서버에서 온 글이 있을 수 있어서 담지 않는다 (SEC-04, SEC-06) |
 | `activation_request` | `Reply.activation_requests`와 같은 값. 요청마다 답할 때 쓰는 `id`와 종류(`type`)가 있고, 모델의 질문(`question`)도 여기 온다. 점검 내용은 모델이 쓴 글이라 화면에서 HTML로 해석하지 않는다 (SEC-06) |
 | `model_failure` | 거부와 오류 구분, 이유. 다른 모델로 넘기지 않는다 (MDL-04). 거부는 LangChain이 제공사마다 맞춘 `refusal` 블록과 정규화된 종료 이유(`normalized_finish_reason`)로 판별하고, 내용 필터로 멈춘 답도 거부로 본다. 이유는 제공사가 준 설명과 분류(Claude의 `cyber` 등)다 |

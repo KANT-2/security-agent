@@ -131,11 +131,12 @@ export function useConversations(choice: ModelChoice) {
       ...thread,
       busy: true,
       failure: null,
-      items: [...thread.items, { kind: 'agent', id: turn, parts: [], reports: [], error: null }],
+      items: [...thread.items, { kind: 'agent', id: turn, parts: [], reports: [], error: null, heardAt: Date.now() }],
     }))
     let finished = false
     // Text comes in many small pieces, often several a frame: the screen takes them once a frame.
     let unshown = ''
+    let kind: 'text' | 'thinking' = 'text'
     let cancel: (() => void) | null = null
     const show = () => {
       cancel?.()
@@ -143,26 +144,29 @@ export function useConversations(choice: ModelChoice) {
       if (!unshown) return
       const text = unshown
       unshown = ''
-      updateTurn(id, turn, (t) => ({ ...t, parts: appendText(t.parts, text) }))
+      updateTurn(id, turn, (t) => ({ ...t, heardAt: Date.now(), parts: appendText(t.parts, text, kind) }))
     }
     try {
       const response = await postStream(`/api/chat/${id}/${action}`, { ...choice, ...body })
       for await (const event of readEvents(response)) {
         // Whatever else happens comes after the text before it.
-        if (event.event !== 'text') show()
+        if (event.event !== kind) show()
         switch (event.event) {
           case 'text':
+          case 'thinking':
+            kind = event.event
             unshown += event.data.text
             cancel ??= nextFrame(show)
             break
           case 'tool_start':
             updateTurn(id, turn, (t) => ({
               ...t,
-              parts: [...t.parts, { kind: 'tool', tool: event.data.tool, state: 'running' }],
+              heardAt: Date.now(),
+              parts: [...t.parts, { kind: 'tool', tool: event.data.tool, state: 'running', startedAt: Date.now() }],
             }))
             break
           case 'tool_end':
-            updateTurn(id, turn, (t) => ({ ...t, parts: finishTool(t.parts, event.data.tool, event.data.outcome) }))
+            updateTurn(id, turn, (t) => ({ ...t, heardAt: Date.now(), parts: finishTool(t.parts, event.data.tool, event.data.outcome) }))
             break
           case 'activation_request': {
             const { requests } = event.data

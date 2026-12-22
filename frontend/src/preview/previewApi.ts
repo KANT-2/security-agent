@@ -723,12 +723,13 @@ function rootTurn(text: string): Event[] {
   rootDecisions = {}
   const server = text.includes('mail1') ? 'mail1' : 'db1'
   return [
+    ['thinking', { text: `${server}의 결과가 오래되었으니 다시 수집하는 것이 먼저입니다. 파일을 읽지 못하면 사용자에게 묻습니다.` }, 300],
     ...words(`${server}을(를) 지금 수집합니다.`),
     ['tool_start', { tool: 'scan_server' }, 300],
     [
       'activation_request',
       { requests: [{ id: crypto.randomUUID(), type: 'root', server, files: ROOT_FILES }] },
-      1200,
+      6000,
     ],
     ['end', { reports: [], stop_reason: '' }],
   ]

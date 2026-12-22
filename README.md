@@ -123,6 +123,7 @@ cd frontend && npm ci && npm run build && cd ..
 | `DATABASE_OWNER_URL` | 마이그레이션에만 쓰는, 테이블을 소유한 역할의 접속 정보 |
 | `DATABASE_APP_ROLE` | `DATABASE_URL`의 역할 이름. 기본값 `vuln_agent_app` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | 쓸 모델의 API 키 |
+| `OPENAI_REASONING_SUMMARY` | `true`면 대화에서 답을 기다리는 동안 OpenAI 모델의 생각 요약을 보입니다. 조직 인증 전에는 OpenAI가 이 요청을 거부할 수 있어 기본은 꺼져 있습니다. Anthropic과 Google 모델은 설정 없이 보입니다. |
 | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` | vLLM, Ollama 같은 OpenAI API 호환 서버 |
 | `OPENAI_COMPATIBLE_REASONING_EFFORT` | 호환 서버가 `reasoning_effort`를 지원하면 `true`. 비우면 추론 강도를 보내지 않습니다. |
 | `OPENAI_COMPATIBLE_MODELS` | 호환 서버에서 웹 화면에 보일 모델. 쉼표로 나눕니다. |

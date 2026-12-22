@@ -68,6 +68,7 @@ export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest |
  */
 export type ChatEvent =
   | { event: 'text'; data: { text: string } }
+  | { event: 'thinking'; data: { text: string } }
   | { event: 'tool_start'; data: { tool: string } }
   | { event: 'tool_end'; data: { tool: string; outcome?: ToolOutcome | null } }
   | { event: 'activation_request'; data: { requests: PendingRequest[] } }
