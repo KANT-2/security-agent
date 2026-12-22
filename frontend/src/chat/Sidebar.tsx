@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { BellOff, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
+import { BellOff, CircleUserRound, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from './Logo'
@@ -85,72 +85,81 @@ export function Sidebar(props: Props) {
     observer.observe(target)
     return () => observer.disconnect()
   }, [limit, more])
+  const pages = !!(onServers || props.onUsers || props.onClassifications || props.onChecks || props.onSuppressions)
   return (
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <div className="sidebar-top">
         <span className="wordmark">
-          <Logo size={22} />
+          <Logo size={28} />
           {t('app.name')}
         </span>
         <button type="button" className="icon-button" aria-label={t('sidebar.close')} onClick={onClose}>
           <PanelLeftClose size={18} aria-hidden="true" />
         </button>
       </div>
-      {props.main && (
-        <button
-          type="button"
-          className="new-chat main-chat"
-          aria-current={props.main.id === current ? 'page' : undefined}
-          onClick={props.onMain}
-        >
-          <Logo size={17} />
-          {t('main.title')}
-          {props.main.unread && <span className="main-unread" role="status" aria-label={t('main.unread')} />}
+      {/* The main conversation first if there is one, as before, then the one main action. */}
+      <div className="sidebar-start">
+        {props.main && (
+          <button
+            type="button"
+            className="new-chat main-chat"
+            aria-current={props.main.id === current ? 'page' : undefined}
+            onClick={props.onMain}
+          >
+            <Logo size={17} />
+            {t('main.title')}
+            {props.main.unread && <span className="main-unread" role="status" aria-label={t('main.unread')} />}
+          </button>
+        )}
+        <button type="button" className="new-chat new-chat-primary" onClick={onNew}>
+          <SquarePen size={17} aria-hidden="true" />
+          {t('sidebar.newChat')}
         </button>
-      )}
-      <button type="button" className="new-chat" onClick={onNew}>
-        <SquarePen size={17} aria-hidden="true" />
-        {t('sidebar.newChat')}
-      </button>
-      {onServers && (
-        <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
-          <Server size={17} aria-hidden="true" />
-          {t('sidebar.servers')}
-        </button>
-      )}
-      {props.onUsers && (
-        <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
-          <Users size={17} aria-hidden="true" />
-          {t('sidebar.users')}
-        </button>
-      )}
-      {props.onClassifications && (
-        <button
-          type="button"
-          className="new-chat"
-          aria-current={props.classificationsOpen ? 'page' : undefined}
-          onClick={props.onClassifications}
-        >
-          <ListChecks size={17} aria-hidden="true" />
-          {t('sidebar.classifications')}
-        </button>
-      )}
-      {props.onChecks && (
-        <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
-          <FileCheck size={17} aria-hidden="true" />
-          {t('sidebar.checks')}
-        </button>
-      )}
-      {props.onSuppressions && (
-        <button
-          type="button"
-          className="new-chat"
-          aria-current={props.suppressionsOpen ? 'page' : undefined}
-          onClick={props.onSuppressions}
-        >
-          <BellOff size={17} aria-hidden="true" />
-          {t('sidebar.suppressions')}
-        </button>
+      </div>
+      {/* The administrator's pages, a small group of their own. */}
+      {pages && (
+        <div className="sidebar-pages">
+          {onServers && (
+            <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
+              <Server size={16} aria-hidden="true" />
+              {t('sidebar.servers')}
+            </button>
+          )}
+          {props.onUsers && (
+            <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
+              <Users size={16} aria-hidden="true" />
+              {t('sidebar.users')}
+            </button>
+          )}
+          {props.onClassifications && (
+            <button
+              type="button"
+              className="new-chat"
+              aria-current={props.classificationsOpen ? 'page' : undefined}
+              onClick={props.onClassifications}
+            >
+              <ListChecks size={16} aria-hidden="true" />
+              {t('sidebar.classifications')}
+            </button>
+          )}
+          {props.onChecks && (
+            <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
+              <FileCheck size={16} aria-hidden="true" />
+              {t('sidebar.checks')}
+            </button>
+          )}
+          {props.onSuppressions && (
+            <button
+              type="button"
+              className="new-chat"
+              aria-current={props.suppressionsOpen ? 'page' : undefined}
+              onClick={props.onSuppressions}
+            >
+              <BellOff size={16} aria-hidden="true" />
+              {t('sidebar.suppressions')}
+            </button>
+          )}
+        </div>
       )}
       <nav className="conversations" aria-label={t('sidebar.conversations')}>
         {groups(conversations.slice(0, limit), t).map(({ label, items }) => (
@@ -177,26 +186,30 @@ export function Sidebar(props: Props) {
         )}
         {failed && <p className="conversations-empty">{t('sidebar.failed', { reason: failed })}</p>}
       </nav>
-      {props.onSettings && (
-        <button
-          type="button"
-          className="new-chat sidebar-settings"
-          aria-current={props.settingsOpen ? 'page' : undefined}
-          onClick={props.onSettings}
-        >
-          <Settings size={17} aria-hidden="true" />
-          {t('sidebar.settings')}
-        </button>
-      )}
-      {props.onSignOut && (
-        <div className="account">
-          <span className="account-login">{props.account}</span>
-          <button type="button" className="icon-button" aria-label={t('sidebar.signOut')} title={t('sidebar.signOut')} onClick={() => void props.onSignOut?.()}>
-            <LogOut size={16} aria-hidden="true" />
+      {/* The user's own things together at the foot: settings, who is signed in, and a note. */}
+      <div className="sidebar-foot">
+        {props.onSettings && (
+          <button
+            type="button"
+            className="new-chat sidebar-settings"
+            aria-current={props.settingsOpen ? 'page' : undefined}
+            onClick={props.onSettings}
+          >
+            <Settings size={16} aria-hidden="true" />
+            {t('sidebar.settings')}
           </button>
-        </div>
-      )}
-      <p className="sidebar-note">{t('sidebar.note')}</p>
+        )}
+        {props.onSignOut && (
+          <div className="account">
+            <CircleUserRound size={18} aria-hidden="true" className="account-icon" />
+            <span className="account-login">{props.account}</span>
+            <button type="button" className="icon-button" aria-label={t('sidebar.signOut')} title={t('sidebar.signOut')} onClick={() => void props.onSignOut?.()}>
+              <LogOut size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        <p className="sidebar-note">{t('sidebar.note')}</p>
+      </div>
     </aside>
   )
 }

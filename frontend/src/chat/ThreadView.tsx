@@ -132,7 +132,7 @@ export function ThreadView(props: Props) {
       )}
       {waiting && !thread.busy && (
         <div className="msg">
-          <button type="button" className="button button-quiet" onClick={onSkip}>
+          <button type="button" className="button button-quiet thread-skip" onClick={onSkip}>
             {t('chat.skip')}
           </button>
         </div>

@@ -122,7 +122,7 @@ export function RegisterServer({ onRegistered }: Props) {
   }
 
   return (
-    <section className="register" aria-labelledby="register-server">
+    <section className="register page-card" aria-labelledby="register-server">
       <h2 id="register-server">{t('servers.register.title')}</h2>
       <details className="setup">
         <summary>

@@ -30,8 +30,10 @@ export function ClassificationsPage() {
 
   return (
     <div className="page">
-      <h1>{t('classifications.title')}</h1>
-      <p className="page-lead">{t('classifications.lead')}</p>
+      <div className="page-head">
+        <h1>{t('classifications.title')}</h1>
+        <p className="page-lead">{t('classifications.lead')}</p>
+      </div>
       <section aria-labelledby="classification-answers">
         <h2 id="classification-answers">{t('classifications.answersTitle')}</h2>
         <dl className="classification-legend">

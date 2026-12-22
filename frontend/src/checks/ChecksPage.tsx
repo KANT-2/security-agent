@@ -17,8 +17,10 @@ export function ChecksPage() {
   const notice = (list: 'drafts' | 'inUse') => (said?.list === list ? said.text : null)
   return (
     <div className="page">
-      <h1>{t('checks.title')}</h1>
-      <p className="page-lead">{t('checks.lead')}</p>
+      <div className="page-head">
+        <h1>{t('checks.title')}</h1>
+        <p className="page-lead">{t('checks.lead')}</p>
+      </div>
       <DraftList notice={notice('drafts')} onDecided={(text) => setSaid({ list: 'drafts', text })} />
       <InUseList notice={notice('inUse')} onDecided={(text) => setSaid({ list: 'inUse', text })} />
     </div>

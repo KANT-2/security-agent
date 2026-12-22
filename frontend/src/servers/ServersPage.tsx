@@ -71,8 +71,10 @@ export function ServersPage() {
 
   return (
     <div className="page">
-      <h1>{t('servers.title')}</h1>
-      <p className="page-lead">{t('servers.lead')}</p>
+      <div className="page-head">
+        <h1>{t('servers.title')}</h1>
+        <p className="page-lead">{t('servers.lead')}</p>
+      </div>
       <section aria-labelledby="registered-servers">
         <h2 id="registered-servers">{t('servers.registered')}</h2>
         {servers.isPending && <p className="page-note">{t('servers.loading')}</p>}
