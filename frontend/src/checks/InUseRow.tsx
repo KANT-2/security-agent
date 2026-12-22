@@ -6,6 +6,7 @@ import { type CheckDetail, getJson, type InUseSummary } from '../api/client'
 import { AdvisoryIds } from './AdvisoryIds'
 import { CheckContent } from './CheckContent'
 import { InUseControls } from './InUseControls'
+import { someNames } from '../common/someNames'
 import { Problem } from '../common/Problem'
 
 interface Props {
@@ -45,12 +46,16 @@ export function InUseRow({ check, others, onDecided }: Props) {
         </div>
         <div>
           <dt>{t('inUse.servers')}</dt>
-          <dd>{servers.join(', ') || t('inUse.noServers')}</dd>
+          <dd>{someNames(servers) || t('inUse.noServers')}</dd>
+        </div>
+        <div>
+          <dt>{t('inUse.foundOn')}</dt>
+          <dd>{someNames(check.found_on) || t('inUse.noServers')}</dd>
         </div>
         {waiting.length > 0 && (
           <div>
             <dt>{t('inUse.replaced')}</dt>
-            <dd>{waiting.map(([server, newer]) => t('inUse.replacedBy', { server, version: newer })).join(', ')}</dd>
+            <dd>{someNames(waiting.map(([server, newer]) => t('inUse.replacedBy', { server, version: newer })))}</dd>
           </div>
         )}
       </dl>

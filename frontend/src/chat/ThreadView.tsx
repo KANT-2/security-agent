@@ -204,7 +204,7 @@ const Message = memo(function Message({ item, writing, canDecide, onDecide, onDe
         />
       )}
       {item.kind === 'unsupported' && <p className="turn-error">{t('chat.unsupported', { type: item.type })}</p>}
-      {item.kind === 'result' && <ResultCard result={item.result} postedAt={item.postedAt} />}
+      {item.kind === 'result' && <ResultCard result={item.result} postedAt={item.postedAt} canDecide={canDecide} />}
     </div>
   )
 })

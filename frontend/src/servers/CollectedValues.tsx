@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type CollectedView } from '../api/client'
 import { formatTime } from '../chat/resultText'
@@ -11,7 +10,7 @@ import { Problem } from '../common/Problem'
  * What was last collected from one server, for administrators (CHK-06): each value checks judge
  * by, and why the others are not there (CHK-04). Values come from the server: text only (SEC-06).
  */
-export function CollectedPage({ server }: { server: string }) {
+export function CollectedValues({ server }: { server: string }) {
   const { t, i18n } = useTranslation()
   const collected = useQuery({
     queryKey: ['server-collected', server],
@@ -23,15 +22,8 @@ export function CollectedPage({ server }: { server: string }) {
   const read = facts.filter((fact) => !fact.missing)
   const about = (fact: { about: string }) => fact.about && <p className="collected-about">{withHiddenShown(fact.about)}</p>
   return (
-    <div className="page">
-      <div className="page-head">
-        <a className="page-back" href={`#/history/${server}`}>
-          <ArrowLeft size={15} aria-hidden="true" />
-          {t('history.title', { server })}
-        </a>
-        <h1>{t('collected.title', { server })}</h1>
-        <p className="page-lead">{t('collected.lead')}</p>
-      </div>
+    <>
+      <p className="page-note">{t('collected.lead')}</p>
       {collected.isPending && <p className="page-note">{t('collected.loading')}</p>}
       {collected.isError && (
         <Problem title={t('collected.failed')} error={collected.error} onRetry={() => collected.refetch()} retrying={collected.isFetching} />
@@ -91,6 +83,6 @@ export function CollectedPage({ server }: { server: string }) {
           </section>
         </>
       )}
-    </div>
+    </>
   )
 }

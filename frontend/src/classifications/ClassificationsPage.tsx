@@ -86,7 +86,7 @@ export function ClassificationsPage() {
                 onChange={(event) => setAsked(event.target.value)}
               />
             )}
-            {shown.length === 0 && <p className="page-note">{t('runbook.noMatch')}</p>}
+            {shown.length === 0 && <p className="page-note">{t('list.noMatch')}</p>}
             {/* In the order the API gives. */}
             <ul className="server-list">
               {shown.map((row) => (

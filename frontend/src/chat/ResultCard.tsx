@@ -2,6 +2,7 @@ import { BellRing, ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PostedResult } from '../api/client'
 import { AssistantText } from './AssistantText'
+import { serverLink } from './useRoute'
 import { ReportView } from './ReportView'
 import { formatTime } from './resultText'
 import { failureWords } from '../common/failureWords'
@@ -9,6 +10,8 @@ import { failureWords } from '../common/failureWords'
 interface Props {
   result: PostedResult
   postedAt: string | null
+  /** Whether the reader can fix and hide things: then each leads to where that is done. */
+  canDecide?: boolean
 }
 
 /**
@@ -17,7 +20,7 @@ interface Props {
  * model's summary is shown apart, as text without HTML (AGT-03, SEC-06). Server, package and
  * check names are given as text, never as markup.
  */
-export function ResultCard({ result, postedAt }: Props) {
+export function ResultCard({ result, postedAt, canDecide = false }: Props) {
   const { t, i18n } = useTranslation()
   const time = postedAt ? formatTime(postedAt, i18n.language) : null
   if (result.classification) return <ClassificationCard text={result.classification} time={time} />
@@ -39,7 +42,14 @@ export function ResultCard({ result, postedAt }: Props) {
         <div className="result-body">
           <p className="result-made-by">{t('result.byCode')}</p>
           {result.reports.map((report) => (
-            <ReportView key={report.server} report={report} />
+            <div key={report.server}>
+              <ReportView report={report} fixes={canDecide} />
+              {canDecide && (
+                <a className="button" href={serverLink(report.server)} aria-label={t('result.toServerOf', { server: report.server })}>
+                  {t('result.toServer')}
+                </a>
+              )}
+            </div>
           ))}
         </div>
       )}

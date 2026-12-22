@@ -22,7 +22,7 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 ## Try and apply a draft
 
-1. An administrator opens **점검** in the sidebar. Other users do not see it. Under
+1. An administrator opens **점검 규칙** in the sidebar. Other users do not see it. Under
    **결정을 기다리는 초안** are the drafts, the newest first. An administrator who asked for the
    check in a conversation finds the same card there too.
 2. Open **내용 보고 정하기**. Read **점검 내용**, which shows what changed since the version in
@@ -32,7 +32,7 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
    last collected from that server and does not connect to it. The verdict is shown to
    administrators only and is not told to the agent.
 4. If the verdict is right, press **모든 서버에 적용**, or the button beside it that names the chosen
-   server to apply it there only. To leave it out, press **Dismiss**.
+   server to apply it there only. To leave it out, press **적용하지 않기**.
 
 - The buttons to apply stay off until an administrator has tried this version on at least one
   server. That code ran it when it was written does not count. A verdict of unknown counts, but a
@@ -45,8 +45,8 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 ## Turn a check off or apply it to more servers
 
-1. Open **점검** in the sidebar. **적용 중인 점검** lists the checks in use and the servers that use
-   each.
+1. Open **점검 규칙** in the sidebar. **쓰고 있는 규칙** lists the checks in use, the servers that use
+   each and those it found vulnerable. A long list can be searched and narrowed down.
 2. Open **내용 보고 바꾸기**. Press **끄기** beside a server, or **모든 서버에서 끄기**, and confirm.
 3. To apply it to more servers, choose one under **서버에서 돌려 보기** and press the button that
    names it, or press **모든 서버에 적용**.

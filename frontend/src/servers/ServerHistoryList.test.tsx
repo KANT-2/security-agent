@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HistoryChange, HistoryScan, ServerHistory, StoredResults } from '../api/client'
-import { HistoryPage } from './HistoryPage'
+import { ServerHistoryList } from './ServerHistoryList'
 
 const NEVER: StoredResults = { judged_at: null, report: null }
 
@@ -47,7 +47,7 @@ function show(parts: Partial<ServerHistory>[], results: StoredResults = NEVER) {
   vi.stubGlobal('fetch', fetch)
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <HistoryPage server="web1" />
+      <ServerHistoryList server="web1" />
     </QueryClientProvider>,
   )
   return fetch
@@ -125,29 +125,4 @@ it('reads older scans when asked, from where the last part ended', async () => {
   expect(screen.getByText('kim')).toBeInTheDocument()
   expect(fetch.mock.calls.map(([path]) => path)).toContain(`/api/servers/web1/history?before=${encodeURIComponent(at(9))}`)
   expect(screen.queryByRole('button', { name: '이전 점검 더 보기' })).toBeNull()
-})
-
-it('never takes a server nobody judged for a safe one (CHK-04)', async () => {
-  show([{}])
-  expect(await screen.findByText(/안전하다는 뜻이 아닙니다/)).toBeInTheDocument()
-  expect(screen.getByText('지난 점검이 없습니다.')).toBeInTheDocument()
-})
-
-it('shows what is stored now as the scan page does', async () => {
-  show([{}], {
-    judged_at: at(9),
-    report: {
-      server: 'web1',
-      findings: [],
-      check_results: [{ server: 'web1', check: 'telnet_open', status: 'vulnerable', detail: '', unknown: null, version: 1 }],
-      unknowns: [],
-      collected_at: at(9),
-      not_covered: [],
-      nvd_checked: [],
-      only_checks: false,
-      suppressed: [],
-    },
-  })
-  expect(await screen.findByText(/마지막으로 판정했습니다/)).toBeInTheDocument()
-  expect(screen.getByText('telnet_open@1')).toBeInTheDocument()
 })

@@ -50,41 +50,39 @@ export function SudoRules({ server, logins, settings, containers, libraries, onD
   })
 
   return (
-    <details className="server-key" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
-        {t('servers.sudo.title')}
-        <span className="server-helper-state">{t(`servers.sudo.state.${stateOf(logins)}`)}</span>
-        <span className="server-helper-state">{t(`servers.sudo.settingsState.${stateOf(settings)}`)}</span>
-        <span className="server-helper-state">{t(`servers.sudo.containersState.${stateOf(containers)}`)}</span>
-        <span className="server-helper-state">{t(`servers.sudo.librariesState.${stateOf(libraries)}`)}</span>
-      </summary>
-      <p className="server-key-lead">{t('servers.sudo.lead')}</p>
-      {rules.isSuccess ? (
-        <dl className="server-key-values">
-          <dt>{t('servers.sudo.command')}</dt>
-          <dd>
-            <code>visudo -f {rules.data.file}</code>
-            <CopyText text={`visudo -f ${rules.data.file}`} label={t('servers.sudo.copyCommand')} />
-          </dd>
-          <dd className="server-key-note">{t('servers.sudo.commandHint')}</dd>
-          <dt>{t('servers.sudo.rules')}</dt>
-          <dd>
-            <pre className="server-script">{rules.data.rules}</pre>
-            <CopyText text={rules.data.rules} label={t('servers.sudo.copy')} />
-          </dd>
-          <dd className="server-key-note">{t('servers.sudo.rulesHint')}</dd>
-        </dl>
-      ) : rules.isError ? (
-        <Problem title={t('servers.sudo.failed')} error={rules.error} onRetry={() => rules.refetch()} retrying={rules.isFetching} />
-      ) : (
-        <p className="server-key-lead">{t('servers.sudo.loading')}</p>
-      )}
+    <>
       <RootUseDecision server={server} use="sshd" state={stateOf(logins)} onDecide={onDecide} />
       <RootUseDecision server={server} use="settings" state={stateOf(settings)} onDecide={onDecide} />
       <RootUseDecision server={server} use="containers" state={stateOf(containers)} onDecide={onDecide} />
       <RootUseDecision server={server} use="libraries" state={stateOf(libraries)} onDecide={onDecide} />
-    </details>
+      <details className="server-key" onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary>
+          <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
+          {t('servers.sudo.title')}
+        </summary>
+        <p className="server-key-lead">{t('servers.sudo.lead')}</p>
+        {rules.isSuccess ? (
+          <dl className="server-key-values">
+            <dt>{t('servers.sudo.command')}</dt>
+            <dd>
+              <code>visudo -f {rules.data.file}</code>
+              <CopyText text={`visudo -f ${rules.data.file}`} label={t('servers.sudo.copyCommand')} />
+            </dd>
+            <dd className="server-key-note">{t('servers.sudo.commandHint')}</dd>
+            <dt>{t('servers.sudo.rules')}</dt>
+            <dd>
+              <pre className="server-script">{rules.data.rules}</pre>
+              <CopyText text={rules.data.rules} label={t('servers.sudo.copy')} />
+            </dd>
+            <dd className="server-key-note">{t('servers.sudo.rulesHint')}</dd>
+          </dl>
+        ) : rules.isError ? (
+          <Problem title={t('servers.sudo.failed')} error={rules.error} onRetry={() => rules.refetch()} retrying={rules.isFetching} />
+        ) : (
+          <p className="server-key-lead">{t('servers.sudo.loading')}</p>
+        )}
+      </details>
+    </>
   )
 }
 

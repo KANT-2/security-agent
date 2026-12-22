@@ -1,10 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getJson, postJson, type ServerScanView } from '../api/client'
 import { asError } from '../common/asError'
 
 /** How often the page asks how far a running scan is. */
 const EVERY = 2000
+
+/** What a scan of a server changes. */
+const SCANNED = ['server-fixes', 'server-results', 'server-history', 'server-collected', 'runbook']
 
 /**
  * The latest scan an administrator started of a server (#209). It runs in the web server, so
@@ -26,6 +29,16 @@ export function useServerScan(server: string) {
     refetchOnReconnect: false,
     refetchInterval: ({ state }) => (state.data?.state === 'running' ? EVERY : false),
   })
+
+  // Once a scan followed here ends, everything read of the server is read again.
+  const state = found.data?.state
+  const before = useRef(state)
+  useEffect(() => {
+    if (before.current === 'running' && state !== 'running') {
+      for (const queryKey of [...SCANNED.map((name) => [name, server]), ['overview']]) void client.invalidateQueries({ queryKey })
+    }
+    before.current = state
+  }, [state, client, server])
 
   async function start() {
     setStarting(true)

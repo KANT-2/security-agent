@@ -40,13 +40,13 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 
 - `--root` alone lets nothing be read as root. The server also needs the sudo rules, and an
   administrator has to allow it for that server.
-- For a setting of sshd, open **서버** in the sidebar, open **sudo 규칙** of the server, and choose
+- For a setting of sshd, open **서버** in the sidebar, the server, and **서버 설정**. There choose
   **계속 허용** under **sshd 설정 읽기**.
 - For a file the check account cannot reach, `--root` is not needed. When someone asks in a
   conversation to check the server, an administrator chooses **이번만**,
   **이 서버의 이 파일은 계속** or **거부**. Scheduled scans read it only after the second.
 - A new file changes the sudo rules. Put them in again on each server: copy them from
-  **sudo 규칙**, or run `vuln-agent sudo-rules SERVER`.
+  **sudo 규칙** in **서버 설정**, or run `vuln-agent sudo-rules SERVER`.
 - Without the rules or the permission, the fact is reported as unknown because it needs root.
 
 ## After accepting

@@ -38,10 +38,11 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 An administrator can scan a server without waiting for the schedule and without a model. Other
 users do not see the page.
 
-1. Open **서버** in the sidebar.
-2. Press **지금 점검** on the server. It can take minutes, and goes on if the page is left.
-3. **찾은 것** lists the result. If files need root, the list under it asks for each. After allowing
-   one, press **다시 점검**.
+1. Open **서버** in the sidebar and the server in the list.
+2. Press **지금 점검**. It can take minutes, and goes on if the page is left.
+3. **결과** then shows what to do: **고칠 것** by package, **규칙에 걸린 것**, and what could not be
+   checked with why. If files need root, the list at the top asks for each. After allowing one,
+   press **다시 점검**.
 
 - The server is always collected again. What is newly found is also posted in the **에이전트**
   conversation and sent to the alert channels, once, as a scheduled scan's is.
@@ -52,10 +53,10 @@ users do not see the page.
 
 ## See what past scans found (administrators)
 
-1. Open **서버** in the sidebar and press **이력** on the server. **수집한 값** there shows the values
-   the last scan read, and why the others could not be read.
-2. **최근 결과** shows what the last scans stored and is still there. **지난 점검** lists the scans
-   of the last 12 months, newest first: who or what started each, whether the server was collected
+1. Open **서버** in the sidebar and the server in the list. **결과** shows what the last scans stored
+   and is still there. **판정 전체 보기** at its end lists every verdict.
+2. **수집한 값** shows the values the last scan read, and why the others could not be read.
+3. **이력** lists the scans of the last 12 months, newest first: who or what started each, whether the server was collected
    again and why, and what appeared or went away. Suppressions are among them.
 
 - Scheduled scans that changed nothing are folded into one line.
@@ -64,17 +65,19 @@ users do not see the page.
 
 ## From a result to its fix (administrators)
 
-1. In the result of **지금 점검** or in **이력**, press the number of a vulnerability. The server's
-   **조치** page opens with it first. **조치** on **서버** opens the same page with everything left.
+1. **현황** in the sidebar shows what to fix first over all servers. Press **고치기** on a package and
+   choose a server. On a server, press **고치기** under **고칠 것**. The number of a vulnerability in a
+   result or in **이력** opens the same place.
 2. Read what the fix touches on the server: **바뀌는 정도**, **함께 바뀌는 패키지** and
    **멈추거나 다시 시작하는 것**. What could not be read says **확인 불가** and why. **다른 서버**
    lists the other servers that have it, and those nobody knows of.
 3. Press **설명 붙이기** to have the model for automatic tasks explain it. It gets how many of each
    kind the fix touches, never the server's name or its services.
-4. After fixing it, press **지금 점검** on **서버** to see that it is gone.
+4. After fixing it, press **지금 점검** to see that it is gone.
 
 - Code makes all but the explanation. Opening the page tests no upgrade and connects to no server.
-- The numbers in a card of a conversation do not lead there, as those scans are not stored.
+- **서버에서 고치기** in a card of the **에이전트** conversation opens it too. The numbers under an
+  answer in a conversation do not lead there, as those scans are not stored.
 
 ## New vulnerabilities classified
 
@@ -91,7 +94,7 @@ check would tell more than matching versions, a check is written as a draft.
 - The message is written by code. A written check is only a draft: it does not run in scheduled
   scans until an administrator activates it, and its verdict on the servers is shown to
   administrators only. They read the drafts, try them on a server and decide on them on
-  **점검** in the sidebar, which only administrators see. The checks in use are listed there too,
+  **점검 규칙** in the sidebar, which only administrators see. The checks in use are listed there too,
   to turn off or to apply to more servers.
 
 ## Turn receiving results on or off
@@ -121,8 +124,14 @@ check would tell more than matching versions, a check is written as a draft.
 When a result cannot be fixed now or its risk is accepted, an administrator can keep it out of the
 results posted and the alerts for up to 90 days. Other users do not see the page.
 
-1. Open **결과 무시** in the sidebar. **무시할 수 있는 결과** lists what scheduled scans found and is
-   still there, by vulnerability or check.
+On one server: open the server, press **무시** beside a package under **고칠 것** or beside a check,
+give the **이유** and the **기간**, and press **무시하기**. It hides all that package has there now; what
+is found in it later is told.
+
+On several servers at once:
+
+1. Open **무시한 결과** in the sidebar and press **여러 서버에서 무시하거나 심각도 낮추기**.
+   **무시할 수 있는 결과** lists what scans found and is still there, by vulnerability or check.
 2. Open **무시하기** on the result, pick the servers, and give the **사유** and the **기간(일)**.
 3. Press **무시**.
 
@@ -131,7 +140,8 @@ results posted and the alerts for up to 90 days. Other users do not see the page
   under your answer lists it apart, under **무시됨**, with the reason, the end and who hid it. You
   are told only that it is suppressed and until when: for the reason, point to the card.
 - It covers only the servers picked, not servers registered later.
-- **무시됨** shows what is hidden now, with the reason, the end and who hid it.
+- **무시한 결과** shows what is hidden now, what ends first on top, with the reason, the end and who
+  hid it. What one decision hid is one row.
   **무시 취소** ends it early.
 - Once it ended, the next scheduled scan tells the result once more if the problem is still there.
 - Say what is wrong and how to fix it first. Hiding a result does not make the server safer.
@@ -141,7 +151,8 @@ results posted and the alerts for up to 90 days. Other users do not see the page
 Severities come from the vulnerability data: code reads them, and you never decide one. A
 vulnerability the data does not rate has none, which does not mean it is low.
 
-1. Open **결과 무시** in the sidebar and find the vulnerability under **무시할 수 있는 결과**.
+1. Open **무시한 결과** in the sidebar, press **여러 서버에서 무시하거나 심각도 낮추기**, and find the
+   vulnerability under **무시할 수 있는 결과**.
 2. Open **심각도 낮추기**, pick the servers and **낮출 심각도**, and give the **사유** and the
    **기간(일)**, up to 90 days.
 3. Press **낮추기**.
@@ -183,7 +194,8 @@ its settings file (`.env`). There is no screen for them.
 - A scan's alert carries what the scan posts: malicious packages, new vulnerabilities, checks that
   found a server vulnerable, what could newly not be checked, and failures. Software that was not
   checked at all is listed in the report, not in alerts.
-- To scan one server now without a model, an administrator presses **지금 점검** on **서버**.
+- To scan one server now without a model, an administrator opens the server on **서버** and presses
+  **지금 점검**.
 - To run a scheduled scan of every server now, an administrator runs `vuln-agent scheduled-scan`, adding
   `--notify email` for each channel to tell.
 - To classify new vulnerabilities now, an administrator runs `vuln-agent classify`. It tells only

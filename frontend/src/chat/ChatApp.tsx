@@ -5,19 +5,21 @@ import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ChecksPage } from '../checks/ChecksPage'
 import { ClassificationsPage } from '../classifications/ClassificationsPage'
-import { CollectedPage } from '../servers/CollectedPage'
-import { HistoryPage } from '../servers/HistoryPage'
-import { RunbookPage } from '../servers/RunbookPage'
+import { AskBox } from '../overview/AskBox'
+import { OverviewPage } from '../overview/OverviewPage'
+import { recentServers, rememberServer, withServer } from '../servers/recentServers'
+import { ServerPage } from '../servers/ServerPage'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
 import { SuppressionsPage } from '../suppressions/SuppressionsPage'
 import { UsersPage } from '../users/UsersPage'
 import { Composer } from './Composer'
+import { Finder } from './Finder'
 import { isPending } from './conversation'
 import { draftOf, dropDraft } from './drafts'
 import { MainActivity } from './MainActivity'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
-import { type ListedConversation, Sidebar } from './Sidebar'
+import { type ListedConversation, type MenuPage, Sidebar } from './Sidebar'
 import { TerminalPanel } from './TerminalPanel'
 import { ThreadView } from './ThreadView'
 import { useConversations } from './useConversations'
@@ -29,7 +31,7 @@ import { WorkBar } from './WorkBar'
 import { askConfirm } from '../common/askConfirm'
 
 const WIDE = '(min-width: 52rem)'
-const ADMIN_PAGES: Route['page'][] = ['servers', 'fix', 'history', 'collected', 'users', 'classifications', 'checks', 'suppressions']
+const ADMIN_PAGES: Route['page'][] = ['overview', 'servers', 'server', 'users', 'classifications', 'checks', 'suppressions']
 
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
@@ -52,11 +54,14 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   const [asked, go] = useRoute()
   // The administrator's shell stays open beside the page while they move around in it (REM-02).
   const [shell, setShell] = useState<string | null>(null)
-  // The administrator's pages are only shown to administrators; the server refuses them anyway.
-  const route =
-    !admin && ADMIN_PAGES.includes(asked.page)
-      ? { page: 'chat' as const, conversation: null }
-      : asked
+  // The bare address is the overview for administrators. Their pages are only shown to them; the
+  // server refuses them to others anyway.
+  const route: Exclude<Route, { page: 'home' }> =
+    asked.page === 'home' && admin
+      ? { page: 'overview', find: '' }
+      : asked.page === 'home' || (!admin && ADMIN_PAGES.includes(asked.page))
+        ? { page: 'chat', conversation: null }
+        : asked
   const current = route.page === 'chat' ? route.conversation : null
   const open = (id: string | null) => go({ page: 'chat', conversation: id })
   const models = useQuery({
@@ -104,16 +109,17 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     [listed.data, own, mainId],
   )
 
-  const waiting = useWaiting(admin && sidebar)
+  const waiting = useWaiting(admin && (sidebar || route.page === 'overview'))
+  const opened = route.page === 'server' ? route.server : null
+  const recent = opened ? withServer(opened) : recentServers()
+  useEffect(() => {
+    if (opened) rememberServer(opened)
+  }, [opened])
 
   // The tab says what is open, so several tabs can be told apart.
   const title =
-    route.page === 'fix'
-      ? t('runbook.title', { server: route.server })
-      : route.page === 'history'
-        ? t('history.title', { server: route.server })
-      : route.page === 'collected'
-        ? t('collected.title', { server: route.server })
+    route.page === 'server'
+      ? route.server
       : route.page !== 'chat'
         ? t(`${route.page}.title`)
         : isMain
@@ -146,8 +152,10 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
-  function show(page: 'servers' | 'settings' | 'users' | 'classifications' | 'checks' | 'suppressions') {
-    go({ page })
+  function show(page: MenuPage) {
+    if (page === 'overview' || page === 'checks') go({ page, find: '' })
+    else if (page === 'servers') go({ page, state: null })
+    else go({ page })
     if (!window.matchMedia?.(WIDE).matches) setSidebar(false)
   }
 
@@ -177,25 +185,18 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             main={mainId ? { id: mainId, unread: !isMain && !!latestResult && latestResult > seenResult() } : null}
             onMain={() => mainId && navigate(mainId)}
             current={current}
-            serversOpen={route.page === 'servers' || ['fix', 'history', 'collected'].includes(route.page)}
+            page={route.page === 'server' ? 'servers' : route.page === 'chat' ? null : route.page}
+            onPage={show}
+            admin={admin}
+            finder={admin && <Finder onGone={() => !window.matchMedia?.(WIDE).matches && setSidebar(false)} />}
+            recent={admin ? recent : []}
             waiting={waiting}
-            settingsOpen={route.page === 'settings'}
-            usersOpen={route.page === 'users'}
-            classificationsOpen={route.page === 'classifications'}
-            checksOpen={route.page === 'checks'}
-            suppressionsOpen={route.page === 'suppressions'}
-            onSettings={() => show('settings')}
-            onUsers={admin ? () => show('users') : undefined}
-            onClassifications={admin ? () => show('classifications') : undefined}
-            onChecks={admin ? () => show('checks') : undefined}
-            onSuppressions={admin ? () => show('suppressions') : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
             failed={listed.error}
             onReload={() => listed.refetch()}
             loading={listed.isPending}
             onNew={() => navigate(null)}
-            onServers={admin ? () => show('servers') : undefined}
             onOpen={navigate}
             onDelete={remove}
             onClose={() => setSidebar(false)}
@@ -208,8 +209,9 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
           <header className="topbar">
             {!sidebar && (
               <>
-                <button type="button" className="icon-button" aria-label={t('sidebar.open')} onClick={() => setSidebar(true)}>
+                <button type="button" className="icon-button topbar-open" aria-label={t('sidebar.open')} onClick={() => setSidebar(true)}>
                   <PanelLeft size={18} aria-hidden="true" />
+                  <span className="topbar-menu">{t('sidebar.menu')}</span>
                 </button>
                 <button type="button" className="icon-button" aria-label={t('sidebar.newChat')} onClick={() => navigate(null)}>
                   <SquarePen size={18} aria-hidden="true" />
@@ -222,14 +224,14 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
           {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
           {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} onShell={(server) => void openShell(server)} />}
           <div className="scroll">
-            {route.page === 'servers' ? (
-              <ServersPage />
-            ) : route.page === 'fix' ? (
-              <RunbookPage key={`${route.server} ${route.advisory}`} server={route.server} advisory={route.advisory} onShell={(server) => void openShell(server)} />
-            ) : route.page === 'history' ? (
-              <HistoryPage key={route.server} server={route.server} />
-            ) : route.page === 'collected' ? (
-              <CollectedPage key={route.server} server={route.server} />
+            {route.page === 'overview' ? (
+              <OverviewPage find={route.find} waiting={waiting} activity={main?.activity ?? null}>
+                <AskBox models={models.data} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
+              </OverviewPage>
+            ) : route.page === 'servers' ? (
+              <ServersPage key={route.state} state={route.state} />
+            ) : route.page === 'server' ? (
+              <ServerPage key={route.server} server={route.server} tab={route.tab} advisory={route.advisory} onShell={(server) => void openShell(server)} />
             ) : route.page === 'settings' ? (
               <SettingsPage />
             ) : route.page === 'users' ? (
@@ -237,7 +239,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             ) : route.page === 'classifications' ? (
               <ClassificationsPage />
             ) : route.page === 'checks' ? (
-              <ChecksPage />
+              <ChecksPage key={route.find} find={route.find} />
             ) : route.page === 'suppressions' ? (
               <SuppressionsPage />
             ) : thread ? (

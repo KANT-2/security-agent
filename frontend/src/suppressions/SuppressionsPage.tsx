@@ -14,6 +14,7 @@ import { OpenResultList } from './OpenResultList'
  */
 export function SuppressionsPage() {
   const { t } = useTranslation()
+  const [several, setSeveral] = useState(false)
   const [said, setSaid] = useState<{ list: 'inForce' | 'lowered' | 'open'; text: string } | null>(null)
   const notice = (list: 'inForce' | 'lowered' | 'open') => (said?.list === list ? said.text : null)
   return (
@@ -24,7 +25,11 @@ export function SuppressionsPage() {
       </div>
       <InForceList notice={notice('inForce')} onDecided={(text) => setSaid({ list: 'inForce', text })} />
       <LoweredList notice={notice('lowered')} onDecided={(text) => setSaid({ list: 'lowered', text })} />
-      <OpenResultList notice={notice('open')} onDecided={(text) => setSaid({ list: 'open', text })} />
+      {/* Reading what is left on every server takes long, and what is on one is hidden on its page. */}
+      <button type="button" className="button several-servers" aria-expanded={several} onClick={() => setSeveral(!several)}>
+        {t(several ? 'suppressions.open.close' : 'suppressions.open.several')}
+      </button>
+      {several && <OpenResultList notice={notice('open')} onDecided={(text) => setSaid({ list: 'open', text })} />}
     </div>
   )
 }

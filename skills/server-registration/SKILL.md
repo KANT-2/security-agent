@@ -35,18 +35,18 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
 ## Register on the web screen
 
 1. Open **서버** in the sidebar.
-2. Under **서버 등록**, fill in **이름**, **주소**, **포트** and **점검 계정**. The conversation
+2. Press **서버 등록** and fill in **이름**, **주소**, **포트** and **점검 계정**. The conversation
    and the model see only the name, never the address.
 3. Press **호스트 키 받기**.
 4. Run the command shown under **서버에서 확인** on the server, and compare the fingerprint it
    prints with the one on the screen. If they are the same, press **같습니다. 등록**. If not,
    press **다릅니다. 취소** and do not register: someone may be between the agent and the
    server.
-5. The agent makes a key for this server. Under **등록된 서버**, the server's **공개키** shows
+5. The agent makes a key for this server. **공개키** above the form shows
    the line to add and the command to run under **서버에서 sudo로 실행**. Run that command on
    the server. It puts the line into the check account's `~/.ssh/authorized_keys`. The private
    key stays on the computer the agent runs on and never reaches the browser.
-6. Press **접속 시험**. It logs in with the key and shows the operating system and kernel.
+6. Open the server, then **서버 설정**, and press **접속 시험**. The key is shown there again. It logs in with the key and shows the operating system and kernel.
 
 ## Register on the command line
 

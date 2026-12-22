@@ -28,8 +28,8 @@ const MOST_GROUPS = 10
  * What an administrator suppressed is listed apart from the rest, folded when long, malicious or
  * not. How much there is always shows, and the server's verdict stays as it is (AGT-04).
  *
- * With `fixes`, a vulnerability leads to its runbook. Only for stored results on an administrator's
- * page: the runbooks come from what is stored (#209).
+ * With `fixes`, for administrators, a vulnerability leads to where it is fixed. What is stored may
+ * be newer than an old result: that page then says that it is not listed any more (#209).
  */
 export function ReportView({ report, fixes = false }: { report: ServerReport; fixes?: boolean }) {
   const { t, i18n } = useTranslation()
@@ -70,7 +70,7 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
         <>
           <List title={t('result.fixable')}>
             {groups.slice(0, MOST_GROUPS).map((group) => (
-              <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} />
+              <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} server={fixes ? report.server : null} />
             ))}
           </List>
           {groups.length > MOST_GROUPS && (
@@ -78,7 +78,7 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
               {() => (
                 <ul className="result-list">
                   {groups.slice(MOST_GROUPS).map((group) => (
-                    <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} />
+                    <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} server={fixes ? report.server : null} />
                   ))}
                 </ul>
               )}
@@ -209,12 +209,21 @@ function Advisory({ finding, fixes }: { finding: ServerReport['findings'][number
   return <a href={fixLink(finding.server, finding.advisory_id)}>{finding.advisory_id}</a>
 }
 
-function GroupItem({ group }: { group: FixableGroup }) {
+/** With `server`, it leads to where the package is fixed or hidden. */
+function GroupItem({ group, server }: { group: FixableGroup; server: string | null }) {
   const { t, i18n } = useTranslation()
   return (
     <li>
       <code>{group.package}</code> {t('result.groupCount', { n: number(group.count, i18n.language) })} ·{' '}
       {group.fixedVersion ? t('result.fixedIn', { version: group.fixedVersion }) : t('result.fixNoVersion')}
+      {server && (
+        <>
+          {' '}
+          <a href={fixLink(server, group.advisory)} aria-label={t('fix.openOf', { name: group.package })}>
+            {t('fix.open')}
+          </a>
+        </>
+      )}
     </li>
   )
 }

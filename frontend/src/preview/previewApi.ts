@@ -6,6 +6,7 @@
 import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
 import type { ToolOutcome } from '../api/events'
 import { answerChecks, SOURCE } from './previewChecks'
+import { answerOverview, FLEET } from './previewOverview'
 import { answerSuppressions } from './previewSuppressions'
 
 type Event = [name: string, data: object, delay?: number]
@@ -78,7 +79,7 @@ let decided = '결정하지 않았습니다'
 const LINE = 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHByZXZpZXcta2V5LW5vdC1yZWFsLWF0LWFsbC0wMQ vuln-agent'
 const workAccounts = new Map([['db1', 'fixer']])
 
-let servers = ['web1', 'db1', 'mail1'].map((name) => ({
+let servers = FLEET.map((name) => ({
   name,
   user: 'scan',
   address: 'preview',
@@ -444,13 +445,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     if (path.endsWith('/input')) typeInPreview(String(body.text))
     return new Response(null, { status: 204 })
   }
-  const book = /^\/api\/servers\/([^/]+)\/(runbooks|runbook\/commands)$/.exec(path)
-  if (book?.[2] === 'runbooks') {
-    return json({ unsettled: 'incomplete', vulnerabilities: [
-      { advisory_id: 'CVE-2024-13176', records: ['DEBIAN-CVE-2024-13176'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false, severity: 'medium', exposure: null },
-      { advisory_id: 'CVE-2024-2511', records: ['CVE-2024-2511'], packages: ['openssl'], malicious: false, fixable: false, suppressed: true, severity: null, exposure: null },
-    ] })
-  }
+  const book = /^\/api\/servers\/([^/]+)\/(runbook\/commands)$/.exec(path)
   if (/^\/api\/servers\/[^/]+\/runbook\/explanation$/.test(path)) {
     return json({ text: '공격자가 서명에 걸린 시간을 재서 **개인키를 추정**할 수 있는 취약점이에요.\n\n- 주 버전은 그대로예요.\n- 함께 바뀌는 패키지가 1개 있어요.\n- 이 라이브러리를 쓰는 서비스를 다시 시작해야 해요. 어떤 서비스인지는 확인하지 못했어요.', note: '', why: null })
   }
@@ -522,6 +517,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   }
   const offered = /^\/api\/checks\/(ssh_password_login\/3|telnet_open\/1)\/activate$/.exec(path)
   if (offered) return json({ name: offered[1].split('/')[0], version: Number(offered[1].split('/')[1]), author: 'model', activation: 'active' })
+  const overview = answerOverview(path, method, body)
+  if (overview) return json(overview)
   const hidden = answerSuppressions(path, method, body)
   if (hidden !== undefined) return hidden ? json(hidden, method === 'POST' ? 201 : 200) : new Response(null, { status: 204 })
   const check = answerChecks(path, body, servers.map((each) => each.name))

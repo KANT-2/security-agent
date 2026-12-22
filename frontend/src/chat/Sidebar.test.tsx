@@ -15,10 +15,10 @@ it('shows a list error without saying that the conversations are empty', () => {
     <Sidebar
       conversations={[]}
       current={null}
-      serversOpen={false}
+      page={null}
+      onPage={none}
       failed={new Error('Unreadable')}
       onNew={none}
-      onServers={none}
       onOpen={none}
       onDelete={none}
       onClose={none}
@@ -42,10 +42,10 @@ it('shows the newest conversations of a long list, and older ones as the user sc
     <Sidebar
       conversations={conversations}
       current={null}
-      serversOpen={false}
+      page={null}
+      onPage={none}
       failed={null}
       onNew={none}
-      onServers={none}
       onOpen={none}
       onDelete={none}
       onClose={none}
@@ -62,23 +62,15 @@ it('shows the newest conversations of a long list, and older ones as the user sc
   expect(Watcher.active()).toBeUndefined()
 })
 
-it('shows the classifications entry only when given, marked while it is open (WEB-01)', () => {
+it('lists the pages of administrators only for them, with what waits, and marks the open one (WEB-01)', () => {
   const none = () => {}
-  const props = {
-    conversations: [],
-    current: null,
-    serversOpen: false,
-    failed: null,
-    onNew: none,
-    onOpen: none,
-    onDelete: none,
-    onClose: none,
-  }
-  const { rerender } = render(<Sidebar {...props} />)
-  expect(screen.queryByRole('button', { name: '분류' })).toBeNull()
+  const props = { conversations: [], current: null, onPage: none, failed: null, onNew: none, onOpen: none, onDelete: none, onClose: none }
+  const { rerender } = render(<Sidebar {...props} page="settings" />)
+  expect(screen.queryByRole('button', { name: '새 취약점 검토' })).toBeNull()
+  expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page')
 
-  rerender(<Sidebar {...props} onClassifications={none} classificationsOpen />)
-  expect(screen.getByRole('button', { name: '분류' })).toHaveAttribute('aria-current', 'page')
-  rerender(<Sidebar {...props} onClassifications={none} classificationsOpen={false} />)
-  expect(screen.getByRole('button', { name: '분류' })).not.toHaveAttribute('aria-current')
+  rerender(<Sidebar {...props} admin page="classifications" waiting={{ checks: 3 }} recent={['web1']} />)
+  expect(screen.getByRole('button', { name: '새 취약점 검토' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('button', { name: /^점검 규칙 ?3건 대기$/ })).not.toHaveAttribute('aria-current')
+  expect(screen.getByRole('link', { name: 'web1' })).toHaveAttribute('href', '#/servers/web1')
 })

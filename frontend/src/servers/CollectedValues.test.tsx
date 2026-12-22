@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CollectedView } from '../api/client'
-import { CollectedPage } from './CollectedPage'
+import { CollectedValues } from './CollectedValues'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -10,7 +10,7 @@ function show(view: CollectedView) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view))))
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <CollectedPage server="web1" />
+      <CollectedValues server="web1" />
     </QueryClientProvider>,
   )
 }

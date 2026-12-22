@@ -2,7 +2,6 @@ import { ChevronRight, CircleHelp, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { postJson, type RootDecision, type RootGrantSummary, type ServerScanView } from '../api/client'
-import { ReportView } from '../chat/ReportView'
 import { RootRequestCard } from '../chat/RootRequestCard'
 import { formatTime } from '../chat/resultText'
 import { Verdict } from '../chat/Verdict'
@@ -12,14 +11,14 @@ import { failureWords } from '../common/failureWords'
 interface Props {
   server: string
   scan: ServerScanView
-  /** Show what it found without a click. */
+  /** Show the files to decide on without a click. */
   open: boolean
   onAgain: () => void
 }
 
 /**
- * How far the scan an administrator started is, and what it found (#209). Code made the verdicts,
- * without a model (AGT-03).
+ * How far the scan an administrator started is, and the files it needs leave for (#209). What it
+ * found is in the results of the server below.
  */
 export function ServerScanResult({ server, scan, open, onAgain }: Props) {
   const { t, i18n } = useTranslation()
@@ -54,18 +53,6 @@ export function ServerScanResult({ server, scan, open, onAgain }: Props) {
           <span>{t('servers.scan.done', { started: by })}</span>
           {scan.verdict && <Verdict status={scan.verdict} />}
         </p>
-      )}
-      {scan.report ? (
-        <details className="server-key" open={open}>
-          <summary>
-            <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
-            {t('servers.scan.result')}
-          </summary>
-          <p className="server-key-lead">{t('servers.scan.byCode')}</p>
-          <ReportView report={scan.report} fixes />
-        </details>
-      ) : (
-        scan.state === 'finished' && <p className="server-scan-note">{t('servers.scan.gone')}</p>
       )}
       {/* A new scan asks again, so its decisions start over. */}
       {files.length > 0 && (
