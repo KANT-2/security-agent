@@ -16,6 +16,15 @@ let made: SuppressionSummary[] = [
     created_at: later(-3),
     expires_at: later(27),
   },
+  // One decision on a package holds several vulnerabilities.
+  ...['curl', 'vim', 'perl', 'cups', 'libtiff', 'nginx', 'redis', 'git', 'glib', 'dbus', 'gawk', 'tar'].flatMap((_, n) =>
+    Array.from({ length: (n % 4) + 1 }, (_, k): SuppressionSummary => ({
+      ...{ id: 10 + n * 10 + k, kind: 'advisory', target: `CVE-2025-${10_000 + n * 10 + k}`, created_by: 'admin' },
+      servers: n % 3 ? [`app-${String(n).padStart(3, '0')}`] : ['web1', 'db1', 'web-001', 'web-002', 'web-003'],
+      reason: ['다음 점검일에 업데이트', '쓰지 않는 기능', '밖에서 접속할 수 없음'][n % 3],
+      ...{ created_at: later(-n - 1), expires_at: later(n * 2 + 1) },
+    })),
+  ),
 ]
 
 let lowered: LoweringSummary[] = [
@@ -76,6 +85,10 @@ export function answerSuppressions(path: string, method: string, body: Record<st
     return added
   }
   if (path === '/api/suppressions') return made
+  if (path === '/api/suppressions/revoke') {
+    made = made.filter((each) => !(body.ids as number[]).includes(each.id))
+    return null
+  }
   const revoked = /^\/api\/suppressions\/(\d+)\/revoke$/.exec(path)
   if (!revoked) return undefined
   made = made.filter((each) => each.id !== Number(revoked[1]))

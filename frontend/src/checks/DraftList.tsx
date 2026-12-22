@@ -1,12 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { type DraftSummary, getJson } from '../api/client'
-import { DRAFTS } from './checkLists'
+import type { DraftSummary } from '../api/client'
+import { CHECK_PAGE } from './checkLists'
 import { DraftRow } from './DraftRow'
 import { Notice } from './Notice'
+import { Pager } from '../common/Pager'
+import { usePaged } from '../common/usePaged'
 import { Problem } from '../common/Problem'
 
 interface Props {
+  /** How reading the list went. */
+  query: UseQueryResult<DraftSummary[]>
+  /** Those of it to show. */
+  drafts: DraftSummary[]
+  /** What they were picked by. */
+  filter: string
   /** What the last decision on this list came to. */
   notice: string | null
   onDecided: (notice: string) => void
@@ -18,26 +26,27 @@ interface Props {
  * (AGT-05). Reading one, trying it on a server and applying it are as in a conversation, on the
  * same card.
  */
-export function DraftList({ notice, onDecided }: Props) {
+export function DraftList({ query, drafts, filter, notice, onDecided }: Props) {
   const { t } = useTranslation()
-  const drafts = useQuery({ queryKey: DRAFTS, queryFn: () => getJson<DraftSummary[]>('/api/checks/drafts') })
+  const { shown, pager } = usePaged(drafts, CHECK_PAGE, filter)
   return (
     <section aria-labelledby="draft-list">
       <h2 id="draft-list">{t('drafts.title')}</h2>
       <p className="page-note check-list-lead">{t('drafts.lead')}</p>
       <Notice text={notice} />
-      {drafts.isPending && <p className="page-note">{t('drafts.loading')}</p>}
-      {drafts.isError && (
-        <Problem title={t('drafts.loadFailed')} error={drafts.error} onRetry={() => drafts.refetch()} retrying={drafts.isFetching} />
+      {query.isPending && <p className="page-note">{t('drafts.loading')}</p>}
+      {query.isError && (
+        <Problem title={t('drafts.loadFailed')} error={query.error} onRetry={() => query.refetch()} retrying={query.isFetching} />
       )}
-      {drafts.isSuccess && drafts.data.length === 0 && <p className="page-note">{t('drafts.empty')}</p>}
-      {drafts.isSuccess && drafts.data.length > 0 && (
+      {query.isSuccess && drafts.length === 0 && <p className="page-note">{t(query.data.length ? 'list.noMatch' : 'drafts.empty')}</p>}
+      {shown.length > 0 && (
         <ul className="server-list">
-          {drafts.data.map((draft) => (
+          {shown.map((draft) => (
             <DraftRow key={`${draft.name}/${draft.version}`} draft={draft} onDecided={onDecided} />
           ))}
         </ul>
       )}
+      <Pager {...pager} />
     </section>
   )
 }

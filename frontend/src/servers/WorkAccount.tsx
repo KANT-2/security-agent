@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { deleteJson, postJson, type WorkAccountSummary } from '../api/client'
@@ -17,18 +16,17 @@ const SHORTEST = 12
 /**
  * The account that runs the commands administrators approve on a server, apart from the scan
  * account (REM-01). The agent makes its key and locks it with the passphrase typed here, which is
- * kept nowhere and leaves this form as soon as it is sent. It is read only when the panel is opened.
+ * kept nowhere and leaves this form as soon as it is sent.
  */
 export function WorkAccount({ server }: { server: string }) {
   const { t } = useTranslation()
   const client = useQueryClient()
-  const [open, setOpen] = useState(false)
   const [error, setError] = useState<{ title: string; error: Error } | null>(null)
   const [busy, setBusy] = useState(false)
   const work = useWorkConversation(server)
   const path = workAccountPath(server)
   const { queryKey: key, queryFn } = workAccountQuery(server)
-  const account = useQuery({ queryKey: key, queryFn, enabled: open })
+  const account = useQuery({ queryKey: key, queryFn })
 
   async function remove() {
     if (!(await askConfirm(t('servers.work.confirmRemove', { name: server }), t('confirm.delete')))) return
@@ -45,16 +43,12 @@ export function WorkAccount({ server }: { server: string }) {
   }
 
   return (
-    <details className="server-key" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
-        {t('servers.work.title')}
-      </summary>
-      <p className="server-key-lead">{t('servers.work.lead')}</p>
+    <>
+      <p className="page-note">{t('servers.work.lead')}</p>
       {account.isError ? (
         <Problem title={t('servers.work.failed')} error={account.error} onRetry={() => account.refetch()} retrying={account.isFetching} />
       ) : !account.isSuccess ? (
-        <p className="server-key-lead">{t('servers.work.loading')}</p>
+        <p className="page-note">{t('servers.work.loading')}</p>
       ) : account.data.user ? (
         <>
           <Registered user={account.data.user} line={account.data.authorized_key ?? null} />
@@ -72,7 +66,7 @@ export function WorkAccount({ server }: { server: string }) {
       )}
       {error && <Problem {...error} />}
       {!error && work.error && <Problem {...work.error} />}
-    </details>
+    </>
   )
 }
 

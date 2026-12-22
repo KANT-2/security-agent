@@ -65,6 +65,12 @@ function serve({ hidden = [HIDDEN], open = [EVIL, OPEN, CHECK], refuse }: { hidd
       made = made.filter((each) => each.id !== 7)
       return new Response(null, { status: 204 })
     }
+    if (path === '/api/servers') return json([{ name: 'db1' }, { name: 'web1' }])
+    if (path === '/api/suppressions/revoke') {
+      const { ids } = JSON.parse(String(init?.body)) as { ids: number[] }
+      made = made.filter((each) => !ids.includes(each.id))
+      return new Response(null, { status: 204 })
+    }
     if (path === '/api/models' || path === '/api/chat') return json([])
     if (path === '/api/chat/main') return json({ detail: 'There is no administrator yet' }, 404)
     throw new Error(`Unexpected request ${method} ${path}`)
@@ -86,7 +92,15 @@ async function row(list: string, target: string) {
 }
 
 const inForce = (target: string) => row('무시됨', target)
-const open = (target: string) => row('무시할 수 있는 결과', target)
+/** What is left on every server is read only once asked for. */
+async function openList() {
+  const button = screen.queryByRole('button', { name: '여러 서버에서 무시하거나 심각도 낮추기' })
+  if (button) await userEvent.click(button)
+}
+async function open(target: string) {
+  await openList()
+  return row('무시할 수 있는 결과', target)
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -184,6 +198,7 @@ it('finds a result among many by its id, package or server', async () => {
   serve({ hidden: [], open: many })
   show(<SuppressionsPage />)
   const user = userEvent.setup()
+  await openList()
   const list = await screen.findByRole('region', { name: '무시할 수 있는 결과' })
   await within(list).findByText('CVE-2025-1000')
   expect(within(list).getAllByRole('listitem')).toHaveLength(RESULT_PAGE)
@@ -205,12 +220,12 @@ it('opens from the sidebar for administrators only', async () => {
   serve()
   window.location.hash = '#/suppressions'
   show(<ChatApp admin={false} />)
-  await waitFor(() => expect(screen.queryByRole('heading', { name: '결과 무시' })).not.toBeInTheDocument())
-  expect(screen.queryByRole('button', { name: '결과 무시' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('heading', { name: '무시한 결과' })).not.toBeInTheDocument())
+  expect(screen.queryByRole('button', { name: '무시한 결과' })).not.toBeInTheDocument()
   window.location.hash = ''
   show(<ChatApp />)
-  await userEvent.click(await screen.findByRole('button', { name: '결과 무시' }))
-  expect(await screen.findByRole('heading', { name: '결과 무시', level: 1 })).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: '무시한 결과' }))
+  expect(await screen.findByRole('heading', { name: '무시한 결과', level: 1 })).toBeInTheDocument()
   expect(window.location.hash).toBe('#/suppressions')
 })
 
@@ -247,4 +262,27 @@ it('does not offer to lower what is not rated, malicious or a check', async () =
   show(<SuppressionsPage />)
   expect(await open('MAL-2026-1')).not.toHaveTextContent('심각도')
   expect(await open('telnet')).not.toHaveTextContent('심각도')
+})
+
+it('shows what one decision hid as one row, ends all of it at once, and puts what ends first on top (AGT-04)', async () => {
+  const soon = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
+  const late = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString()
+  const one = (id: number, target: string, rest = {}) => ({ ...HIDDEN, id, target, expires_at: soon, servers: ['db1', 'web1'], ...rest })
+  const fetch = serve({ hidden: [{ ...HIDDEN, expires_at: late }, one(1, 'CVE-A'), one(2, 'CVE-B'), one(3, 'CVE-C', { reason: 'other' })] })
+  show(<SuppressionsPage />)
+  vi.mocked(askConfirm).mockResolvedValue(true)
+  const user = userEvent.setup()
+  const both = await inForce('CVE-A 외 1개')
+  const list = () => within(screen.getByRole('region', { name: '무시됨' }))
+  expect(list().getAllByRole('listitem').map((each) => each.getAttribute('aria-label'))).toEqual(['CVE-A 외 1개', 'CVE-C', 'CVE-2026-1'])
+  expect(screen.getByRole('button', { name: '7일 안에 끝남 2' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '모든 서버에서 무시 2' })).toBeInTheDocument()
+  await user.click(within(both).getByRole('button', { name: /모두 보기/ }))
+  expect(both).toHaveTextContent('CVE-A, CVE-B')
+
+  await user.click(within(both).getByRole('button', { name: 'CVE-A 외 1개 무시 취소' }))
+  await vi.waitFor(() => expect(list().queryByRole('listitem', { name: 'CVE-A 외 1개' })).toBeNull())
+  expect(sent(fetch)).toEqual([['/api/suppressions/revoke', { ids: [1, 2] }]])
+  // Another decision made at the same moment stays.
+  expect(list().getByRole('listitem', { name: 'CVE-C' })).toBeInTheDocument()
 })

@@ -4,6 +4,9 @@ export const IN_FORCE = [...SUPPRESSION_LISTS, 'in-force']
 export const LOWERED = [...SUPPRESSION_LISTS, 'lowered']
 export const OPEN_RESULTS = [...SUPPRESSION_LISTS, 'open-results']
 
+/** How many decisions a page of a list has. */
+export const DECISION_PAGE = 10
+
 /** The longest a result can be hidden, as the server limits it (AGT-04). */
 export const MAX_DAYS = 90
 

@@ -13,6 +13,8 @@ export interface FixableGroup {
   package: string
   fixedVersion: string
   count: number
+  /** One of them, to lead to the package. */
+  advisory: string
 }
 
 function kindOf(finding: Finding): FindingKind {
@@ -38,7 +40,7 @@ export function fixableGroups(findings: Finding[]): FixableGroup[] {
     const key = JSON.stringify([name, fixedVersion])
     const group = groups.get(key)
     if (group) group.count += 1
-    else groups.set(key, { package: name, fixedVersion, count: 1 })
+    else groups.set(key, { package: name, fixedVersion, count: 1, advisory: finding.advisory_id })
   }
   return [...groups.values()].sort(
     (a, b) => b.count - a.count || compare(a.package, b.package) || compare(a.fixedVersion, b.fixedVersion),

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock, LockOpen, Wrench } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { postJson, type WorkAccountSummary } from '../api/client'
+import { serverLink } from './useRoute'
 import { workAccountPath, workAccountQuery } from '../servers/workAccountQuery'
 import { Problem } from '../common/Problem'
 import { asError } from '../common/asError'
@@ -15,6 +16,7 @@ import { asError } from '../common/asError'
 export function WorkBar({ server, runbook = false, onShell }: { server: string; runbook?: boolean; onShell?: (server: string) => void }) {
   const { t } = useTranslation()
   const client = useQueryClient()
+  const id = useId()
   const query = workAccountQuery(server)
   const account = useQuery({ ...query, refetchInterval: 60_000 })
   const [passphrase, setPassphrase] = useState('')
@@ -52,7 +54,7 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
         <Problem title={t('work.failed')} error={account.error} onRetry={() => account.refetch()} retrying={account.isFetching} />
       ) : account.isSuccess && !user ? (
         <p className="ask-error">
-          {t('work.noAccount')} <a href="#/servers">{t('work.toServers')}</a>
+          {t('work.noAccount')} <a href={serverLink(server, 'settings')}>{t('work.toServers')}</a>
         </p>
       ) : account.isSuccess && unlocked ? (
         <p className="work-bar-key" role="status">
@@ -70,12 +72,12 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
       ) : (
         account.isSuccess && (
           <form className="work-bar-key" onSubmit={unlock}>
-            <label htmlFor="work-passphrase">
+            <label htmlFor={id}>
               <Lock size={16} aria-hidden="true" />
               {t('work.passphrase')}
             </label>
             <input
-              id="work-passphrase"
+              id={id}
               type="password"
               autoComplete="off"
               required

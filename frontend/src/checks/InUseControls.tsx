@@ -6,6 +6,8 @@ import { CHECK_LISTS } from './checkLists'
 import { decideCheck } from './decideCheck'
 import { TryCheck } from './TryCheck'
 import { trialsKey } from './trialsKey'
+import { Pager } from '../common/Pager'
+import { usePaged } from '../common/usePaged'
 import { Problem } from '../common/Problem'
 import { asError } from '../common/asError'
 import { askConfirm } from '../common/askConfirm'
@@ -57,6 +59,8 @@ export function InUseControls({ check, others, onDecided }: Props) {
     return older.length > 0 ? Math.max(...older.map((other) => other.version)) : null
   }
 
+  const { shown, pager } = usePaged(active, 10)
+
   async function save(change: () => Promise<unknown>, notice: string) {
     setSaving(true)
     setError(null)
@@ -92,7 +96,7 @@ export function InUseControls({ check, others, onDecided }: Props) {
       <section className="try-check" aria-label={t('inUse.turnOffTitle')}>
         <h4>{t('inUse.turnOffTitle')}</h4>
         <ul className="check-servers">
-          {active.map((each) => (
+          {shown.map((each) => (
             <li key={each}>
               <code>{each}</code>
               {each in check.replaced && <span className="try-check-time">{t('inUse.usedInstead', { version: check.replaced[each] })}</span>}
@@ -108,6 +112,7 @@ export function InUseControls({ check, others, onDecided }: Props) {
             </li>
           ))}
         </ul>
+        <Pager {...pager} />
         {active.length > 1 && (
           <button type="button" className="button" disabled={saving} onClick={() => void turnOff(null)}>
             {t('inUse.turnOffAll')}

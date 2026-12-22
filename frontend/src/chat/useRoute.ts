@@ -1,34 +1,42 @@
 import { useEffect, useState } from 'react'
+import { SERVER_STATES, type ServerState } from '../overview/serverState'
+
+/** The parts of a server's page, in the order they are shown. */
+export const SERVER_TABS = ['results', 'history', 'collected', 'settings'] as const
+export type ServerTab = (typeof SERVER_TABS)[number]
+
+/** The pages that are only a name in the address. */
+const PLAIN = ['settings', 'users', 'classifications', 'suppressions'] as const
 
 /**
- * The open page: a conversation (none for a new one), the servers, the settings, the users, the
- * classifications, the checks, the suppressions, or the runbooks, the history or the collected values
- * of one server.
+ * The open page. `home` is the bare address: where all servers stand for administrators, and a
+ * new conversation for other users. `find` is what someone looked for from another page.
  */
 export type Route =
+  | { page: 'home' }
+  | { page: 'overview'; find: string }
   | { page: 'chat'; conversation: string | null }
-  | { page: 'servers' }
-  | { page: 'fix'; server: string; advisory: string | null }
-  | { page: 'history'; server: string }
-  | { page: 'collected'; server: string }
-  | { page: 'settings' }
-  | { page: 'users' }
-  | { page: 'classifications' }
-  | { page: 'checks' }
-  | { page: 'suppressions' }
+  | { page: 'servers'; state: ServerState | null }
+  | { page: 'server'; server: string; tab: ServerTab; advisory: string | null }
+  | { page: 'checks'; find: string }
+  | { page: (typeof PLAIN)[number] }
 
+const NEW = '#/new'
 const CONVERSATION = /^#\/c\/([\w-]+)$/
-const SERVERS = '#/servers'
+const SERVERS = /^#\/servers(?:\?state=(\w+))?$/
+const SERVER = /^#\/servers\/([\w.-]+)(?:\/(history|collected|settings))?$/
 const FIX = /^#\/fix\/([\w.-]+)(?:\/([^/]+))?$/
-const HISTORY = /^#\/history\/([\w.-]+)$/
-const COLLECTED = /^#\/collected\/([\w.-]+)$/
-const SETTINGS = '#/settings'
-const USERS = '#/users'
-const CLASSIFICATIONS = '#/classifications'
-const CHECKS = '#/checks'
-const SUPPRESSIONS = '#/suppressions'
+// How the history and the collected values were addressed before a server had one page: alerts and
+// bookmarks still hold these.
+const OLD = /^#\/(history|collected)\/([\w.-]+)$/
+const FOUND = /^#\/(overview|checks)(?:\/([^/]+))?$/
 
-/** The address of a server's runbooks, or of the one of a vulnerability. */
+/** The address of one part of a server's page. */
+export function serverLink(server: string, tab: ServerTab = 'results'): string {
+  return `#/servers/${server}${tab === 'results' ? '' : `/${tab}`}`
+}
+
+/** The address of what to fix on a server, with the package of a vulnerability open. */
 export function fixLink(server: string, advisory: string | null = null): string {
   return `#/fix/${server}${advisory ? `/${encodeURIComponent(advisory)}` : ''}`
 }
@@ -43,49 +51,55 @@ function decoded(text: string): string | null {
 }
 
 function read(): Route {
-  const hash = window.location.hash
-  if (hash === SERVERS) return { page: 'servers' }
-  if (hash === SETTINGS) return { page: 'settings' }
-  if (hash === USERS) return { page: 'users' }
-  if (hash === CLASSIFICATIONS) return { page: 'classifications' }
-  if (hash === CHECKS) return { page: 'checks' }
-  if (hash === SUPPRESSIONS) return { page: 'suppressions' }
+  const { hash } = window.location
+  if (hash === NEW) return { page: 'chat', conversation: null }
+  const conversation = CONVERSATION.exec(hash)?.[1]
+  if (conversation) return { page: 'chat', conversation }
+  const servers = SERVERS.exec(hash)
+  if (servers) return { page: 'servers', state: SERVER_STATES.find((state) => state === servers[1]) ?? null }
+  const server = SERVER.exec(hash)
+  if (server) return { page: 'server', server: server[1], tab: (server[2] as ServerTab | undefined) ?? 'results', advisory: null }
   const fix = FIX.exec(hash)
-  if (fix) return { page: 'fix', server: fix[1], advisory: fix[2] ? decoded(fix[2]) : null }
-  const history = HISTORY.exec(hash)?.[1]
-  if (history) return { page: 'history', server: history }
-  const collected = COLLECTED.exec(hash)?.[1]
-  if (collected) return { page: 'collected', server: collected }
-  return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
+  if (fix) return { page: 'server', server: fix[1], tab: 'results', advisory: fix[2] ? decoded(fix[2]) : null }
+  const old = OLD.exec(hash)
+  if (old) return { page: 'server', server: old[2], tab: old[1] as ServerTab, advisory: null }
+  const found = FOUND.exec(hash)
+  if (found) return { page: found[1] as 'overview' | 'checks', find: decoded(found[2] ?? '') ?? '' }
+  const plain = PLAIN.find((page) => hash === `#/${page}`)
+  return plain ? { page: plain } : { page: 'home' }
 }
 
 function hashOf(route: Route): string {
-  if (route.page === 'servers') return SERVERS
-  if (route.page === 'fix') return fixLink(route.server, route.advisory)
-  if (route.page === 'history') return `#/history/${route.server}`
-  if (route.page === 'collected') return `#/collected/${route.server}`
-  if (route.page === 'settings') return SETTINGS
-  if (route.page === 'users') return USERS
-  if (route.page === 'classifications') return CLASSIFICATIONS
-  if (route.page === 'checks') return CHECKS
-  if (route.page === 'suppressions') return SUPPRESSIONS
-  return route.conversation ? `#/c/${route.conversation}` : ''
+  switch (route.page) {
+    case 'home':
+      return ''
+    case 'chat':
+      return route.conversation ? `#/c/${route.conversation}` : NEW
+    case 'servers':
+      return `#/servers${route.state ? `?state=${route.state}` : ''}`
+    case 'server':
+      return route.advisory ? fixLink(route.server, route.advisory) : serverLink(route.server, route.tab)
+    case 'overview':
+    case 'checks':
+      return `#/${route.page}${route.find ? `/${encodeURIComponent(route.find)}` : ''}`
+    default:
+      return `#/${route.page}`
+  }
 }
 
-/**
- * The open page, kept in the address so reloading and going back work: #/c/<id> for a
- * conversation, #/servers for the servers, #/fix/<server>[/<advisory>] for its runbooks,
- * #/history/<server> for its scans, #/collected/<server> for what was last collected, #/settings for the settings, #/users for the users,
- * #/classifications for the classifications, #/checks for the checks, #/suppressions for the
- * suppressions, and nothing for a new conversation.
- */
+/** The open page, kept in the address so reloading, going back and sending a link work. */
 export function useRoute(): [Route, (route: Route) => void] {
   const [current, setCurrent] = useState(read)
 
   useEffect(() => {
     const changed = () => setCurrent(read())
     window.addEventListener('hashchange', changed)
-    return () => window.removeEventListener('hashchange', changed)
+    // Going back to the bare address changes no hash in some browsers.
+    window.addEventListener('popstate', changed)
+    return () => {
+      window.removeEventListener('hashchange', changed)
+      window.removeEventListener('popstate', changed)
+    }
   }, [])
 
   function go(route: Route) {

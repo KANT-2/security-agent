@@ -58,7 +58,7 @@ export function RunbookDetails({ server, advisory }: { server: string; advisory:
         </section>
       )}
       <p className="page-note">
-        {t('runbook.check')} <a href="#/servers">{t('runbook.toScan')}</a>
+        {t('runbook.check')}
       </p>
       <OtherServers advisory={advisory} others={others} notKnown={not_known} />
       <RunbookExplain server={server} advisory={advisory} />

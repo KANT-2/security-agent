@@ -39,9 +39,6 @@ afterEach(() => vi.unstubAllGlobals())
 it('registers a work account and shows only its public key (REM-01)', async () => {
   const fetch = show(NONE)
   const user = userEvent.setup()
-  // Nothing is asked of the server until the panel is opened.
-  expect(fetch).not.toHaveBeenCalled()
-  await user.click(screen.getByText('작업 계정', { selector: 'summary' }))
   await user.type(await screen.findByLabelText('작업 계정'), 'fixer')
   await user.type(screen.getByLabelText('키를 잠글 암호'), PASSPHRASE)
   await user.type(screen.getByLabelText('암호 다시 입력'), 'another passphrase')
@@ -63,7 +60,6 @@ it('removes a work account only after asking', async () => {
   const fetch = show(MADE)
   const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   const user = userEvent.setup()
-  await user.click(screen.getByText('작업 계정', { selector: 'summary' }))
   await user.click(await screen.findByRole('button', { name: '작업 계정 삭제' }))
   expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   confirm.mockResolvedValue(true)
@@ -79,8 +75,7 @@ it('starts a remediation conversation for this server, and opens it', async () =
   )
   vi.stubGlobal('fetch', fetch)
   const user = userEvent.setup()
-  await user.click(screen.getByText('작업 계정', { selector: 'summary' }))
-  await user.click(await screen.findByRole('button', { name: '조치 대화 시작' }))
+  await user.click(await screen.findByRole('button', { name: '대화로 고치기' }))
   await vi.waitFor(() => expect(window.location.hash).toBe('#/c/abc123'))
   const [, sent] = fetch.mock.calls.find(([path]) => path === '/api/chat/work')!
   expect(JSON.parse(String(sent?.body))).toEqual({ server: 'web1' })

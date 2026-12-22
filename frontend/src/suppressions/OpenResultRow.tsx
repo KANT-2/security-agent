@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { OpenResultSummary } from '../api/client'
 import { SeverityTag } from '../chat/SeverityTag'
+import { someNames } from '../common/someNames'
 import { LowerForm } from './LowerForm'
 import { SuppressForm } from './SuppressForm'
 
@@ -42,7 +43,7 @@ export function OpenResultRow({ result, onDecided }: Props) {
         )}
         <div>
           <dt>{t('suppressions.servers')}</dt>
-          <dd>{servers.join(', ')}</dd>
+          <dd>{someNames(servers)}</dd>
         </div>
       </dl>
       <details className="server-key" onToggle={(event) => setOpen(event.currentTarget.open)}>

@@ -1,19 +1,29 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { CheckSummary, ConnectionTest, ServerSummary } from '../api/client'
-import { ServersPage } from './ServersPage'
-import { askConfirm } from '../common/askConfirm'
-
-vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
+import type { CheckSummary, ServerStanding, ServerSummary } from '../api/client'
+import type { ServerState } from '../overview/serverState'
+import { SERVER_PAGE, ServersPage } from './ServersPage'
 
 const WEB1: ServerSummary = { name: 'web1', user: 'scan', address: '192.0.2.10', port: 22 }
 const HOST_KEY = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:abcdef', server_file: '/etc/ssh/ssh_host_ed25519_key.pub' }
-const CONNECTED: ConnectionTest = { server: 'web1', connected: true, system: 'Debian GNU/Linux 12 (bookworm)', kernel: '6.1.0-21-amd64' }
 const LINE = 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq/U0s+TnUq1Yk9zG1jWbqLzP7rB2h8kxQ4H vuln-agent'
 const COMMAND = `sudo -H -u scan sh -c 'umask 077; mkdir -p ~/.ssh; echo "${LINE}" >> ~/.ssh/authorized_keys'`
 const WEB2: ServerSummary = { name: 'web2', user: 'scan', address: '192.0.2.20', port: 2222, authorized_key: LINE }
+
+const JUDGED = '2026-12-22T01:00:00Z'
+const standing = (name: string, rest: Partial<ServerStanding> = {}): ServerStanding => ({
+  name,
+  judged_at: JUDGED,
+  to_fix: 0,
+  malicious: false,
+  severity: null,
+  unknowns: 0,
+  unreachable: false,
+  ...rest,
+})
+const STANDINGS = [standing('web1')]
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status })
@@ -27,8 +37,7 @@ function serve(servers: ServerSummary[], route: Route = () => undefined) {
     const response = route(path, init)
     if (response) return response
     if (path === '/api/servers' && !init?.method) return json(servers)
-    // No administrator has scanned a server unless a test says so (#209).
-    if (path.endsWith('/scan') && !init?.method) return json(null)
+    if (path === '/api/overview') return json({ servers: STANDINGS, packages: [], exploited_at: null })
     // No check is applied to all servers unless a test says so (SRV-04).
     if (path === '/api/checks/all-servers' && !init?.method) return json([])
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
@@ -41,15 +50,20 @@ function calls(fetch: ReturnType<typeof serve>, method: string, path: string) {
   return fetch.mock.calls.filter(([p, init]) => p === path && init?.method === method)
 }
 
-function show() {
+function show(state: ServerState | null = null) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ServersPage />
+      <ServersPage state={state} />
     </QueryClientProvider>,
   )
 }
 
 async function fill(user: ReturnType<typeof userEvent.setup>) {
+  // The form is open while there is no server, and one click away after that.
+  await screen.findByRole('heading', { level: 1 })
+  await waitFor(() => expect(screen.queryByText('서버 목록을 읽고 있습니다.')).toBeNull())
+  const open = screen.queryByRole('button', { name: '서버 등록' })
+  if (open) await user.click(open)
   await user.type(screen.getByLabelText('이름'), 'web2')
   await user.type(screen.getByLabelText('주소'), '192.0.2.20')
   await user.clear(screen.getByLabelText('포트'))
@@ -57,40 +71,8 @@ async function fill(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('점검 계정'), 'scan')
 }
 
-/** The panel with the public line of the key the agent made for a server. */
-function keyPanel(row: HTMLElement) {
-  return within(row).getByText('공개키').closest('details')!
-}
 
 afterEach(() => vi.unstubAllGlobals())
-
-it('lists the registered servers and tests the connection of one (SRV-01)', async () => {
-  serve([WEB1], (path, init) => (path === '/api/servers/web1/test' && init?.method === 'POST' ? json(CONNECTED) : undefined))
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  expect(row).toHaveTextContent('scan@192.0.2.10:22')
-
-  await user.click(within(row).getByRole('button', { name: '접속 시험' }))
-  expect(await within(row).findByRole('status')).toHaveTextContent('접속했습니다. Debian GNU/Linux 12 (bookworm), 커널 6.1.0-21-amd64')
-})
-
-it('shows a failed connection as an unknown result with its reason (CHK-04)', async () => {
-  const failed: ConnectionTest = {
-    server: 'web1',
-    connected: false,
-    reason: 'host key mismatch',
-    detail: 'the server presented a host key other than the registered one',
-  }
-  serve([WEB1], (path) => (path === '/api/servers/web1/test' ? json(failed) : undefined))
-  const user = userEvent.setup()
-  show()
-  await user.click(await screen.findByRole('button', { name: '접속 시험' }))
-  const result = await screen.findByRole('status')
-  expect(result).toHaveTextContent('접속하지 못했습니다. 확인 불가 (호스트 키 불일치)')
-  expect(result).toHaveTextContent('the server presented a host key other than the registered one')
-  expect(result).toHaveClass('server-result-unknown')
-})
 
 it('registers a server only after its fingerprint is compared, then shows the key to authorize (SRV-02, #115)', async () => {
   const servers = [WEB1]
@@ -100,7 +82,6 @@ it('registers a server only after its fingerprint is compared, then shows the ke
       servers.push(WEB2)
       return json(WEB2, 201)
     }
-    if (path === '/api/servers/web2/test') return json({ ...CONNECTED, server: 'web2' })
   })
   const user = userEvent.setup()
   show()
@@ -124,7 +105,7 @@ it('registers a server only after its fingerprint is compared, then shows the ke
   })
 
   await user.click(within(card).getByRole('button', { name: '같습니다. 등록' }))
-  const row = await screen.findByRole('listitem', { name: 'web2' })
+  const panel = await screen.findByRole('region', { name: '공개키' })
   const [, saved] = calls(fetch, 'POST', '/api/servers')[0]
   expect(JSON.parse(saved!.body as string)).toEqual({
     name: 'web2',
@@ -137,36 +118,11 @@ it('registers a server only after its fingerprint is compared, then shows the ke
   expect(screen.getByLabelText('이름')).toHaveValue('')
 
   // The key cannot log in until it is authorized, so it is shown and nothing is tested yet.
-  const panel = keyPanel(row)
-  expect(panel).toHaveAttribute('open')
   expect(within(panel).getByText(LINE)).toBeVisible()
   expect(within(panel).getByText(COMMAND)).toBeVisible()
   expect(calls(fetch, 'POST', '/api/servers/web2/test')).toHaveLength(0)
-  expect(within(row).queryByRole('status')).toBeNull()
-
-  await user.click(within(row).getByRole('button', { name: '접속 시험' }))
-  expect(await within(row).findByRole('status')).toHaveTextContent('접속했습니다.')
-})
-
-it('keeps the key of a registered server at hand, and none for a key given by path (#115)', async () => {
-  serve([WEB1, WEB2])
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web2' })
-  const panel = keyPanel(row)
-  expect(panel).not.toHaveAttribute('open')
-  expect(within(panel).getByText(LINE)).not.toBeVisible()
-
-  await user.click(within(panel).getByText('공개키'))
-  expect(within(panel).getByText(LINE)).toBeVisible()
-  await user.click(within(panel).getByRole('button', { name: '명령 복사' }))
-  expect(await navigator.clipboard.readText()).toBe(COMMAND)
-  expect(within(panel).getByRole('button', { name: '복사했습니다' })).toBeInTheDocument()
-  await user.click(within(panel).getByRole('button', { name: '공개키 줄 복사' }))
-  expect(await navigator.clipboard.readText()).toBe(LINE)
-
-  // The command line registered web1 with a key of its own: it has no line to show.
-  expect(within(screen.getByRole('listitem', { name: 'web1' })).queryByText('공개키')).toBeNull()
+  expect(screen.getByRole('link', { name: '접속 시험하러 가기' })).toHaveAttribute('href', '#/servers/web2/settings')
+  expect(screen.getByRole('link', { name: 'web2' })).toHaveAttribute('href', '#/servers/web2')
 })
 
 it('saves nothing when the fingerprint is not the server’s', async () => {
@@ -314,208 +270,60 @@ it('says when the checks to ask about could not be read, and reads them again', 
   expect(await screen.findByRole('article', { name: 'web2에 적용할 점검' })).toBeInTheDocument()
 })
 
-it('removes a server after asking', async () => {
-  const servers = [WEB1]
-  const fetch = serve(servers, (path, init) => {
-    if (path === '/api/servers/web1' && init?.method === 'DELETE') {
-      servers.pop()
-      return new Response(null, { status: 204 })
-    }
-  })
-  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
-  const user = userEvent.setup()
-  show()
-  await user.click(await screen.findByRole('button', { name: 'web1 등록 삭제' }))
-  expect(confirm).toHaveBeenCalledWith('“web1” 서버의 등록을 지울까요? 이 서버에만 적용한 점검 활성화도 함께 지워집니다.', expect.any(String))
-  expect(calls(fetch, 'DELETE', '/api/servers/web1')).toHaveLength(0)
+const names = () => screen.getAllByRole('rowheader').map((cell) => cell.textContent)
 
-  confirm.mockResolvedValue(true)
-  await user.click(screen.getByRole('button', { name: 'web1 등록 삭제' }))
-  expect(await screen.findByText('아직 등록된 서버가 없습니다. 아래에서 등록하세요.')).toBeInTheDocument()
-  expect(calls(fetch, 'DELETE', '/api/servers/web1')).toHaveLength(1)
+it('tells where each server stands, never a server nobody judged as fine (CHK-04)', async () => {
+  serve(['web1', 'db1', 'db2', 'mail1', 'new1'].map((name) => ({ ...WEB1, name })), (path) =>
+    path === '/api/overview'
+      ? json({
+          servers: [
+            standing('web1', { to_fix: 6, severity: 'critical', unknowns: 2 }),
+            standing('db1', { to_fix: 1, severity: 'low' }),
+            standing('db2'),
+            standing('mail1', { judged_at: null }),
+          ],
+          packages: [],
+          exploited_at: null,
+        })
+      : undefined,
+  )
+  show()
+  expect(await screen.findByRole('row', { name: /^web1 매우 높음 6개 2개/ })).toBeInTheDocument()
+  expect(screen.getByRole('row', { name: /^db2 없음 없음/ })).toBeInTheDocument()
+  // One registered since the counting has no standing at all.
+  for (const name of ['mail1', 'new1']) expect(screen.getByRole('row', { name: `${name} 점검한 적 없음 - -` })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '확인 못 함 2' }))
+  expect(names()).toEqual(['mail1', 'new1'])
+  await userEvent.click(screen.getByRole('button', { name: '보통까지 1' }))
+  expect(names()).toEqual(['db1'])
 })
 
-it('puts nothing but what the agent wrote in a command to paste as root (#115)', async () => {
-  const odd: ServerSummary = { ...WEB2, user: "scan'; rm -rf / #" }
-  const line = `${LINE.slice(0, -' vuln-agent'.length)} $(id)`
-  serve([odd, { ...WEB2, name: 'web3', authorized_key: line }])
+it('finds a server among hundreds, a page at a time', async () => {
+  serve(Array.from({ length: 45 }, (_, n) => ({ ...WEB1, name: `web-${n}` })))
   show()
-  for (const [name, shown] of [['web2', LINE], ['web3', line]]) {
-    const panel = keyPanel(await screen.findByRole('listitem', { name }))
-    expect(within(panel).getByText(shown)).toBeInTheDocument()
-    expect(within(panel).queryByText(/sudo/)).toBeNull()
-    expect(within(panel).queryByRole('button', { name: '명령 복사' })).toBeNull()
-  }
+  await waitFor(() => expect(names()).toHaveLength(SERVER_PAGE))
+  expect(screen.getByText('45개 중 1-20')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  await userEvent.click(screen.getByRole('button', { name: '다음' }))
+  expect(names()).toHaveLength(5)
+  expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
+  // Looking for something starts at its first page.
+  await userEvent.type(screen.getByRole('searchbox', { name: '서버 이름으로 찾기' }), 'web-44')
+  expect(names()).toEqual(['web-44'])
 })
 
-it('shows what comes from servers as text (SEC-06)', async () => {
-  const odd: ServerSummary = { name: '<b>web1</b>', user: '<i>scan</i>', address: 'x', port: 22 }
-  const system = '<img src=x onerror=alert(1)>'
-  serve([odd], (path) => (path.endsWith('/test') ? json({ ...CONNECTED, system }) : undefined))
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: '<b>web1</b>' })
-  await user.click(within(row).getByRole('button', { name: '접속 시험' }))
-  expect(await within(row).findByRole('status')).toHaveTextContent(system)
-  expect(document.querySelector('.page b, .page i, .page img')).toBeNull()
+it('opens with the servers a link asked for', async () => {
+  serve([WEB1, WEB2], (path) =>
+    path === '/api/overview' ? json({ servers: [standing('web1', { unreachable: true }), standing('web2')], packages: [], exploited_at: null }) : undefined,
+  )
+  show('unknown')
+  expect(await screen.findByText('접속 안 됨')).toBeInTheDocument()
+  expect(names()).toEqual(['web1'])
 })
 
-const FILE = '/etc/sudoers.d/vuln-agent-read'
-const RULES = '# What the check account of web1 may run as root for vuln-agent (SRV-05).\nDefaults:scan !requiretty\nscan ALL=(root) NOPASSWD: /usr/sbin/sshd -T\n'
-const SUDO_RULES = { server: 'web1', file: FILE, rules: RULES }
-
-/** The panel with the sudo rules of a server. */
-function sudoPanel(row: HTMLElement) {
-  return within(row).getByText('sudo 규칙').closest('details')!
-}
-
-it('shows the sudo rules only when asked, for the administrator to put on the server (SRV-05)', async () => {
-  const fetch = serve([WEB1], (path) => (path === '/api/servers/web1/sudo-rules' ? json(SUDO_RULES) : undefined))
-  const user = userEvent.setup()
+it('still lists the servers when where they stand cannot be read', async () => {
+  serve([WEB1], (path) => (path === '/api/overview' ? json({ detail: 'x' }, 503) : undefined))
   show()
-  const panel = sudoPanel(await screen.findByRole('listitem', { name: 'web1' }))
-  expect(panel).not.toHaveAttribute('open')
-  expect(fetch.mock.calls.filter(([path]) => path === '/api/servers/web1/sudo-rules')).toHaveLength(0)
-
-  await user.click(within(panel).getByText('sudo 규칙'))
-  const rules = await within(panel).findByText(/may run as root for vuln-agent/)
-  expect(rules.textContent).toBe(RULES)
-  expect(within(panel).getByText(`visudo -f ${FILE}`)).toBeInTheDocument()
-  await user.click(within(panel).getByRole('button', { name: '규칙 복사' }))
-  expect(await navigator.clipboard.readText()).toBe(RULES)
-  await user.click(within(panel).getByRole('button', { name: '명령 복사' }))
-  expect(await navigator.clipboard.readText()).toBe(`visudo -f ${FILE}`)
-  // Nothing is installed: no script for the server to run.
-  expect(panel).not.toHaveTextContent('#!/bin/sh')
-})
-
-it('lets scheduled scans read sshd records only with always or deny (SRV-05, CHK-06)', async () => {
-  const servers: ServerSummary[] = [{ ...WEB1, sshd_logins: null }]
-  const fetch = serve(servers, (path, init) => {
-    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
-    if (path === '/api/servers/web1/sshd-logins' && init?.method === 'POST') {
-      const { decision } = JSON.parse(String(init.body))
-      servers[0] = { ...servers[0], sshd_logins: decision }
-      return json({ server: 'web1', fact: 'sshd logins', path: 'sshd authentication log', decision })
-    }
-  })
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  expect(within(row).getByText('sshd 기록: 정하지 않음')).toBeInTheDocument()
-  const panel = sudoPanel(row)
-  await user.click(within(panel).getByText('sudo 규칙'))
-  const sshd = within(panel).getByRole('region', { name: '정기 점검에서 sshd 인증 기록 읽기' })
-  expect(sshd).toHaveTextContent('정하지 않았습니다. 정기 점검마다 이 서버를 다시 수집합니다.')
-  expect(within(sshd).queryByRole('button', { name: '이번만' })).toBeNull()
-
-  await user.click(within(sshd).getByRole('button', { name: '계속 허용' }))
-  expect(await within(sshd).findByText(/계속 허용했습니다/)).toBeInTheDocument()
-  expect(within(sshd).getByRole('button', { name: '계속 허용' })).toHaveAttribute('aria-pressed', 'true')
-  expect(within(row).getByText('sshd 기록: 계속 허용')).toBeInTheDocument()
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')).toHaveLength(1)
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')[0][1]?.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
-})
-
-it('says why a decision on sshd records was not saved', async () => {
-  serve([WEB1], (path) => {
-    if (path === '/api/servers/web1/sudo-rules') return json({ detail: 'The user of web1 cannot be named in a sudo rule' }, 400)
-    if (path === '/api/servers/web1/sshd-logins') return json({ detail: 'Service unavailable' }, 503)
-  })
-  const user = userEvent.setup()
-  show()
-  const panel = sudoPanel(await screen.findByRole('listitem', { name: 'web1' }))
-  await user.click(within(panel).getByText('sudo 규칙'))
-  expect(await within(panel).findByRole('alert')).toHaveTextContent('규칙을 받지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 400: The user of web1 cannot be named in a sudo rule')
-  const sshd = within(panel).getByRole('region', { name: '정기 점검에서 sshd 인증 기록 읽기' })
-  await user.click(within(sshd).getByRole('button', { name: '거부' }))
-  expect(await within(sshd).findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 503: Service unavailable')
-})
-
-it('lets every scan read the packages of containers with one decision (CHK-07, SRV-05)', async () => {
-  const servers: ServerSummary[] = [{ ...WEB1, sshd_settings: 'always', containers: null }]
-  const fetch = serve(servers, (path, init) => {
-    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
-    if (path === '/api/servers/web1/containers' && init?.method === 'POST') {
-      const { decision } = JSON.parse(String(init.body))
-      servers[0] = { ...servers[0], containers: decision }
-      return json({ server: 'web1', fact: 'containers', path: 'package lists of running containers', decision })
-    }
-  })
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  const panel = sudoPanel(row)
-  await user.click(within(panel).getByText('sudo 규칙'))
-  const containers = within(panel).getByRole('region', { name: '컨테이너 안의 패키지 읽기' })
-  expect(containers).toHaveTextContent('정하지 않았습니다. 컨테이너는 점검하지 않은 것으로 보고합니다.')
-  await user.click(within(containers).getByRole('button', { name: '계속 허용' }))
-  expect(await within(containers).findByText(/계속 허용했습니다/)).toBeInTheDocument()
-  expect(within(row).getByText('컨테이너: 계속 허용')).toBeInTheDocument()
-  expect(calls(fetch, 'POST', '/api/servers/web1/containers')).toHaveLength(1)
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(0)
-})
-
-it('lets every scan look for library names as root with one decision (VUL-03, SRV-05)', async () => {
-  const servers: ServerSummary[] = [{ ...WEB1, sshd_settings: 'always', libraries: null }]
-  const fetch = serve(servers, (path, init) => {
-    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
-    if (path === '/api/servers/web1/libraries' && init?.method === 'POST') {
-      const { decision } = JSON.parse(String(init.body))
-      servers[0] = { ...servers[0], libraries: decision }
-      return json({ server: 'web1', fact: 'library names', path: 'names', decision })
-    }
-  })
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  const panel = sudoPanel(row)
-  await user.click(within(panel).getByText('sudo 규칙'))
-  const libraries = within(panel).getByRole('region', { name: '읽지 못하는 폴더에서 라이브러리 찾기' })
-  expect(libraries).toHaveTextContent('정하지 않았습니다. 읽지 못한 폴더는 확인 불가로 보고합니다.')
-  await user.click(within(libraries).getByRole('button', { name: '계속 허용' }))
-  expect(await within(libraries).findByText(/계속 허용했습니다/)).toBeInTheDocument()
-  expect(within(row).getByText('라이브러리: 계속 허용')).toBeInTheDocument()
-  expect(calls(fetch, 'POST', '/api/servers/web1/libraries')).toHaveLength(1)
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(0)
-})
-
-it('lets every scan read sshd settings with one decision, always or deny (CHK-01, SRV-05)', async () => {
-  const servers: ServerSummary[] = [{ ...WEB1, sshd_logins: 'always', sshd_settings: null }]
-  const fetch = serve(servers, (path, init) => {
-    if (path === '/api/servers/web1/sudo-rules') return json(SUDO_RULES)
-    if (path === '/api/servers/web1/sshd-settings' && init?.method === 'POST') {
-      const { decision } = JSON.parse(String(init.body))
-      servers[0] = { ...servers[0], sshd_settings: decision }
-      return json({ server: 'web1', fact: 'sshd settings', path: 'sshd -T', decision })
-    }
-  })
-  const user = userEvent.setup()
-  show()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  expect(within(row).getByText('sshd 기록: 계속 허용')).toBeInTheDocument()
-  expect(within(row).getByText('sshd 설정: 정하지 않음')).toBeInTheDocument()
-  const panel = sudoPanel(row)
-  await user.click(within(panel).getByText('sudo 규칙'))
-  const settings = within(panel).getByRole('region', { name: 'sshd 설정 읽기' })
-  expect(settings).toHaveTextContent('정하지 않았습니다. sshd 설정은 확인 불가 (root 필요)로 보고합니다.')
-  expect(within(settings).queryByRole('button', { name: '이번만' })).toBeNull()
-
-  await user.click(within(settings).getByRole('button', { name: '거부' }))
-  expect(await within(settings).findByText(/거부했습니다/)).toBeInTheDocument()
-  expect(within(row).getByText('sshd 설정: 거부')).toBeInTheDocument()
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')).toHaveLength(1)
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-settings')[0][1]?.headers).toMatchObject({ 'X-Vuln-Agent': '1' })
-  // The other decision is not touched.
-  expect(calls(fetch, 'POST', '/api/servers/web1/sshd-logins')).toHaveLength(0)
-  expect(within(row).getByText('sshd 기록: 계속 허용')).toBeInTheDocument()
-})
-
-it('leads from a server to fixing it, and from the list to the form below it', async () => {
-  serve([WEB1])
-  const user = userEvent.setup()
-  show()
-  expect(await screen.findByRole('link', { name: 'web1 조치' })).toHaveAttribute('href', '#/fix/web1')
-  await user.click(screen.getByRole('button', { name: '서버 등록' }))
-  expect(screen.getByLabelText('이름')).toHaveFocus()
+  expect(await screen.findByRole('alert')).toHaveTextContent('서버의 상태를 읽지 못했습니다.')
+  expect(names()).toEqual(['web1'])
 })

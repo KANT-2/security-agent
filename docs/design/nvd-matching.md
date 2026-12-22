@@ -45,7 +45,7 @@ NVD는 CVE마다 영향받는 제품을 CPE로 적는다. 예를 들어 `cpe:2.3
 - 문구가 없거나 `17rc1`, `1.1.1k`처럼 NVD의 범위와 비교할 수 없는 버전이면 "Not checked"에 "programs without a version that can be compared"로 남긴다. 읽을 권한이 없으면 `확인 불가 (permission denied)`다.
 - 발견의 위치는 파일의 경로다. 한 설치의 여러 파일(`php`와 `php-fpm`)은 하나로 본다.
 - 대조한 프로그램은 "software outside package managers" 목록에서 빠진다. 다른 앱의 폴더 안에 든 프로그램이면 그 폴더는 목록에 남는다. 앱 자체는 점검하지 않았기 때문이다.
-- 진짜 NVD 자료(25만여 건)로 옛 버전과 새 버전을 하나씩 맞춰 보았다. Node.js 24.22.1과 OpenSSL 3.5.9는 0건, Node.js 18.17.0은 16건이었다. PHP는 버전 범위가 없는 CVE-2007-3205가 늘 나온다. 이런 기록은 **결과 무시**로 숨긴다.
+- 진짜 NVD 자료(25만여 건)로 옛 버전과 새 버전을 하나씩 맞춰 보았다. Node.js 24.22.1과 OpenSSL 3.5.9는 0건, Node.js 18.17.0은 16건이었다. PHP는 버전 범위가 없는 CVE-2007-3205가 늘 나온다. 이런 기록은 서버의 결과에서 **무시**한다.
 - 표에 없는 프로그램(Redis, HAProxy, JDK, Oracle MySQL, `/opt`의 상용 프로그램 등)은 지금처럼 "Not checked"다. Redis와 HAProxy는 버전이 다른 글과 떨어져 적혀 있어 확실히 가려낼 문구가 없다. Go와 Rust 프로그램은 [이미 읽는다](advisories.md#언어별-라이브러리).
 
 ## 이름을 CPE로
@@ -267,7 +267,7 @@ CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CP
 
 2단계에서는 분류가 OSV 기록만 읽어서, NVD 발견은 분류에서 조용히 빠졌다(보고서와 알림에는 나왔다). #108 댓글로 방법을 여쭙고 시작했다 (2026-12-21).
 
-- **기록:** 분류할 취약점은 `AdvisoryEvent.from_reports`가 고르고, 발견마다 `pick_record`로 기록을 찾는다. 둘에 선택 인자 `nvd: NvdStore | None`을 더했다. ecosystem이 `NVD`인 발견은 `NvdStore.get`으로 CVE 번호의 기록을 읽는다. 분류 명령(`ClassificationJob`)과 관리자의 **분류** 화면이 같은 저장소를 넘겨, 둘이 같은 기록으로 같은 질문을 만든다.
+- **기록:** 분류할 취약점은 `AdvisoryEvent.from_reports`가 고르고, 발견마다 `pick_record`로 기록을 찾는다. 둘에 선택 인자 `nvd: NvdStore | None`을 더했다. ecosystem이 `NVD`인 발견은 `NvdStore.get`으로 CVE 번호의 기록을 읽는다. 분류 명령(`ClassificationJob`)과 관리자의 **새 취약점 검토** 화면이 같은 저장소를 넘겨, 둘이 같은 기록으로 같은 질문을 만든다.
 - **분류용 기록(`nvd_advisory`):** 번호는 CVE 번호, 별칭은 없다. ecosystem은 `NVD`, 패키지는 보고서의 패키지 이름(예: `nginx`)이고 NVD의 제품 이름이 아니다. 요약은 NVD의 영어 설명, 공개 시각은 NVD의 `published`다. NVD는 시간대 없이 UTC로 쓰므로 UTC로 읽고, 읽을 수 없으면 공개 시각이 없는 것으로 본다(새 것이 아니다).
 - **모델로 가는 것:** 지금처럼 번호, 별칭, ecosystem, 패키지, 요약만 간다. CPE와 버전 범위, 서버 이름과 판은 가지 않는다 (SEC-04). 설명은 OSV 요약과 같은 외부 입력으로 다룬다 (SEC-06).
 - **새 것과 KEV:** OSV와 같다. 공개 시각이 `VULN_AGENT_NEW_SINCE`보다 뒤면 새 것, CVE 번호가 KEV 목록에 있으면 KEV다.

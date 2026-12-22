@@ -147,7 +147,7 @@ it('cannot be applied until the comparison and the examples are on the screen', 
   expect(await screen.findByText(/점검 정보를 읽지 못해 아직 적용할 수 없습니다/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeDisabled()
   expect(await screen.findByRole('button', { name: 'web1에 적용' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '적용하지 않기' })).toBeEnabled()
 })
 
 it('cannot be applied until its verdict on a server is seen (SRV-04)', async () => {

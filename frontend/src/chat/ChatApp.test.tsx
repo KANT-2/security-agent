@@ -96,6 +96,7 @@ function serve(route: Route, { models = MODELS, conversations = [] as object[] }
     const response = route(path, init)
     if (response) return response
     if (path === '/api/models') return json(models)
+    if (path === '/api/overview') return json({ servers: [], packages: [], exploited_at: null })
     if (path === '/api/servers') return json([{ name: 'web1', user: 'scan', address: 'x', port: 22 }])
     if (path.endsWith('/trials')) return json({ needed: false, trials: [trial('web1')] })
     if (path === '/api/chat' && init?.method === 'POST') return json({ id: 'new' })
@@ -129,7 +130,7 @@ async function start(message = 'Go') {
   return user
 }
 
-beforeEach(() => window.history.replaceState(null, '', '/'))
+beforeEach(() => window.history.replaceState(null, '', '/#/new'))
 afterEach(() => vi.unstubAllGlobals())
 
 it('offers models with their marks, grouped by provider, without asking for a provider first', async () => {
@@ -578,7 +579,7 @@ it('continues only after every request is settled, with the answers to the quest
   expect(screen.getByText('답: web1, mail1')).toBeInTheDocument()
   expect(fetch.mock.calls.some(([path]) => path.endsWith('/resume'))).toBe(false)
 
-  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  await user.click(screen.getByRole('button', { name: '적용하지 않기' }))
   expect(await screen.findByText('Collecting')).toBeInTheDocument()
   expect(sent(fetch, '/resume').body.answers).toEqual({ q1: ['web1', 'mail1'] })
 })
@@ -670,7 +671,7 @@ it('opens the servers from the sidebar and keeps them in the address', async () 
   const user = userEvent.setup()
   show()
   await user.click(screen.getByRole('button', { name: '서버' }))
-  expect(await screen.findByRole('listitem', { name: 'web1' })).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'web1' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 1, name: '서버' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '서버' })).toHaveAttribute('aria-current', 'page')
   expect(window.location.hash).toBe('#/servers')
@@ -678,12 +679,11 @@ it('opens the servers from the sidebar and keeps them in the address', async () 
 
   await user.click(screen.getByRole('button', { name: '새 대화' }))
   expect(await screen.findByRole('heading', { name: '무엇을 점검할까요?' })).toBeInTheDocument()
-  expect(window.location.hash).toBe('')
+  expect(window.location.hash).toBe('#/new')
 })
 
 it('points to the servers when none is registered', async () => {
   serve((path) => (path === '/api/servers' ? json([]) : undefined))
-  window.history.replaceState(null, '', '/')
   show()
   const link = await screen.findByRole('link', { name: '서버 화면' })
   expect(link).toHaveAttribute('href', '#/servers')
@@ -767,7 +767,7 @@ it('counts what waits for the administrator beside the pages, and names the tab 
   show()
   expect(await screen.findByRole('button', { name: /^사용자 ?2건 대기$/ })).toBeInTheDocument()
   // Nothing waits there: no zero.
-  expect(screen.getByRole('button', { name: '점검' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '점검 규칙' })).toBeInTheDocument()
   expect(document.title).toBe('vuln-agent')
   await user.click(screen.getByRole('button', { name: '서버' }))
   expect(document.title).toBe('서버 - vuln-agent')

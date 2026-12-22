@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ServerScanView, ServerSummary } from '../api/client'
-import { ServersPage } from './ServersPage'
+import { ServerPage } from './ServerPage'
 
 const WEB1: ServerSummary = { name: 'web1', user: 'scan', address: '192.0.2.10', port: 22 }
 const AT = '2026-12-22T03:00:00Z'
@@ -40,13 +40,16 @@ function show(scans: (ServerScanView | null)[], post: () => Response = () => jso
       if (init?.method === 'POST') return post()
       return json(scans.length > 1 ? scans.shift() : scans[0])
     }
+    if (path === '/api/servers/web1/results') return json({ judged_at: null, report: null })
+    if (path === '/api/servers/web1/fixes') return json({ packages: [], unsettled: null })
+    if (path === '/api/servers/web1/work-account') return json({ user: null, authorized_key: null, unlocked: false })
     if (path.startsWith('/api/servers/web1/root/')) return json({})
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)
   })
   vi.stubGlobal('fetch', fetch)
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ServersPage />
+      <ServerPage server="web1" tab="results" />
     </QueryClientProvider>,
   )
   return fetch
@@ -57,25 +60,18 @@ const starts = (fetch: ReturnType<typeof show>) =>
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('starts a scan, follows it and shows what code found (#209)', async () => {
+it('starts a scan, follows it and reads what it found (#209)', async () => {
   const fetch = show([null, FINISHED])
   const user = userEvent.setup()
-  const row = await screen.findByRole('listitem', { name: 'web1' })
-  await user.click(within(row).getByRole('button', { name: '지금 점검' }))
-  expect(await within(row).findByRole('status')).toHaveTextContent('서버에서 항목을 수집하고 있습니다.')
-  expect(within(row).getByRole('button', { name: '점검하는 중' })).toBeDisabled()
+  await user.click(await screen.findByRole('button', { name: '지금 점검' }))
+  expect(await screen.findByText('서버에서 항목을 수집하고 있습니다.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '점검하는 중' })).toBeDisabled()
   expect(starts(fetch)).toHaveLength(1)
 
-  expect(await within(row).findByText(/점검 끝남/, {}, { timeout: 4000 })).toHaveTextContent('kim')
-  const found = within(row).getByText('찾은 것').closest('details')
-  expect(found).toHaveAttribute('open')
-  expect(found).toHaveTextContent('telnet_open')
-  expect(within(row).getByRole('button', { name: '지금 점검' })).toBeEnabled()
-})
-
-it('keeps an earlier result folded', async () => {
-  show([FINISHED])
-  expect((await screen.findByText('찾은 것')).closest('details')).not.toHaveAttribute('open')
+  expect(await screen.findByText(/점검 끝남/, {}, { timeout: 4000 })).toHaveTextContent('kim')
+  // What it found is read again with the results of the server.
+  await vi.waitFor(() => expect(fetch.mock.calls.filter(([path]) => path === '/api/servers/web1/fixes')).toHaveLength(2))
+  expect(screen.getByRole('button', { name: '지금 점검' })).toBeEnabled()
 })
 
 it('says why a scan could not start', async () => {
@@ -92,13 +88,7 @@ it('never shows a failed scan or one without an end as finished (CHK-04)', async
 
 it('says that a scan has no recorded end', async () => {
   show([{ state: 'lost', started_at: AT, root_files: [] }])
-  expect(await screen.findByRole('status')).toHaveTextContent('점검이 끝난 기록이 없습니다')
-})
-
-it('says that the details are gone once the web server was started again', async () => {
-  show([{ ...FINISHED, report: null }])
-  expect(await screen.findByText(/찾은 것은 이력에서 보세요/)).toBeInTheDocument()
-  expect(screen.queryByText('찾은 것')).toBeNull()
+  expect(await screen.findByText(/점검이 끝난 기록이 없습니다/)).toBeInTheDocument()
 })
 
 it('saves decisions on files that need root, then scans again (SRV-05)', async () => {

@@ -1,9 +1,10 @@
 import type { TFunction } from 'i18next'
-import { BellOff, CircleUserRound, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users, Wrench } from 'lucide-react'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BellOff, CircleUserRound, FileCheck, LayoutDashboard, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users, Wrench } from 'lucide-react'
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Problem } from '../common/Problem'
 import { Logo } from './Logo'
+import { serverLink } from './useRoute'
 
 /** How many conversations the list shows at first, and adds as the user scrolls down. */
 export const LIST_PAGE = 100
@@ -17,6 +18,23 @@ export interface ListedConversation {
   workServer?: string | null
 }
 
+const ICONS = {
+  overview: LayoutDashboard,
+  servers: Server,
+  classifications: ListChecks,
+  checks: FileCheck,
+  suppressions: BellOff,
+  users: Users,
+  settings: Settings,
+}
+
+/** A page the menu leads to. */
+export type MenuPage = keyof typeof ICONS
+
+/** What is looked at every day, and below it what is decided now and then. */
+const FIRST = ['overview', 'servers'] as const
+const MANAGED = ['classifications', 'checks', 'suppressions', 'users'] as const
+
 interface Props {
   conversations: ListedConversation[]
   /** The main conversation, where scheduled scans post results (WEB-02), if there is one. */
@@ -24,29 +42,18 @@ interface Props {
   onMain?: () => void
   loading?: boolean
   current: string | null
-  /** Whether the servers page is open. */
-  serversOpen: boolean
-  /** Whether the settings page is open. */
-  settingsOpen?: boolean
-  onSettings?: () => void
-  /** Whether the users page is open. */
-  usersOpen?: boolean
-  /** The users page, for administrators only. */
-  onUsers?: () => void
-  /** Whether the classifications page is open. */
-  classificationsOpen?: boolean
-  /** The classifications page, for administrators only (AGT-05). */
-  onClassifications?: () => void
-  /** Whether the checks page is open. */
-  checksOpen?: boolean
-  /** The checks page, for administrators only (SRV-04). */
-  onChecks?: () => void
-  /** Whether the suppressions page is open. */
-  suppressionsOpen?: boolean
-  /** The suppressions page, for administrators only (AGT-04). */
-  onSuppressions?: () => void
-  /** How many sign-ups and drafts of checks wait for the administrator. */
-  waiting?: { users: number; checks: number }
+  /** The page that is open, when it is not a conversation. */
+  page: MenuPage | null
+  /** The administrators' pages, and settings for everyone. */
+  onPage: (page: MenuPage) => void
+  /** Whether the administrators' pages are listed. */
+  admin?: boolean
+  /** Goes to something by its name. */
+  finder?: ReactNode
+  /** The servers opened last. */
+  recent?: string[]
+  /** How many things on a page wait for the administrator. */
+  waiting?: Partial<Record<MenuPage, number>>
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
@@ -55,8 +62,6 @@ interface Props {
   /** Reads them again. */
   onReload?: () => unknown
   onNew: () => void
-  /** The servers page, for administrators only. */
-  onServers?: () => void
   onOpen: (id: string) => void
   onDelete: (id: string, title: string) => void
   onClose: () => void
@@ -68,7 +73,7 @@ interface Props {
  * list is drawn again each frame; only the rows that changed are.
  */
 export function Sidebar(props: Props) {
-  const { conversations, current, serversOpen, failed, onNew, onServers, onClose } = props
+  const { conversations, current, page, admin = false, recent = [], failed, onNew, onClose } = props
   const { t } = useTranslation()
   // The same handlers on every render, calling the latest ones, so unchanged rows are skipped.
   const latest = useRef(props)
@@ -93,7 +98,6 @@ export function Sidebar(props: Props) {
     observer.observe(target)
     return () => observer.disconnect()
   }, [limit, more])
-  const pages = !!(onServers || props.onUsers || props.onClassifications || props.onChecks || props.onSuppressions)
   return (
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <div className="sidebar-top">
@@ -105,8 +109,9 @@ export function Sidebar(props: Props) {
           <PanelLeftClose size={18} aria-hidden="true" />
         </button>
       </div>
-      {/* The main conversation first if there is one, as before, then the one main action. */}
-      <div className="sidebar-start">
+      {props.finder}
+      <div className="sidebar-pages">
+        {admin && <Items pages={FIRST} {...props} />}
         {props.main && (
           <button
             type="button"
@@ -119,59 +124,32 @@ export function Sidebar(props: Props) {
             {props.main.unread && <span className="main-unread" role="status" aria-label={t('main.unread')} />}
           </button>
         )}
-        <button type="button" className="new-chat new-chat-primary" onClick={onNew}>
+        {admin && (
+          <>
+            <h2>{t('sidebar.manage')}</h2>
+            <Items pages={MANAGED} {...props} />
+          </>
+        )}
+      </div>
+      <nav className="conversations" aria-label={t('sidebar.conversations')}>
+        {recent.length > 0 && (
+          <section>
+            <h2>{t('sidebar.recentServers')}</h2>
+            <ul>
+              {recent.map((name) => (
+                <li key={name} className="conversation">
+                  <a href={serverLink(name)}>
+                    <span className="conversation-title">{name}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <button type="button" className="new-chat new-chat-primary" aria-current={!page && !current ? 'page' : undefined} onClick={onNew}>
           <SquarePen size={17} aria-hidden="true" />
           {t('sidebar.newChat')}
         </button>
-      </div>
-      {/* The administrator's pages, a small group of their own. */}
-      {pages && (
-        <div className="sidebar-pages">
-          {onServers && (
-            <button type="button" className="new-chat" aria-current={serversOpen ? 'page' : undefined} onClick={onServers}>
-              <Server size={16} aria-hidden="true" />
-              {t('sidebar.servers')}
-            </button>
-          )}
-          {props.onUsers && (
-            <button type="button" className="new-chat" aria-current={props.usersOpen ? 'page' : undefined} onClick={props.onUsers}>
-              <Users size={16} aria-hidden="true" />
-              {t('sidebar.users')}
-              <Waiting count={props.waiting?.users} />
-            </button>
-          )}
-          {props.onClassifications && (
-            <button
-              type="button"
-              className="new-chat"
-              aria-current={props.classificationsOpen ? 'page' : undefined}
-              onClick={props.onClassifications}
-            >
-              <ListChecks size={16} aria-hidden="true" />
-              {t('sidebar.classifications')}
-            </button>
-          )}
-          {props.onChecks && (
-            <button type="button" className="new-chat" aria-current={props.checksOpen ? 'page' : undefined} onClick={props.onChecks}>
-              <FileCheck size={16} aria-hidden="true" />
-              {t('sidebar.checks')}
-              <Waiting count={props.waiting?.checks} />
-            </button>
-          )}
-          {props.onSuppressions && (
-            <button
-              type="button"
-              className="new-chat"
-              aria-current={props.suppressionsOpen ? 'page' : undefined}
-              onClick={props.onSuppressions}
-            >
-              <BellOff size={16} aria-hidden="true" />
-              {t('sidebar.suppressions')}
-            </button>
-          )}
-        </div>
-      )}
-      <nav className="conversations" aria-label={t('sidebar.conversations')}>
         {groups(conversations.slice(0, limit), t).map(({ label, items }) => (
           <section key={label}>
             <h2>{label}</h2>
@@ -199,17 +177,7 @@ export function Sidebar(props: Props) {
       </nav>
       {/* The user's own things together at the foot: settings, who is signed in, and a note. */}
       <div className="sidebar-foot">
-        {props.onSettings && (
-          <button
-            type="button"
-            className="new-chat sidebar-settings"
-            aria-current={props.settingsOpen ? 'page' : undefined}
-            onClick={props.onSettings}
-          >
-            <Settings size={16} aria-hidden="true" />
-            {t('sidebar.settings')}
-          </button>
-        )}
+        <Items pages={['settings']} {...props} />
         {props.onSignOut && (
           <div className="account">
             <CircleUserRound size={18} aria-hidden="true" className="account-icon" />
@@ -223,6 +191,21 @@ export function Sidebar(props: Props) {
       </div>
     </aside>
   )
+}
+
+/** Buttons that open pages of the menu. */
+function Items({ pages, page, onPage, waiting }: { pages: readonly MenuPage[] } & Pick<Props, 'page' | 'onPage' | 'waiting'>) {
+  const { t } = useTranslation()
+  return pages.map((each) => {
+    const Icon = ICONS[each]
+    return (
+      <button key={each} type="button" className="new-chat" aria-current={each === page ? 'page' : undefined} onClick={() => onPage(each)}>
+        <Icon size={16} aria-hidden="true" />
+        {t(`sidebar.${each}`)}
+        <Waiting count={waiting?.[each]} />
+      </button>
+    )
+  })
 }
 
 /** How many things on a page wait for the administrator; nothing when none does. */
