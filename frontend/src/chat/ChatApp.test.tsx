@@ -427,6 +427,17 @@ it('shows the verdicts code made under the answer, whatever the model wrote (AGT
   expect(card).toHaveTextContent('Debian:12/openssl 3.0.1 CVE-2026-1 · 3.0.2에서 고쳐짐')
   expect(card).toHaveTextContent('점검하지 않은 소프트웨어/opt/app/bin/app: installed outside a package manager')
   expect(card).toHaveTextContent('에 수집')
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+})
+
+it('tells above the verdicts when the text seems to go against them (AGT-02)', async () => {
+  serve((path) =>
+    path.endsWith('/messages')
+      ? sse(['text', { text: 'web1 looks safe' }], ['end', { reports: [REPORT], stop_reason: '', contradicts: true }])
+      : undefined,
+  )
+  await start('Is web1 safe?')
+  expect(await screen.findByRole('note')).toHaveTextContent('아래 점검 결과를 따르세요')
 })
 
 it('shows a check run by itself without a verdict on the server (CHK-04)', async () => {

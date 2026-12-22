@@ -10,7 +10,8 @@ const SHOWN = new Set(['empty', 'failed'])
 
 /**
  * One answer of the agent: its text and the tools it ran, in the order they happened, then the
- * verdicts its tools made, as code made them (AGT-03).
+ * verdicts its tools made, as code made them (AGT-03). Words of code between them tell when the
+ * text seems to go against the verdicts (AGT-02).
  */
 export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boolean }) {
   const { t } = useTranslation()
@@ -38,6 +39,11 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
             )}
           </ul>
         ),
+      )}
+      {turn.contradicts && turn.reports.length > 0 && (
+        <p role="note" className="turn-contradicts">
+          {t('verdicts.contradicts')}
+        </p>
       )}
       {turn.reports.length > 0 && <VerdictCard reports={turn.reports} />}
       {writing && turn.parts.length === 0 && (

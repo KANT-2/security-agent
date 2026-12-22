@@ -345,5 +345,9 @@ def _encode(event: StreamEvent) -> ServerSentEvent:
         case EventKind.END:
             # The verdicts of code, shown as they are whatever the model wrote (AGT-03).
             reports = jsonable_encoder(list(event.reports))
-            data = {"reports": reports, "stop_reason": event.stop_reason}
+            data = {
+                "reports": reports,
+                "stop_reason": event.stop_reason,
+                "contradicts": event.contradicts,
+            }
     return ServerSentEvent(event=str(event.kind), data=data)

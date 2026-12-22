@@ -654,6 +654,25 @@ def test_tool_events_carry_only_the_name_and_outcome(start, add_model, scanner, 
     end = streamed[-1]
     assert end.kind is EventKind.END
     assert [r.status for r in end.reports[0].check_results] == [Status.VULNERABLE]
+    assert not end.contradicts
+
+
+@pytest.mark.parametrize(
+    ("answer", "contradicts"), [("web1 is safe.", True), ("web1 is not safe.", False)]
+)
+def test_an_answer_against_the_verdict_is_told(
+    start, add_model, scanner, monkeypatch, answer, contradicts
+):
+    """AGT-02: with the end of the turn. The verdict itself stays as it is."""
+    monkeypatch.setattr(tools_module, "format_report", lambda report: "web1: ports is vulnerable")
+    result = CheckResult("web1", "ports", Status.VULNERABLE, version=2)
+    scanner.check_report.return_value = ServerReport(
+        "web1", check_results=(result,), only_checks=True
+    )
+    call = {"name": "run_check", "args": {"name": "ports", "server": "web1"}, "id": "1"}
+    model = add_model("a", AIMessage("", tool_calls=[call]), AIMessage(answer))
+    assistant = start(model)
+    assert events(assistant.stream_ask("t", "Check"))[-1].contradicts is contradicts
 
 
 def tool_results(sent):

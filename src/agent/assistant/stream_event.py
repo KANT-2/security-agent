@@ -17,7 +17,8 @@ class StreamEvent:
     - ACTIVATION_REQUEST: `activation_requests`, as in Reply, each with its `id` and `type`. Their
       source was written by the model, so show it as text, never as HTML (SEC-06).
     - MODEL_FAILURE: `failure` and `reason`
-    - END: `reports`, the verdicts the tools made, and `stop_reason` if a prehook stopped the turn
+    - END: `reports`, the verdicts the tools made, `stop_reason` if a prehook stopped the turn, and
+      `contradicts` if the answer seems to call something safe that they do not (SafetyClaims)
     """
 
     kind: EventKind
@@ -29,3 +30,4 @@ class StreamEvent:
     reason: str = ""
     reports: tuple[ServerReport, ...] = ()
     stop_reason: str = ""
+    contradicts: bool = False

@@ -14,7 +14,8 @@ class TranscriptEntry:
 
     A result has no parts: `result` holds it, `result_id` names it and `posted_at` is when it
     was posted. An answer's `reports` are the verdicts its tools made, in order, as code made them
-    (AGT-03): shown apart from its text.
+    (AGT-03): shown apart from its text. `contradicts` is whether the text it ends with seems to
+    call something safe that they do not (SafetyClaims).
     """
 
     role: Literal["user", "agent", "result"]
@@ -23,3 +24,4 @@ class TranscriptEntry:
     result_id: int | None = None
     posted_at: datetime | None = None
     reports: tuple[ServerReport, ...] = ()
+    contradicts: bool = False

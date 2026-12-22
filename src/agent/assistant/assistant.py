@@ -34,6 +34,7 @@ from agent.assistant.redactor import Redactor
 from agent.assistant.registry import POST_HOOKS, PRE_HOOKS
 from agent.assistant.reply import Reply
 from agent.assistant.results_message import results_message
+from agent.assistant.safety_claims import SafetyClaims
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.summarizer import Summarizer
 from agent.assistant.system_prompt import ROLE
@@ -259,7 +260,12 @@ class Assistant:
         if reply.activation_requests:
             requests = reply.activation_requests
             await emit(StreamEvent(EventKind.ACTIVATION_REQUEST, activation_requests=requests))
-        return StreamEvent(EventKind.END, reports=reply.reports, stop_reason=reply.stop_reason)
+        return StreamEvent(
+            EventKind.END,
+            reports=reply.reports,
+            stop_reason=reply.stop_reason,
+            contradicts=bool(SafetyClaims.of(reply.reports).find(reply.text)),
+        )
 
     async def _run(
         self,
