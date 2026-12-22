@@ -165,6 +165,20 @@ def list_apk_packages() -> ReadCommand:
     )
 
 
+# Defines owned, which asks the package manager whether a package put a file there. dpkg-query takes a
+# name for a pattern, so what would be special in one is escaped, and packages from before Debian
+# moved /lib still name their files there.
+_OWNED = r"""owned() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    set -- "$(printf '%s' "$1" | sed 's/[][*?\\]/\\&/g')"
+    dpkg-query --search "$1" >/dev/null 2>&1 && return
+    case "$1" in /usr/lib*) dpkg-query --search "${1#/usr}" >/dev/null 2>&1 ;; *) false ;; esac
+  elif command -v rpm >/dev/null 2>&1; then rpm --query --file "$1" >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then apk info --who-owns "$1" >/dev/null 2>&1
+  else return 1; fi
+}"""
+
+
 def list_unmanaged_software() -> ReadCommand:
     """List the names of software no package manager installed, without reading any file.
 
@@ -177,12 +191,7 @@ def list_unmanaged_software() -> ReadCommand:
     """
     script = r"""
 show() { printf '%s\t%s\n' "$1" "$(printf '%s' "$2" | tr -d '\000-\037\177')"; }
-owned() {
-  if command -v dpkg-query >/dev/null 2>&1; then dpkg-query --search "$1" >/dev/null 2>&1
-  elif command -v rpm >/dev/null 2>&1; then rpm --query --file "$1" >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then apk info --who-owns "$1" >/dev/null 2>&1
-  else return 1; fi
-}
+OWNED
 for path in /opt/* /usr/local/bin/* /usr/local/sbin/*; do
   { [ -e "$path" ] || [ -L "$path" ]; } || continue
   owned "$path" || show unmanaged "$path"
@@ -197,7 +206,7 @@ for path in /var/lib/flatpak/app/*; do
   if [ -e "$path" ]; then show flatpak "${path##*/}"; fi
 done
 true
-"""
+""".replace("OWNED", _OWNED)
     return ReadCommand(("sh", "-c", script), UNMANAGED_TIMEOUT_SECONDS)
 
 
@@ -257,6 +266,27 @@ def find_dotnet_packages(roots: Iterable[str]) -> ReadCommand:
     return _library_search(roots, _DOTNET_PLACE)
 
 
+def find_programs(roots: Iterable[str]) -> ReadCommand:
+    """Read what Go and Rust programs below the roots say they were built from.
+
+    Of each executable file over 64 KiB that is an ELF file, the table of its sections is read, and
+    then only these sections, at most 1 MiB of each: .go.buildinfo, which Go fills in, .dep-v0, which
+    cargo auditable adds, and .comment, where rustc names itself. A file a package owns is left out.
+    Each program is printed as find_npm_packages prints a package.json, with these lines:
+    - go<tab><Go version>, then path, mod, dep and => lines as `go version -m` gives them, cut to the
+      name and the version. The build settings, which can hold secrets, never leave the server
+      (SEC-04).
+    - go-unlisted: a Go program from before Go 1.18, which keeps its modules elsewhere.
+    - rust<tab><.dep-v0 in hexadecimal>: a compressed list of crates.
+    - rust-unlisted: a Rust program without that list.
+    - packed: an ELF file without a table of sections, as packers such as UPX leave.
+    - unreadable: a file the account may run but not read.
+    The .crates2.json of `cargo install` is printed as it is, at most 1 MiB. No program found is
+    started, nor go, cargo or rustc (VUL-03). See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _PROGRAM_PLACE)
+
+
 def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     """Run `place` in each root and each local file system mounted below it, at low priority.
 
@@ -313,13 +343,15 @@ done
 """
 
 
-def _skipping(*names: str) -> str:
+def _skipping(*names: str, also: str = "") -> str:
     """The start of each find expression, which leaves out names with a control character.
 
     It prints #skipped for what could hide a library: a directory, or a file with a name the search
-    looks for. Other files with such names hide nothing.
+    looks for, or that the find expression `also` is true for. Other files with such names hide
+    nothing.
     """
-    hiding = " -o ".join(("-type d", *(f"-name '{name}'" for name in names)))
+    looked_for = (f"-name '{name}'" for name in names)
+    hiding = " -o ".join(("-type d", *looked_for, *([also] if also else [])))
     return rf"-name '*[[:cntrl:]]*' \( {hiding} \) -prune -exec echo '#skipped' \; -o"
 
 
@@ -381,6 +413,123 @@ _DOTNET_PLACE = r"""LC_ALL=C find "$place" -xdev SKIP -name '*.deps.json' -print
             case "$file" in /*) ;; *) printf '%s\n' "$file"; continue ;; esac
             PRINT_FILE
           done""".replace("SKIP", _skipping("*.deps.json")).replace("PRINT_FILE", _PRINT_FILE)
+
+# Files that may be a program: anyone may run them, and they are larger than 64 KiB, as every Go and
+# Rust program is.
+_EXECUTABLE = r"-type f -size +128 \( -perm -100 -o -perm -010 -o -perm -001 \)"
+
+# Reads the ELF file $file by od, which goes straight to an offset. `program` prints what
+# find_programs tells of it, or nothing. In it:
+# - numbers is awk code that reads od's bytes, and numbers of the file's byte order from them.
+# - sections prints the name, offset and size of the sections looked for, or "packed" without a table.
+# - go_program reads the .go.buildinfo at offset $1 of size $2: a mark, two bytes of flags, and from
+#   the 33rd byte the version and the modules, each after its length.
+_PROGRAM = r"""
+export LC_ALL=C
+tab=$(printf '\t'); arrow=$(printf '=\076')
+numbers='function num(at, size,  n, i) {
+    n = 0
+    for (i = 0; i < size; i++) n = n * 256 + b[at + (big ? i : size - 1 - i)]
+    return n
+  }
+  { for (i = 1; i <= NF; i++) b[total++] = $i }'
+OWNED
+bytes() { od -A n -v -t u1 -j "$1" -N "$2" "$file" 2>/dev/null; }
+slice() { tail -c "+$(($1 + 1))" "$file" 2>/dev/null | head -c "$2"; }
+sections() {
+  set -- $(bytes 0 64 | awk "$numbers"'
+    END {
+      big = (b[5] == 2); wide = (b[4] == 2)
+      start = wide ? num(40, 8) : num(32, 4); at = wide ? 58 : 46
+      entry = num(at, 2); count = num(at + 2, 2); names = num(at + 4, 2)
+      if (start == 0 || count == 0) print "packed"
+      else if (entry == (wide ? 64 : 40) && count <= 1000 && names < count)
+        printf "%d %d %.0f %d %d\n", big, wide, start, count * entry, names
+    }')
+  if [ $# -ne 5 ]; then echo "$*"; return; fi
+  table=$(bytes "$3" "$4" | awk -v big="$1" -v wide="$2" -v names="$5" "$numbers"'
+    function line(at) {
+      return sprintf("%.0f %.0f %.0f", num(at, 4), wide ? num(at + 24, 8) : num(at + 16, 4),
+        wide ? num(at + 32, 8) : num(at + 20, 4))
+    }
+    END {
+      entry = wide ? 64 : 40
+      if (total < (names + 1) * entry) exit
+      print line(names * entry)
+      for (at = 0; at + entry <= total; at += entry) if (num(at + 4, 4) != 8) print line(at)
+    }')
+  [ -n "$table" ] || return
+  set -- $table
+  if [ "$3" -gt 65536 ]; then set -- "$1" "$2" 65536; fi
+  { printf '%s\nnames\n' "$table"; bytes "$2" "$3"; } | awk '
+    $1 == "names" { reading = 1; next }
+    !reading { if (NR != 1) { name[++count] = $1; place[count] = $2 " " $3 }; next }
+    { for (i = 1; i <= NF; i++) text = text ($i < 33 || 126 < $i ? " " : sprintf("%c", $i + 0)) }
+    END {
+      for (i = 1; i <= count; i++) {
+        found = substr(text, name[i] + 1, 14); sub(/ .*/, "", found)
+        if (found == ".go.buildinfo" || found == ".dep-v0" || found == ".comment")
+          print found, place[i]
+      }
+    }'
+}
+go_program() {
+  set -- "$1" "$2" $(bytes "$1" 48)
+  [ "$3 $4 $5 $6 $7 $8" = "255 32 71 111 32 98" ] || return
+  if [ $((${18:-0} & 2)) -eq 0 ] || [ "${35:-128}" -ge 128 ]; then echo go-unlisted; return; fi
+  printf 'go\t%s\n' "$(slice $(($1 + 33)) "${35}" | tr -cd ' -~')"
+  size=$(($2 - 33 - ${35})); if [ "$size" -gt 1048576 ]; then size=1048576; fi
+  slice $(($1 + 33 + ${35})) "$size" | tr '\000-\010\013-\037\177-\377' '\n' |
+    grep -E "^(path|mod|dep|$arrow)$tab" | cut -f 1-3
+}
+program() {
+  [ -f "$file" ] || return
+  if ! [ -r "$file" ]; then owned "$file" || framed unreadable; return; fi
+  case $(bytes 0 4) in *127*69*76*70*) ;; *) return ;; esac
+  found=$(sections); modules=; crates=; comment=; told=
+  [ -n "$found" ] || return
+  while read -r name offset size; do
+    case "$name" in
+      packed) told=packed ;;
+      .go.buildinfo) modules="$offset $size" ;;
+      .dep-v0) crates="$offset $size" ;;
+      .comment) comment="$offset $size" ;;
+    esac
+  done <<END
+$found
+END
+  if [ -n "$modules" ]; then told=$(go_program $modules); fi
+  if [ -n "$crates" ]; then
+    set -- $crates; if [ "$2" -gt 1048576 ]; then set -- "$1" 1048576; fi
+    told="$told
+rust$tab$(od -A n -v -t x1 -j "$1" -N "$2" "$file" 2>/dev/null | tr -d ' \n')"
+  elif [ -z "$told" ] && [ -n "$comment" ]; then
+    set -- $comment
+    if slice "$1" 4096 | head -c "$2" | tr '\000' '\n' | grep -q '^rustc version '; then
+      told=rust-unlisted
+    fi
+  fi
+  [ -n "$told" ] || return
+  owned "$file" || framed "$told"
+}
+framed() { printf '\036%s\n%s\n\036\n' "$file" "$1"; }
+""".replace("OWNED", _OWNED)
+
+_PROGRAM_PLACE = (
+    _PROGRAM
+    + r"""
+          find "$place" -xdev SKIP \( -name .crates2.json -o EXECUTABLE \) -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in
+              */.crates2.json)
+            PRINT_FILE ;;
+              /*) program </dev/null ;;
+              *) printf '%s\n' "$file" ;;
+            esac
+          done""".replace("SKIP", _skipping(also=_EXECUTABLE))
+    .replace("EXECUTABLE", _EXECUTABLE)
+    .replace("PRINT_FILE", _PRINT_FILE)
+)
 
 
 def server_state() -> ReadCommand:

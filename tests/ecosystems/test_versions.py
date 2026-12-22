@@ -13,6 +13,7 @@ from agent.ecosystems.nuget_version import compare_nuget
 from agent.ecosystems.pypi_version import compare_pypi
 from agent.ecosystems.rpm_version import compare_rpm
 from agent.ecosystems.rubygems_version import compare_rubygems
+from agent.ecosystems.semantic_version import compare_semantic
 
 
 def order(compare, first, second):
@@ -219,6 +220,32 @@ def test_nuget_order(first, second, expected):
 
 
 @pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ("1.6.0", "1.6.1", -1),
+        ("0.9.0", "0.10.0", -1),
+        ("v1.4.0", "1.4.0", 0),
+        # Go's pseudo-versions sort by their dates, before the release they lead to.
+        ("0.0.0-20201216223049-8b5274cf687f", "0.0.0-20211202192323-5770296d904e", -1),
+        ("0.3.6-0.20210101000000-abcdef123456", "0.3.6", -1),
+        ("0.3.6-0.20210101000000-abcdef123456", "0.3.5", 1),
+        ("20.10.24+incompatible", "20.10.24", 0),
+        # How OSV begins a range of Go's standard library before its release candidates.
+        ("1.22.0-rc.1", "1.22.0-0", 1),
+        ("1.21.13", "1.22.0-0", -1),
+        # GitHub's records leave out numbers.
+        ("0.46", "0.46.0", 0),
+        ("136.0.1", "136", 1),
+        ("0.45.9", "0.46", -1),
+        ("1.0-rc.1", "1.0", -1),
+    ],
+)
+def test_go_and_rust_order(first, second, expected):
+    """Semantic Versioning, and records that leave out numbers."""
+    assert order(compare_semantic, first, second) == expected
+
+
+@pytest.mark.parametrize(
     "compare, version",
     [
         (compare_dpkg, ""),
@@ -240,6 +267,9 @@ def test_nuget_order(first, second, expected):
         (compare_nuget, ""),
         (compare_nuget, "v1.0"),
         (compare_nuget, "1.0.0.0.0"),
+        (compare_semantic, ""),
+        (compare_semantic, "(devel)"),
+        (compare_semantic, "1.0.0.0"),
     ],
 )
 def test_what_is_not_a_version_is_refused(compare, version):
@@ -289,7 +319,7 @@ UNITS = (
 @pytest.mark.parametrize(
     "name",
     ["Debian:12", "Red Hat:enterprise_linux:9", "Alpine:v3.20"]
-    + ["PyPI", "npm", "RubyGems", "Packagist", "NuGet"],
+    + ["PyPI", "npm", "RubyGems", "Packagist", "NuGet", "Go", "crates.io"],
 )
 def test_the_longest_version_a_snapshot_keeps_is_compared_at_once(name):
     """SEC-06: a server chooses its versions, and a slow comparison stops the whole agent.

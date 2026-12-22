@@ -37,6 +37,8 @@ CASES = {
     "RubyGems": ("RubyGems", "nokogiri", "1.15.5", "1.15.6"),
     "Packagist": ("Packagist", "guzzlehttp/guzzle", "7.4.3", "7.4.4"),
     "NuGet": ("NuGet", "Newtonsoft.Json", "12.0.3", "13.0.1"),
+    "Go": ("Go", "golang.org/x/text", "0.3.5", "0.3.7"),
+    "crates.io": ("crates.io", "smallvec", "1.6.0", "1.6.1"),
 }
 
 

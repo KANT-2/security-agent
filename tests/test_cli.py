@@ -231,8 +231,14 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         0,
         f"\x1e/srv/api/Api.deps.json\n{json_net}\n\x1e\n{searched}",
     )
+    gateway = "go\tgo1.21.3\npath\texample.com/gateway\ndep\tgolang.org/x/net\tv0.16.0"
+    lab.answers[str(commands.find_programs(roots))] = (
+        0,
+        f"\x1e/opt/app/gateway\n{gateway}\n\x1e\n{searched}",
+    )
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
+    osv.add("Go", osv.record("GHSA-4374-p667-p6c8", "Go", "golang.org/x/net", "0.17.0"))
     osv.add("Debian", osv.record("DEBIAN-CVE-2025-1", "Debian:12", "glibc", "2.36-9+deb12u4"))
     osv.add("PyPI", osv.record("GHSA-j8r2-6x86-q33q", "PyPI", "requests", "2.31.0", "2.3.0"))
     osv.add("npm", osv.record("GHSA-35jh-r3h4-6jhm", "npm", "lodash", "4.17.21"))
@@ -253,6 +259,8 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "Vulnerable packages:",
         "  Debian:12 openssh 1:9.2p1-2+deb12u2",
         f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
+        "  Go golang.org/x/net 0.16.0 in /opt/app/gateway",
+        "    fixed in 0.17.0: GHSA-4374-p667-p6c8",
         "  NuGet Newtonsoft.Json 12.0.3 in /srv/api",
         "    fixed in 13.0.1: GHSA-5crp-9r3c-p9vr",
         "  Packagist guzzlehttp/guzzle 7.4.3 in /var/www/shop/vendor",
@@ -283,11 +291,13 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         str(commands.find_ruby_packages(roots)),
         str(commands.find_php_packages(roots)),
         str(commands.find_dotnet_packages(roots)),
+        str(commands.find_programs(roots)),
         str(commands.list_unmanaged_software()),
     ]
     # Nothing about the server went to OSV (VUL-01).
     assert sorted(osv.paths()) == [
         "/Debian/all.zip",
+        "/Go/all.zip",
         "/NuGet/all.zip",
         "/Packagist/all.zip",
         "/PyPI/all.zip",
@@ -297,12 +307,14 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     snapshot = app.snapshots.latest("web1")
     assert {p.name for p in snapshot.inventory.packages} == {
         "glibc",
+        "golang.org/x/net",
         "guzzlehttp/guzzle",
         "lodash",
         "Newtonsoft.Json",
         "nokogiri",
         "openssh",
         "requests",
+        "stdlib",
     }
     # The snapshot keeps what was not covered, so judging it again gives the same report.
     again = app.scanner.evaluator.evaluate(snapshot)
@@ -357,6 +369,7 @@ def _vulnerable_openssh(app, lab, osv):
         commands.find_ruby_packages,
         commands.find_php_packages,
         commands.find_dotnet_packages,
+        commands.find_programs,
     ):
         lab.answers[str(search(roots))] = (0, searched)
     fixed = "1:9.2p1-2+deb12u3"

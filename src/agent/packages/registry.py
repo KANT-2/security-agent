@@ -7,6 +7,7 @@ from agent.packages.dpkg_collector import DpkgCollector
 from agent.packages.npm_collector import NpmCollector
 from agent.packages.package_collector import PackageCollector
 from agent.packages.php_collector import PhpCollector
+from agent.packages.program_collector import ProgramCollector
 from agent.packages.python_collector import PythonCollector
 from agent.packages.rpm_collector import RpmCollector
 from agent.packages.ruby_collector import RubyCollector
@@ -23,6 +24,7 @@ COLLECTORS: dict[str, PackageCollector] = {
         RubyCollector(),
         PhpCollector(),
         DotnetCollector(),
+        ProgramCollector(),
         UnmanagedCollector(),
     )
 }

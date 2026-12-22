@@ -9,6 +9,7 @@ Docker's, which the table does not map, and a package of Debian's own.
 import asyncio
 import gzip
 import json
+import platform
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -122,6 +123,9 @@ def stand_ins(openssh, root: Path) -> None:
     for name, script in (("dpkg-query", DPKG_QUERY), ("apt-cache", APT_CACHE)):
         real = shutil.which(name)
         if real is None:
+            system = platform.freedesktop_os_release()
+            if "debian" not in (system["ID"], *system.get("ID_LIKE", "").split()):
+                pytest.skip(f"{name} is Debian's and Ubuntu's, and not installed here")
             pytest.fail(f"These tests need {name}, as on Debian and Ubuntu")
         script = script.replace("@ROOT@", str(root)).replace("@REAL@", real)
         script = script.replace("@SERVER_STATUS@", SERVER_STATUS)

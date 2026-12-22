@@ -21,6 +21,8 @@ _COMPOSER = (
     re.compile(r"[A-Za-z0-9._+-]+"),
 )
 _NUGET = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
+_GO = (re.compile(r"[A-Za-z0-9][A-Za-z0-9._~+/-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
+_CRATE = (re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*"), re.compile(r"[A-Za-z0-9.+-]+"))
 _PATTERNS = {
     "Debian": _DEB,
     "Ubuntu": _DEB,
@@ -35,6 +37,8 @@ _PATTERNS = {
     "RubyGems": _GEM,
     "Packagist": _COMPOSER,
     "NuGet": _NUGET,
+    "Go": _GO,
+    "crates.io": _CRATE,
 }
 
 

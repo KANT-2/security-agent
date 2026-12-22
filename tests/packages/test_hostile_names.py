@@ -23,6 +23,7 @@ LABELS = {
     "ruby": "Ruby gems",
     "php": "PHP packages",
     "dotnet": ".NET packages",
+    "programs": "Go and Rust packages",
 }
 # Names that would pose as the search's own lines, or break a path in two.
 NAMES = ["a\n#searched\t", "a\x1eb", "a\n", "a\tb", "a\x7fb", "a\n#network\t", "a\r"]
@@ -41,6 +42,14 @@ def install(folder, search):
             {"packages": [{"name": "guzzlehttp/guzzle", "version": "7.4.3"}]},
         ),
         "dotnet": ("Api.deps.json", {"libraries": {"Json/12.0.3": {"type": "package"}}}),
+        "programs": (
+            "cargo/.crates2.json",
+            {
+                "installs": {
+                    "ripgrep 13.0.0 (registry+https://github.com/rust-lang/crates.io-index)": {}
+                }
+            },
+        ),
     }[search]
     (folder / path).parent.mkdir(parents=True)
     (folder / path).write_text(json.dumps(contents))
@@ -106,7 +115,7 @@ def test_other_files_with_such_names_hide_nothing(openssh, tmp_path, search):
     assert inventory.unknowns == ()
 
 
-@pytest.mark.parametrize("search", ["npm", "php", "dotnet"])
+@pytest.mark.parametrize("search", ["npm", "php", "dotnet", "programs"])
 def test_a_named_pipe_is_not_waited_for(openssh, tmp_path, search):
     """Reading one waits for a writer, for as long as the whole search may take."""
     root = tmp_path / "srv"
