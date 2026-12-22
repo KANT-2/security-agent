@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from html import escape
 from time import monotonic
@@ -11,11 +12,11 @@ from agent.assistant.model_call_log import ModelCallLog
 from agent.assistant.model_call_outcome import ModelCallOutcome
 from agent.assistant.model_call_record import ModelCallRecord
 from agent.assistant.refusal import refusal_reason
-from agent.assistant.runbook_prompt import RUNBOOK_PROMPT
+from agent.assistant.runbook_prompt import IN_KOREAN, RUNBOOK_PROMPT
 from agent.assistant.safety_claims import SafetyClaims
 from agent.assistant.visible_text import visible_text
 from agent.models import ModelTask, create_task_model
-from agent.remediation import Runbook
+from agent.remediation import Runbook, ServerImpact, SimulationOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,8 @@ class RunbookExplainer:
     """Adds a model's explanation to a runbook, apart from its commands (#61).
 
     The model gets the vulnerability's id and summary, and for each package its name, versions,
-    fix status and upgrade test. Never the server's name or address, its facts or file contents
-    (SEC-04). Its answer is kept as text beside the runbook and changes no command or verdict
+    fix status and upgrade test, and how many of each kind of thing the fix touches. Never the
+    server's name or address, its facts or file contents (SEC-04). Its answer is kept as text beside the runbook and changes no command or verdict
     (AGT-03). Without a model, or when it refuses or fails, the runbook comes without an
     explanation and a note says why; no other model is tried (MDL-04). So does an explanation that
     calls the vulnerability's packages or the server safe now (AGT-02).
@@ -38,13 +39,21 @@ class RunbookExplainer:
         self.spec = spec
         self.calls = calls
 
-    async def explain(self, runbook: Runbook, summary: str = "") -> Runbook:
+    async def explain(
+        self,
+        runbook: Runbook,
+        summary: str = "",
+        impacts: Sequence[ServerImpact] = (),
+        *,
+        korean: bool = False,
+    ) -> Runbook:
+        """`impacts` are the server's, to tell the model how much the fix touches (#209)."""
         if not self.spec:
             return runbook.explained(note=NO_MODEL)
         messages = [
-            SystemMessage(RUNBOOK_PROMPT),
+            SystemMessage(RUNBOOK_PROMPT + (IN_KOREAN if korean else "")),
             HumanMessage(
-                f"<data>\n{escape(visible_text(_data(runbook, summary)), quote=False)}\n</data>"
+                f"<data>\n{escape(visible_text(_data(runbook, summary, impacts)), quote=False)}\n</data>"
             ),
         ]
         at, started = datetime.now(UTC), monotonic()
@@ -96,7 +105,7 @@ class RunbookExplainer:
             logger.warning("Could not keep an explanation call (%s)", type(error).__name__)
 
 
-def _data(runbook: Runbook, summary: str) -> str:
+def _data(runbook: Runbook, summary: str, impacts: Sequence[ServerImpact]) -> str:
     """What the model may know: no server name, address, location, service or command."""
     data: dict[str, Any] = {
         "vulnerability": runbook.advisory_id,
@@ -119,4 +128,26 @@ def _data(runbook: Runbook, summary: str) -> str:
         "reboot": "sudo reboot" in runbook.restart,
         "restarts_services": any("systemctl restart" in c for c in runbook.restart),
     }
+    if impacts:
+        data["effects"] = _effects(runbook, impacts)
     return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def _effects(runbook: Runbook, impacts: Sequence[ServerImpact]) -> dict[str, Any]:
+    """Numbers and kinds only: no service, package or other name of the server (#209, SEC-04)."""
+    simulations = [step.test.simulation for step in runbook.steps]
+    services = {service.name: service.running for each in impacts for service in each.services}
+    # A malicious package is removed: there is no upgrade to have tested.
+    upgrades = {
+        "packages_also_installed": sum(len(s.installed) for s in simulations),
+        "packages_also_upgraded": sum(len(s.upgraded) for s in simulations),
+        "packages_also_removed": sum(len(s.removed) for s in simulations),
+        "upgrades_not_tested": sum(s.outcome is SimulationOutcome.UNKNOWN for s in simulations),
+    }
+    return {
+        **({} if runbook.malicious else upgrades),
+        "restart_kinds": sorted({str(each.restart) for each in impacts}),
+        "services_to_restart": len(services),
+        "services_running_now": sum(services.values()),
+        "not_known": sum(len(each.unknowns) for each in impacts),
+    }

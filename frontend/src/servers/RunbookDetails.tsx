@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getJson, type RunbookCommandView, type RunbookView } from '../api/client'
+import { OtherServers } from './OtherServers'
 import { RunbookCommand } from './RunbookCommand'
+import { RunbookEffects } from './RunbookEffects'
+import { RunbookExplain } from './RunbookExplain'
 
 /** The runbook of one vulnerability: what code wrote, as text, with a way to run each command. */
 export function RunbookDetails({ server, advisory }: { server: string; advisory: string }) {
@@ -19,7 +22,7 @@ export function RunbookDetails({ server, advisory }: { server: string; advisory:
     )
   }
   if (!runbook.data) return <p className="page-note">{t('runbook.loading')}</p>
-  const { malicious, steps, restart, restart_notes, response } = runbook.data
+  const { malicious, steps, restart, restart_notes, response, others, not_known } = runbook.data
   const commands = (list: RunbookCommandView[]) =>
     list.map((command, index) => (
       <div key={command.position} className="runbook-command">
@@ -37,6 +40,7 @@ export function RunbookDetails({ server, advisory }: { server: string; advisory:
             {step.package} {step.installed_version}
             {!malicious && ` → ${step.fixed_version ?? t('runbook.noFixedVersion')}`}
           </h3>
+          <RunbookEffects effect={step.effect} malicious={malicious} />
           <Notes notes={step.notes} />
           {commands(step.commands)}
         </section>
@@ -54,7 +58,11 @@ export function RunbookDetails({ server, advisory }: { server: string; advisory:
           {commands(restart)}
         </section>
       )}
-      <p className="page-note">{t('runbook.check')}</p>
+      <p className="page-note">
+        {t('runbook.check')} <a href="#/servers">{t('runbook.toScan')}</a>
+      </p>
+      <OtherServers advisory={advisory} others={others} notKnown={not_known} />
+      <RunbookExplain server={server} advisory={advisory} />
     </div>
   )
 }

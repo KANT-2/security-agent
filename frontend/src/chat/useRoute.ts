@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 export type Route =
   | { page: 'chat'; conversation: string | null }
   | { page: 'servers' }
-  | { page: 'fix'; server: string }
+  | { page: 'fix'; server: string; advisory: string | null }
   | { page: 'history'; server: string }
   | { page: 'settings' }
   | { page: 'users' }
@@ -17,13 +17,27 @@ export type Route =
 
 const CONVERSATION = /^#\/c\/([\w-]+)$/
 const SERVERS = '#/servers'
-const FIX = /^#\/fix\/([\w.-]+)$/
+const FIX = /^#\/fix\/([\w.-]+)(?:\/([^/]+))?$/
 const HISTORY = /^#\/history\/([\w.-]+)$/
 const SETTINGS = '#/settings'
 const USERS = '#/users'
 const CLASSIFICATIONS = '#/classifications'
 const CHECKS = '#/checks'
 const SUPPRESSIONS = '#/suppressions'
+
+/** The address of a server's runbooks, or of the one of a vulnerability. */
+export function fixLink(server: string, advisory: string | null = null): string {
+  return `#/fix/${server}${advisory ? `/${encodeURIComponent(advisory)}` : ''}`
+}
+
+/** The text of an address, or null for one nobody can read. */
+function decoded(text: string): string | null {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return null
+  }
+}
 
 function read(): Route {
   const hash = window.location.hash
@@ -33,8 +47,8 @@ function read(): Route {
   if (hash === CLASSIFICATIONS) return { page: 'classifications' }
   if (hash === CHECKS) return { page: 'checks' }
   if (hash === SUPPRESSIONS) return { page: 'suppressions' }
-  const fix = FIX.exec(hash)?.[1]
-  if (fix) return { page: 'fix', server: fix }
+  const fix = FIX.exec(hash)
+  if (fix) return { page: 'fix', server: fix[1], advisory: fix[2] ? decoded(fix[2]) : null }
   const history = HISTORY.exec(hash)?.[1]
   if (history) return { page: 'history', server: history }
   return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
@@ -42,7 +56,7 @@ function read(): Route {
 
 function hashOf(route: Route): string {
   if (route.page === 'servers') return SERVERS
-  if (route.page === 'fix') return `#/fix/${route.server}`
+  if (route.page === 'fix') return fixLink(route.server, route.advisory)
   if (route.page === 'history') return `#/history/${route.server}`
   if (route.page === 'settings') return SETTINGS
   if (route.page === 'users') return USERS
@@ -54,7 +68,7 @@ function hashOf(route: Route): string {
 
 /**
  * The open page, kept in the address so reloading and going back work: #/c/<id> for a
- * conversation, #/servers for the servers, #/fix/<server> for its runbooks,
+ * conversation, #/servers for the servers, #/fix/<server>[/<advisory>] for its runbooks,
  * #/history/<server> for its scans, #/settings for the settings, #/users for the users,
  * #/classifications for the classifications, #/checks for the checks, #/suppressions for the
  * suppressions, and nothing for a new conversation.

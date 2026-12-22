@@ -188,6 +188,9 @@ textarea {
   background: var(--form-tint);
 }
 
+.runbook a,
+.result-server a,
+.history-item a,
 .agent-text a {
   color: var(--form);
 }
@@ -1742,6 +1745,49 @@ textarea {
   font-size: var(--step--1);
   color: var(--ink-soft);
   overflow-wrap: anywhere;
+}
+
+/* What a fix touches: a name beside what is known, one above the other on a narrow page. */
+.runbook-effects {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: var(--step--1);
+}
+
+.runbook-effects > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.2rem 1rem;
+}
+
+.runbook-effects dt {
+  color: var(--ink-soft);
+}
+
+.runbook-effects dd {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.runbook-effects p {
+  margin: 0;
+}
+
+.runbook-effect-note {
+  color: var(--ink-soft);
+}
+
+.runbook-explanation {
+  overflow-wrap: anywhere;
+}
+
+@container page (max-width: 40rem) {
+  .runbook-effects > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .runbook-command {

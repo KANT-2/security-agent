@@ -444,16 +444,23 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   const book = /^\/api\/servers\/([^/]+)\/(runbooks|runbook\/commands)$/.exec(path)
   if (book?.[2] === 'runbooks') {
     return json({ unsettled: 'incomplete', vulnerabilities: [
-      { advisory_id: 'CVE-2024-13176', packages: ['openssl'], malicious: false, fixable: true, suppressed: false },
-      { advisory_id: 'CVE-2024-2511', packages: ['openssl'], malicious: false, fixable: false, suppressed: true },
+      { advisory_id: 'CVE-2024-13176', records: ['DEBIAN-CVE-2024-13176'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false },
+      { advisory_id: 'CVE-2024-2511', records: ['CVE-2024-2511'], packages: ['openssl'], malicious: false, fixable: false, suppressed: true },
     ] })
+  }
+  if (/^\/api\/servers\/[^/]+\/runbook\/explanation$/.test(path)) {
+    return json({ text: '공격자가 서명에 걸린 시간을 재서 **개인키를 추정**할 수 있는 취약점이에요.\n\n- 주 버전은 그대로예요.\n- 함께 바뀌는 패키지가 1개 있어요.\n- 이 라이브러리를 쓰는 서비스를 다시 시작해야 해요. 어떤 서비스인지는 확인하지 못했어요.', note: '', why: null })
   }
   if (book) return json(commands.get(propose(decodeURIComponent(book[1]), String(body.text), `${String(body.advisory_id)}: upgrade openssl`, { from_runbook: true }).command))
   if (/^\/api\/servers\/[^/]+\/runbook$/.test(path)) {
     const line = (position: number, kind: string, text: string, held: string | null = null) => ({ position, kind, text, held, latest: null })
+    const effect = {
+      change: 'upstream', outcome: 'passed', untested: null, reason: '', installed: [], upgraded: ['libssl3'], removed: [], restart: 'library users', services: [], reboot_pending: null,
+      unknowns: [{ subject: 'library users', reason: 'not collected', detail: 'processes that loaded it are not read' }],
+    }
     return json({
       advisory_id: 'CVE-2024-13176', server: 'db1', malicious: false, response: [],
-      steps: [{ package: 'openssl', installed_version: '3.0.14-1~deb12u2', fixed_version: '3.0.15-1~deb12u1',
+      steps: [{ package: 'openssl', installed_version: '3.0.14-1~deb12u2', fixed_version: '3.0.15-1~deb12u1', effect,
         notes: ['Each package built from openssl should show 3.0.15-1~deb12u1 or newer.'],
         commands: [
           line(0, 'upgrade', 'sudo -n apt-get update'),
@@ -462,6 +469,11 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
         ] }],
       restart_notes: ['Restart every service that loaded the old openssl.'],
       restart: [],
+      others: [
+        { server: 'web1', packages: ['openssl 3.0.13-1~deb12u1'], fixable: true, suppressed: false },
+        { server: 'web2', packages: ['openssl 3.0.14-1~deb12u2'], fixable: true, suppressed: true },
+      ],
+      not_known: [{ subject: 'mail1', reason: 'not collected', detail: '' }],
     })
   }
   const work = /^\/api\/servers\/([^/]+)\/work-account(?:\/(unlock|lock))?$/.exec(path)

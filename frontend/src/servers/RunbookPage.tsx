@@ -11,12 +11,19 @@ import { workAccountQuery } from './workAccountQuery'
 /** How many vulnerabilities are listed before there is a box to look for one. */
 const SEARCHED = 10
 
+interface Props {
+  server: string
+  /** The vulnerability a result led to: it is shown first and open. */
+  advisory?: string | null
+  onShell?: (server: string) => void
+}
+
 /**
  * Fixing a server by its runbooks, without a model (REM-01, AGT-03). Code made the list, the
  * notes and the commands from what the last scans found; an administrator runs each command
  * through the same approval as one a model proposed.
  */
-export function RunbookPage({ server, onShell }: { server: string; onShell?: (server: string) => void }) {
+export function RunbookPage({ server, advisory = null, onShell }: Props) {
   const { t } = useTranslation()
   const [asked, setAsked] = useState('')
   const list = useQuery({
@@ -27,7 +34,11 @@ export function RunbookPage({ server, onShell }: { server: string; onShell?: (se
   const work = useWorkConversation(server)
   const all = list.data?.vulnerabilities ?? []
   const words = asked.trim().toLowerCase()
-  const shown = all.filter((v) => [v.advisory_id, ...v.packages].some((text) => text.toLowerCase().includes(words)))
+  // A result may name it by a record of its distribution, and the list by its CVE.
+  const wanted = all.find((v) => v.advisory_id === advisory || v.records.includes(advisory ?? ''))
+  const shown = all
+    .filter((v) => [v.advisory_id, ...v.records, ...v.packages].some((text) => text.toLowerCase().includes(words)))
+    .sort((a, b) => Number(b === wanted) - Number(a === wanted))
   return (
     <div className="page">
       <div className="page-head">
@@ -65,6 +76,11 @@ export function RunbookPage({ server, onShell }: { server: string; onShell?: (se
           </p>
         )}
         {list.isSuccess && all.length === 0 && <p className="page-note">{t('runbook.none')}</p>}
+        {advisory && list.isSuccess && !wanted && (
+          <p role="status" className="runbook-unsettled">
+            {t('runbook.notListed', { advisory })}
+          </p>
+        )}
         {all.length > SEARCHED && (
           <input
             type="search"
@@ -79,7 +95,7 @@ export function RunbookPage({ server, onShell }: { server: string; onShell?: (se
         <ul className="runbook-list">
           {shown.map((v) => (
             <li key={v.advisory_id}>
-              <Vulnerability server={server} advisory={v.advisory_id}>
+              <Vulnerability server={server} advisory={v.advisory_id} open={v === wanted}>
                 <strong>{v.advisory_id}</strong>
                 <span>{v.packages.join(', ')}</span>
                 {v.malicious && <span className="runbook-tag runbook-tag-alarm">{t('runbook.malicious')}</span>}
@@ -94,11 +110,19 @@ export function RunbookPage({ server, onShell }: { server: string; onShell?: (se
   )
 }
 
+interface VulnerabilityProps {
+  server: string
+  advisory: string
+  /** Whether it starts open. */
+  open: boolean
+  children: React.ReactNode
+}
+
 /** One vulnerability. Its runbook is read only when it is opened, and stays while it is closed. */
-function Vulnerability({ server, advisory, children }: { server: string; advisory: string; children: React.ReactNode }) {
-  const [opened, setOpened] = useState(false)
+function Vulnerability({ server, advisory, open, children }: VulnerabilityProps) {
+  const [opened, setOpened] = useState(open)
   return (
-    <details className="server-key" onToggle={(event) => event.currentTarget.open && setOpened(true)}>
+    <details className="server-key" open={open} onToggle={(event) => event.currentTarget.open && setOpened(true)}>
       <summary>
         <ChevronRight size={15} className="ask-chevron" aria-hidden="true" />
         <span className="runbook-summary">{children}</span>

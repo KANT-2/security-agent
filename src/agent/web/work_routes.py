@@ -1,28 +1,38 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
 from agent.application import Application
-from agent.assistant import visible_text
+from agent.assistant import NO_MODEL, SAFETY_CLAIM, visible_text
 from agent.remediation import (
     MOST_SENT,
+    NOT_IN_CONVERSATION,
+    Impact,
     RemediationError,
     Runbook,
     RunbookCommand,
+    RunbookStep,
+    ServerImpact,
+    SimulationOutcome,
     WorkCommand,
     WorkCommandState,
     has_long_gap,
     runbook_commands,
     unusual_characters,
 )
+from agent.results import FixStatus
 from agent.users import User
+from agent.web.affected_server import AffectedServer
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
 from agent.web.passphrase_form import PassphraseForm
 from agent.web.runbook_command_form import RunbookCommandForm
 from agent.web.runbook_command_view import RunbookCommandView
+from agent.web.runbook_effect import RunbookEffect
+from agent.web.runbook_explanation import RunbookExplanation
+from agent.web.runbook_explanation_form import RunbookExplanationForm
 from agent.web.runbook_list import RunbookList
 from agent.web.runbook_step_view import RunbookStepView
 from agent.web.runbook_target import RunbookTarget
@@ -36,6 +46,10 @@ from agent.web.work_output_text import WorkOutputText
 NO_ADMIN = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
 # When a command that still runs is pointed out.
 OVERDUE = timedelta(minutes=30)
+_WHY: dict[str, Literal["no_model", "safety_claim"]] = {
+    NO_MODEL: "no_model",
+    SAFETY_CLAIM: "safety_claim",
+}
 
 
 def work_router(application: Application, access: PageAccess | None = None) -> APIRouter:
@@ -93,8 +107,7 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
 
     def runbook(server: str, advisory_id: str) -> Runbook:
         # Simulating an upgrade takes minutes: only what was tested before is used (#137).
-        [found] = application.remediation.runbooks_for(advisory_id, server, simulate=False)
-        return found
+        return application.remediation.fix(advisory_id, server)[1]
 
     def latest(
         command: RunbookCommand, book: Runbook, past: list[WorkCommand]
@@ -151,6 +164,7 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
             vulnerabilities=[
                 RunbookTarget(
                     advisory_id=impact.advisory_id,
+                    records=list(impact.records),
                     packages=sorted({found.package for found in impact.servers}),
                     malicious=impact.malicious,
                     fixable=impact.fixable,
@@ -163,7 +177,9 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
 
     @router.get("/servers/{name}/runbook")
     def read_runbook(name: str, advisory_id: str, admin: Actor) -> RunbookView:
-        book = runbook(name, advisory_id)
+        impact, book = application.remediation.fix(advisory_id, name)
+        # The writer makes a step of each of the server's impacts, in their order.
+        found = [each for each in impact.servers if each.server == book.server]
         past = runner.of_server(book.server)
         views: dict[int | None, list[RunbookCommandView]] = {}
         for position, command in enumerate(runbook_commands(book)):
@@ -187,13 +203,27 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
                     fixed_version=step.fixed_version,
                     notes=list(step.notes),
                     commands=views.get(number, []),
+                    effect=_effect(step, each),
                 )
-                for number, step in enumerate(book.steps)
+                for number, (step, each) in enumerate(zip(book.steps, found, strict=True))
             ],
             restart=views.get(None, []),
             restart_notes=list(book.restart_notes),
             response=list(book.response),
+            others=_others(impact, book.server),
+            not_known=list(impact.not_known),
         )
+
+    @router.post("/servers/{name}/runbook/explanation")
+    async def explain(name: str, form: RunbookExplanationForm, admin: Actor) -> RunbookExplanation:
+        """Have the model for automatic tasks explain a runbook (#209).
+
+        It changes no command or verdict (AGT-03). It is asked only here, when an administrator
+        wants it, and what it wrote is not kept.
+        """
+        book = await application.explain_runbook(form.advisory_id, name)
+        note = book.explanation_note
+        return RunbookExplanation(text=book.explanation, note=note, why=_WHY.get(note))
 
     @router.post("/servers/{name}/runbook/commands", status_code=201)
     def prepare(name: str, form: RunbookCommandForm, admin: Actor) -> WorkCommandSummary:
@@ -247,3 +277,42 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
         runner.send(command_id, form.text)
 
     return router
+
+
+def _effect(step: RunbookStep, impact: ServerImpact) -> RunbookEffect:
+    simulation = step.test.simulation
+    untested = None
+    if simulation.outcome is SimulationOutcome.UNKNOWN:
+        if step.test.fixed_version is None:
+            untested = "no_fix"
+        elif simulation.reason == NOT_IN_CONVERSATION:
+            untested = "not_run"
+    return RunbookEffect(
+        change=step.test.change,
+        outcome=simulation.outcome,
+        untested=untested,
+        reason=simulation.reason,
+        installed=list(simulation.installed),
+        upgraded=list(simulation.upgraded),
+        removed=list(simulation.removed),
+        restart=impact.restart,
+        services=list(impact.services),
+        reboot_pending=impact.reboot_pending,
+        unknowns=list(impact.unknowns),
+    )
+
+
+def _others(impact: Impact, server: str) -> list[AffectedServer]:
+    """The other servers a vulnerability affects, by name."""
+    others = []
+    for name in sorted({each.server for each in impact.servers} - {server}):
+        found = [each for each in impact.servers if each.server == name]
+        others.append(
+            AffectedServer(
+                server=name,
+                packages=sorted({f"{each.package} {each.version}" for each in found}),
+                fixable=any(each.fix is FixStatus.AVAILABLE for each in found),
+                suppressed=all(each.suppressed for each in found),
+            )
+        )
+    return others

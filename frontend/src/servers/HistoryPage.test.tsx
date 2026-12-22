@@ -74,6 +74,9 @@ it('tells what a scan did, why, and what it changed (#209)', async () => {
   ])
   const [manual, scheduled] = (await screen.findAllByText(/관리자 점검|^정기 점검$/)).map((e) => e.closest('li')!)
   expect(manual).toHaveTextContent('kim')
+  // What is gone has no runbook left to lead to.
+  expect(within(manual).queryByRole('link')).toBeNull()
+  expect(within(scheduled).getByRole('link', { name: 'MAL-1' })).toHaveAttribute('href', '#/fix/web1/MAL-1')
   expect(manual).toHaveTextContent(/없어진 것.*Debian:12\/bash 5\.2 CVE-1/)
   expect(scheduled).toHaveTextContent('서버를 새로 수집 (셸 접속이 있었음)')
   expect(scheduled).toHaveTextContent('악성 패키지 PyPI/evil 1.0 MAL-1')

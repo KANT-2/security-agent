@@ -296,6 +296,7 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("GET", "/api/servers/web1/runbooks"),
         ("GET", "/api/servers/web1/runbook"),
         ("POST", "/api/servers/web1/runbook/commands"),
+        ("POST", "/api/servers/web1/runbook/explanation"),
         ("GET", "/api/commands/1"),
         ("POST", "/api/commands/1/run"),
         ("POST", "/api/commands/1/deny"),

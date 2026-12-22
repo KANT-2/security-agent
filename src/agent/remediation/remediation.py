@@ -84,13 +84,26 @@ class Remediation:
         writer = self.runbooks if simulate else self.stored_runbooks
         if name is None:
             return writer.write(impact)
+        return [self._runbook(writer, impact, name)]
+
+    def fix(self, advisory_id: str, server: str) -> tuple[Impact, Runbook]:
+        """A vulnerability's impact and its runbook on one registered server (#209).
+
+        Nothing is simulated: only kept results are used. It raises what `runbooks_for` does.
+        """
+        name = self.servers.get(server).name
+        impact = self.impact(advisory_id)
+        return impact, self._runbook(self.stored_runbooks, impact, name)
+
+    @staticmethod
+    def _runbook(writer: RunbookWriter, impact: Impact, name: str) -> Runbook:
         unsettled = [server for server in impact.not_known if server.subject == name]
         if unsettled:
             raise RemediationError(
                 f"No finding of {impact.advisory_id} is kept for {name}."
                 f" {format_not_known(unsettled)}"
             )
-        return [writer.write_for(impact, name)]
+        return writer.write_for(impact, name)
 
     def summary(self, runbook: Runbook) -> str:
         """The summary of the vulnerability from its OSV record, to explain a runbook with."""

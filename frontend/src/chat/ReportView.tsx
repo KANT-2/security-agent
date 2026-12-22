@@ -7,6 +7,7 @@ import { Fold } from './Fold'
 import { formatTime, reportStatus } from './resultText'
 import { SuppressedItem } from './SuppressedItem'
 import { splitSuppressed } from './suppressedResults'
+import { fixLink } from './useRoute'
 import { Verdict } from './Verdict'
 
 /** A list with more items than this is folded, so one scan does not fill the chat. */
@@ -24,8 +25,11 @@ const MOST_GROUPS = 10
  *
  * What an administrator suppressed is listed apart from the rest, folded when long, malicious or
  * not. How much there is always shows, and the server's verdict stays as it is (AGT-04).
+ *
+ * With `fixes`, a vulnerability leads to its runbook. Only for stored results on an administrator's
+ * page: the runbooks come from what is stored (#209).
  */
-export function ReportView({ report }: { report: ServerReport }) {
+export function ReportView({ report, fixes = false }: { report: ServerReport; fixes?: boolean }) {
   const { t, i18n } = useTranslation()
   const { shown, groups: suppressed } = splitSuppressed(report)
   const malicious = shown.findings.filter((finding) => finding.malicious)
@@ -54,7 +58,7 @@ export function ReportView({ report }: { report: ServerReport }) {
               <code>
                 {finding.ecosystem}/{finding.package} {finding.version}
               </code>{' '}
-              {finding.location && <span className="result-where">{finding.location} </span>}({finding.advisory_id})
+              {finding.location && <span className="result-where">{finding.location} </span>}(<Advisory finding={finding} fixes={fixes} />)
             </li>
           ))}
         </List>
@@ -85,7 +89,7 @@ export function ReportView({ report }: { report: ServerReport }) {
             <code>
               {finding.ecosystem}/{finding.package} {finding.version}
             </code>{' '}
-            {finding.advisory_id} · {fix(finding, t)}
+            <Advisory finding={finding} fixes={fixes} /> · {fix(finding, t)}
           </li>
         )}
       </LongList>
@@ -165,6 +169,11 @@ function Counts({ report, suppressed }: { report: ServerReport; suppressed: numb
   ]
   if (parts.length === 0) return null
   return <p className="result-counts">{parts.join(' · ')}</p>
+}
+
+function Advisory({ finding, fixes }: { finding: ServerReport['findings'][number]; fixes: boolean }) {
+  if (!fixes) return finding.advisory_id
+  return <a href={fixLink(finding.server, finding.advisory_id)}>{finding.advisory_id}</a>
 }
 
 function GroupItem({ group }: { group: FixableGroup }) {

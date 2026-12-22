@@ -61,6 +61,20 @@ users do not see the page.
 - Something that went away was fixed, or its package was removed, or the check was turned off.
 - Scans you run in a conversation are not stored, so they are not there.
 
+## From a result to its fix (administrators)
+
+1. In the result of **지금 점검** or in **이력**, press the number of a vulnerability. The server's
+   **조치** page opens with it first. **조치** on **서버** opens the same page with everything left.
+2. Read what the fix touches on the server: **바뀌는 정도**, **함께 바뀌는 패키지** and
+   **멈추거나 다시 시작하는 것**. What could not be read says **확인 불가** and why. **다른 서버**
+   lists the other servers that have it, and those nobody knows of.
+3. Press **설명 붙이기** to have the model for automatic tasks explain it. It gets how many of each
+   kind the fix touches, never the server's name or its services.
+4. After fixing it, press **지금 점검** on **서버** to see that it is gone.
+
+- Code makes all but the explanation. Opening the page tests no upgrade and connects to no server.
+- The numbers in a card of a conversation do not lead there, as those scans are not stored.
+
 ## New vulnerabilities classified
 
 Apart from the scheduled scan, new vulnerabilities on the servers are classified and, where a

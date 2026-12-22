@@ -4,10 +4,12 @@ Only commands that read run here, on the OpenSSH test server, as the user runnin
 """
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 
 from agent.application import Application
 from agent.results import Finding, FixStatus, ServerReport
@@ -129,3 +131,52 @@ def test_only_a_command_the_runbook_has_now_can_be_prepared(client, application,
 def test_a_server_without_a_work_account_prepares_nothing(client, found):
     refused = _prepare(client, _of_kind(_book(client), "verify"))
     assert (refused.status_code, refused.json()["code"]) == (400, "work_account_missing")
+
+
+def test_a_runbook_tells_what_the_fix_touches_and_what_is_not_known(client, found):
+    """#209, CHK-04: nothing was simulated and no snapshot is kept, so both say why."""
+    effect = _book(client)["steps"][0]["effect"]
+    assert (effect["change"], effect["outcome"], effect["untested"]) == (
+        "upstream",
+        "unknown",
+        "not_run",
+    )
+    assert effect["restart"] == "library users"
+    assert [u["reason"] for u in effect["unknowns"]] == ["not collected"]
+
+
+def test_a_runbook_names_the_other_servers_and_those_not_judged(
+    client, application, found, openssh
+):
+    for name in ("web2", "web3"):
+        application.servers.add(replace(openssh.server(user="scan-only"), name=name))
+    finding = Finding("web2", CVE, "Debian:12", "openssl", "3.0.0-1", FixStatus.NONE)
+    application.reports.save(ServerReport("web2", (finding,), (), (), datetime.now(UTC)))
+    book = _book(client)
+    assert book["others"] == [
+        {"server": "web2", "packages": ["openssl 3.0.0-1"], "fixable": False, "suppressed": False}
+    ]
+    assert [(s["subject"], s["reason"]) for s in book["not_known"]] == [("web3", "not collected")]
+    listed = client.get(f"{SERVER}/runbooks").json()["vulnerabilities"]
+    assert all(v["records"] == [v["advisory_id"]] for v in listed)
+
+
+def _explain(client, advisory=CVE):
+    return client.post(f"{SERVER}/runbook/explanation", json={"advisory_id": advisory})
+
+
+def test_a_model_explains_only_when_asked_and_gets_no_server(client, found, add_model, monkeypatch):
+    monkeypatch.setenv("VULN_AGENT_TASK_MODEL", add_model("a", AIMessage("다시 시작하세요.")))
+    _book(client)
+    assert add_model.sent == []
+    assert _explain(client).json() == {"text": "다시 시작하세요.", "note": "", "why": None}
+    [sent] = add_model.sent
+    text = "\n".join(str(message.content) for message in sent)
+    assert "web1" not in text and "apt-get" not in text and '"effects"' in text
+
+
+def test_without_a_model_the_runbook_stays_and_says_why(client, found, monkeypatch):
+    monkeypatch.delenv("VULN_AGENT_TASK_MODEL", raising=False)
+    answer = _explain(client).json()
+    assert (answer["text"], answer["why"]) == ("", "no_model")
+    assert _explain(client, "CVE-2000-1").status_code == 400
