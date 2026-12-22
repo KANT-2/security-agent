@@ -33,7 +33,7 @@ export function RunbookPage({ server, advisory = null, onShell }: Props) {
     queryFn: () => getJson<RunbookList>(`/api/servers/${encodeURIComponent(server)}/runbooks`),
   })
   const account = useQuery(workAccountQuery(server))
-  const work = useWorkConversation(server)
+  const work = useWorkConversation(server, advisory)
   const all = list.data?.vulnerabilities ?? []
   const words = asked.trim().toLowerCase()
   // A result may name it by a record of its distribution, and the list by its CVE.

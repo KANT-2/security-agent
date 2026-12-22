@@ -152,20 +152,16 @@ class WorkTerminals:
         """Read until the shell ends or something ends it, looking at its user meanwhile."""
         ending = asyncio.create_task(one.ending.wait())
         reading = asyncio.create_task(one.terminal.read())
-        checked = self.clock()
+        # Beside the reading: a busy database holds up no output.
+        checking = asyncio.create_task(self._refused(one, signed_in))
         try:
             while True:
-                left = max(0.0, checked + CHECK_SECONDS - self.clock())
-                await asyncio.wait(
-                    {ending, reading}, timeout=left, return_when=asyncio.FIRST_COMPLETED
-                )
+                await asyncio.wait({ending, reading, checking}, return_when=asyncio.FIRST_COMPLETED)
                 if one.ending.is_set():
                     return
-                if self.clock() - checked >= CHECK_SECONDS:
-                    checked = self.clock()
-                    if (end := await self._checked(one, signed_in)) is not None:
-                        await self._end(one, end)
-                        return
+                if checking.done():
+                    await self._end(one, checking.result())
+                    return
                 if reading.done():
                     text = reading.result()
                     if text is None:
@@ -176,6 +172,28 @@ class WorkTerminals:
         finally:
             ending.cancel()
             reading.cancel()
+            checking.cancel()
+
+    async def _refused(self, one: OpenTerminal, signed_in: Callable[[], bool]) -> TerminalEnd:
+        """Look every CHECK_SECONDS, and return once the shell has to end, with why.
+
+        One look may fail, as when the database is busy for a moment. A second in a row ends the
+        shell: nobody could tell any more whether its user may still use it.
+        """
+        failed = False
+        while True:
+            await asyncio.sleep(CHECK_SECONDS)
+            try:
+                end = await self._checked(one, signed_in)
+            except Exception as error:  # noqa: BLE001 - whatever it is, it could not be told
+                logger.warning("Could not look at a shell's user: %s", type(error).__name__)
+                if failed:
+                    return TerminalEnd.REFUSED
+                failed = True
+            else:
+                if end is not None:
+                    return end
+                failed = False
 
     async def _checked(
         self, one: OpenTerminal, signed_in: Callable[[], bool]

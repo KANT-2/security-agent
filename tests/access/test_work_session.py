@@ -3,6 +3,7 @@
 import ast
 import asyncio
 import inspect
+import subprocess
 from pathlib import Path
 
 import asyncssh
@@ -10,6 +11,7 @@ import pytest
 
 import agent
 from agent.access import KeyFolder, UnlockedKeys, WorkOutput, WorkSession, work_output
+from agent.access.work_session import LOGIN_SHELL
 from agent.results import UnknownError, UnknownReason
 from agent.servers import ServerError, WorkAccount
 
@@ -116,6 +118,31 @@ def test_a_work_key_is_locked_with_its_passphrase(lab, tmp_path):
     with pytest.raises(ServerError) as unreadable:
         keys.unlock("web1", path.parent / "none", "x", actor=1)
     assert unreadable.value.code == "work_key_unreadable"
+
+
+@pytest.mark.parametrize(
+    ("shell", "bash", "started"),
+    [
+        ("/bin/sh", True, "bash -l"),
+        ("/usr/bin/dash", True, "bash -l"),
+        ("/bin/sh", False, "sh -l"),
+        ("/bin/bash", True, "bash -l"),
+        ("/usr/bin/zsh", True, "zsh -l"),
+    ],
+)
+def test_the_shell_completes_names_where_the_account_only_has_sh(tmp_path, shell, bash, started):
+    """REM-02: Tab types a tab in the sh of Debian, which accounts get when none was chosen."""
+    # The shells are found in this folder alone, and only print how they were started.
+    names = {Path(shell).name} | ({"bash"} if bash else set())
+    for name in names:
+        file = tmp_path / name
+        file.write_text(f'#!/bin/sh\necho "{name} $*"\n')
+        file.chmod(0o755)
+    environment = {"PATH": str(tmp_path), "SHELL": str(tmp_path / Path(shell).name)}
+    done = subprocess.run(
+        ["/bin/sh", "-c", LOGIN_SHELL], capture_output=True, text=True, env=environment, check=False
+    )
+    assert done.stdout.strip() == started
 
 
 def test_only_the_runner_opens_a_work_session_and_only_the_api_runs_it():

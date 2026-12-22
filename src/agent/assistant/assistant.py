@@ -152,7 +152,7 @@ class Assistant:
         stored conversation all see the same redacted text (#46). `results` are those posted in a
         main conversation since its last turn, by id (WEB-02): they go in just before the message.
         """
-        value, text = self._input(message, results)
+        value, text = await asyncio.to_thread(self._input, message, results)
         return await self._run(thread_id, value, text, user=user)
 
     async def retry(self, thread_id: str, *, user: int | None = None) -> Reply:
@@ -170,7 +170,7 @@ class Assistant:
         """
         return await self._run(thread_id, await self._resume_value(thread_id, answers), user=user)
 
-    def stream_ask(
+    async def stream_ask(
         self,
         thread_id: str,
         message: str,
@@ -182,8 +182,10 @@ class Assistant:
 
         END is the last event. Closing the events before it stops the turn.
         """
-        value, text = self._input(message, results)
-        return self._streamed(thread_id, value, text, user=user)
+        value, text = await asyncio.to_thread(self._input, message, results)
+        async with aclosing(self._streamed(thread_id, value, text, user=user)) as events:
+            async for event in events:
+                yield event
 
     def _input(
         self, message: str, results: Sequence[tuple[int, PostedResult]]
@@ -213,7 +215,7 @@ class Assistant:
     ) -> Command[Any]:
         state = await self._agent.aget_state(self._config(thread_id))
         # The answers are kept with the conversation, so they are redacted like the messages (#46).
-        given = self._redactor.redact_value(dict(answers or {}))
+        given = await asyncio.to_thread(self._redactor.redact_value, dict(answers or {}))
         # A request without an answer, such as a skipped question, gets None.
         return Command(resume={pending.id: given.get(pending.id) for pending in state.interrupts})
 
@@ -286,7 +288,7 @@ class Assistant:
             # Both read the database, so they are part of the task: when the database fails,
             # the posthooks still record how the turn ended (#88).
             seen = {m.id for m in await self._messages(config)}
-            context.preferences = self._settings(user)
+            context.preferences = await asyncio.to_thread(self._settings, user)
             if emit is None:
                 return await self._agent.ainvoke(value, config, context=context)
             return await self._stream(value, config, context, emit)
@@ -295,7 +297,9 @@ class Assistant:
             messages = await self._after_turn(config, seen)
             new = [m for m in messages if seen is not None and m.id not in seen]
             if self._records is not None and user is not None and seen is not None:
-                self._records.record(thread_id, user, self._model, messages, seen, context)
+                await asyncio.to_thread(
+                    self._records.record, thread_id, user, self._model, messages, seen, context
+                )
             replies = [m for m in new if isinstance(m, AIMessage)]
             usage = [m.usage_metadata for m in replies if m.usage_metadata]
             model_failed = isinstance(error, ModelFailureError)

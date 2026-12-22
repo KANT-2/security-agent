@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RunbookCommandView, RunbookExplanation, RunbookList, RunbookView, WorkCommandSummary } from '../api/client'
+import { draftOf } from '../chat/drafts'
 import { RunbookPage } from './RunbookPage'
 
 const UPGRADE: RunbookCommandView = { position: 0, kind: 'upgrade', text: 'sudo -n apt-get update', held: null, latest: null }
@@ -164,4 +165,10 @@ it('says why there is no explanation, and lets it be asked for again (MDL-04)', 
   await userEvent.click(await screen.findByRole('button', { name: '설명 붙이기' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('작업 모델(VULN_AGENT_TASK_MODEL)이 설정되어 있지 않습니다.')
   expect(screen.getByRole('button', { name: '설명 붙이기' })).toBeEnabled()
+})
+
+it('starts the conversation with a message about the open vulnerability, not sent yet (REM-01)', async () => {
+  show(LIST, { advisory: 'CVE-2026-1' })
+  await userEvent.click(await screen.findByRole('button', { name: '조치 대화 시작' }))
+  await vi.waitFor(() => expect(draftOf('c9')).toBe('CVE-2026-1 조치를 시작해 주세요.'))
 })

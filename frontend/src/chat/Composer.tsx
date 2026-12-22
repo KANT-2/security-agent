@@ -14,6 +14,8 @@ interface Props {
   /** Why the user cannot send now, or null. */
   blocked: string | null
   busy: boolean
+  /** What the box starts with when it keeps its own text. */
+  initial?: string
   draft?: string
   onDraft?: (text: string) => void
   /** The box stands alone on an empty page, so it starts taller. */
@@ -25,9 +27,9 @@ interface Props {
  * Enter mid-Hangul, does not. The note below it says where messages go, and that the AI can be
  * wrong.
  */
-export function Composer({ models, choice, onChoice, onSend, blocked, busy, draft, onDraft, centered = false }: Props) {
+export function Composer({ models, choice, onChoice, onSend, blocked, busy, initial = '', draft, onDraft, centered = false }: Props) {
   const { t } = useTranslation()
-  const [own, setOwn] = useState('')
+  const [own, setOwn] = useState(initial)
   const text = draft ?? own
   const setText = onDraft ?? setOwn
   const chosen = models?.find((m) => m.id === choice.model)

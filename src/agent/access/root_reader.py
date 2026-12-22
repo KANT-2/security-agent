@@ -1,3 +1,5 @@
+import asyncio
+
 from agent.access.command_result import CommandResult
 from agent.access.commands import sudo_allows
 from agent.access.read_command import ReadCommand
@@ -34,7 +36,7 @@ class RootReader:
             raise ValueError("Only a command with a sudo rule runs as root")
         if not await self._has_rule(command.sudo):
             raise _root_required(request, NO_RULE)
-        if not self.grants.use(request, scheduled=self.scheduled):
+        if not await asyncio.to_thread(self.grants.use, request, scheduled=self.scheduled):
             raise _root_required(request, NOT_ALLOWED)
         result = await self.session.run(command)
         if _refused_by_sudo(result):

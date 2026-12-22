@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from agent.web.classification_routes import classification_router
 from agent.web.content_security_policy import ContentSecurityPolicy
 from agent.web.error_body import error_body
 from agent.web.go_address_filter import GO, GoAddressFilter
+from agent.web.loop_watch import LoopWatch
 from agent.web.model_routes import model_router
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
@@ -79,7 +81,13 @@ def create_app(
     """
     # The interactive API pages load scripts from the internet, so they are left out.
     availability = ModelAvailability()
-    app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None, lifespan=availability.lifespan)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with LoopWatch().watching(), availability.lifespan(app):
+            yield
+
+    app = FastAPI(title="vuln-agent", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.add_middleware(BodySizeLimit)
     # A host name beside this computer's is one the administrator chose to let in.
     local_only = not production and set(hosts) <= set(LOCAL_HOSTS)

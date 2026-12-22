@@ -77,7 +77,7 @@ def command_tools(
             told = TOLD[ended.state]
         else:
             return TOLD[ended.state]
-        return told + _output(sent(found.id))
+        return told + _output(await asyncio.to_thread(sent, found.id))
 
     return failing([propose_command])
 

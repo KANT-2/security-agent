@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -31,9 +32,10 @@ class RedactionMiddleware(AgentMiddleware):
         request: ModelRequest[Any],
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        overrides: dict[str, Any] = {"messages": self.redactor.redact(request.messages)}
-        if request.system_message is not None:
-            [overrides["system_message"]] = self.redactor.redact([request.system_message])
+        redact = self.redactor.redact
+        overrides: dict[str, Any] = {"messages": await asyncio.to_thread(redact, request.messages)}
+        if (system := request.system_message) is not None:
+            [overrides["system_message"]] = await asyncio.to_thread(redact, [system])
         return await handler(request.override(**overrides))
 
     async def awrap_tool_call(
@@ -43,10 +45,14 @@ class RedactionMiddleware(AgentMiddleware):
     ) -> ToolMessage | Command[Any]:
         result = await handler(request)
         if isinstance(result, ToolMessage):
-            [redacted] = self.redactor.redact([result])
+            [redacted] = await asyncio.to_thread(self.redactor.redact, [result])
             return redacted
         try:
-            return replace(result, update=self._update(result.update), goto=self._goto(result.goto))
+            return await asyncio.to_thread(
+                lambda: replace(
+                    result, update=self._update(result.update), goto=self._goto(result.goto)
+                )
+            )
         except (TypeError, ValueError) as error:
             # Raising would end the turn with no ToolMessage for the call, and every retry of the
             # conversation would fail the same way. The model is told instead. The errors name

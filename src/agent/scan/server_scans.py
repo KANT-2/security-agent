@@ -47,7 +47,7 @@ class ServerScans:
 
     async def start(self, server: str, channels: Sequence[str], *, actor: int | None) -> None:
         """Start a scan, and return once it runs. Raises ServerError if it cannot start now."""
-        name = self.scan.servers.get(server).name
+        name = (await asyncio.to_thread(self.scan.servers.get, server)).name
         if len(self._tasks) >= MOST_SCANS:
             raise ServerError(
                 f"{MOST_SCANS} servers are being scanned now: try again when one ends",
@@ -93,9 +93,9 @@ class ServerScans:
                         code="scan_running",
                     )
                 # Results and notifications are kept in monthly partitions, which must exist.
-                self.database.ensure_partitions()
+                await asyncio.to_thread(self.database.ensure_partitions)
                 self._stages[scan] = ScanStage.COLLECTING
-                self.log.started(scan, server, actor=actor)
+                await asyncio.to_thread(self.log.started, scan, server, actor=actor)
                 began.set_result(None)
                 await self._scan(scan, server, channels, actor)
         except Exception as error:  # noqa: BLE001 - told to the caller, or logged below.
@@ -121,7 +121,7 @@ class ServerScans:
             # Stopping the web server cancels it: that is an end too.
             self.log.failed(scan, server, type(error).__name__, actor=actor)
             raise
-        self.log.finished(scan, server, report.status, actor=actor)
+        await asyncio.to_thread(self.log.finished, scan, server, report.status, actor=actor)
 
 
 def _lock(server: str) -> int:

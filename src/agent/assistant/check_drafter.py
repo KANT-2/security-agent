@@ -31,7 +31,7 @@ class CheckDrafter:
     ) -> Check:
         """Raises CheckError if the check, an example or an id is not one a draft can have."""
         ids = advisory_ids(advisories)
-        catalog = {spec.name: spec for spec in self.facts.all()}
+        catalog = {spec.name: spec for spec in await asyncio.to_thread(self.facts.all)}
         # Each of these runs a program (CHK-03), so not in the thread that answers the web page.
         await asyncio.to_thread(self.scanner.language.validate, source, catalog)
         check = Check(name, source, Author.MODEL, advisories=ids)
@@ -46,4 +46,4 @@ class CheckDrafter:
                 f"The vulnerability data does not name {', '.join(missing)}. It holds what concerns"
                 " the servers scanned so far"
             )
-        return self.checks.save(check, examples, actor=actor)
+        return await asyncio.to_thread(self.checks.save, check, examples, actor=actor)

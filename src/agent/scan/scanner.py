@@ -39,6 +39,9 @@ class Scanner:
     suppressed on the server (AGT-04). Those of `refresh` and `reevaluate` do not: scheduled scans
     save every result, and leave the suppressed ones out of the alert themselves.
 
+    The database is read and written in threads: the web server runs scans on the event loop that
+    also carries the shells and every open page, and one slow answer would hold them all up.
+
     With a log of looks, `refresh` records what it did with each server and why (#209).
     """
 
@@ -70,25 +73,27 @@ class Scanner:
 
     async def scan(self, names: Iterable[str], *, scheduled: bool = False) -> list[ServerReport]:
         """Collect a new snapshot of each server, keep it, and report on it."""
-        servers = [self.servers.get(name) for name in dict.fromkeys(names)]
+        servers = await asyncio.to_thread(self._registered, names)
         collected = await asyncio.gather(
             *(self._collected(server, scheduled=scheduled) for server in servers)
         )
-        reports = await self._evaluate([self._kept(snapshot) for snapshot in collected])
-        return [self.with_suppressed(report) for report in reports]
+        kept = [await asyncio.to_thread(self._kept, snapshot) for snapshot in collected]
+        reports = await self._evaluate(kept)
+        return [await asyncio.to_thread(self.with_suppressed, report) for report in reports]
 
     async def collect_now(self, name: str) -> Snapshot:
         """Collect a new snapshot of a server, whatever its latest is worth, and keep it (#209).
 
         For an administrator who asked: a file allowed for once is read as root (SRV-05).
         """
-        server = self.servers.get(name)
-        return self._kept(await self._collected(server, scheduled=False))
+        server = await asyncio.to_thread(self.servers.get, name)
+        collected = await self._collected(server, scheduled=False)
+        return await asyncio.to_thread(self._kept, collected)
 
     async def judge(self, snapshot: Snapshot) -> ServerReport:
         """Report on one snapshot, as `scan` does on those it collected."""
         [report] = await self._evaluate([snapshot])
-        return self.with_suppressed(report)
+        return await asyncio.to_thread(self.with_suppressed, report)
 
     async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on each server, collecting again only where the snapshot is no longer trusted.
@@ -98,7 +103,7 @@ class Scanner:
         server is judged on that snapshot without collecting (OPS-01, CHK-06). Collections are
         scheduled ones, which use permanent root grants only (SRV-05).
         """
-        servers = [self.servers.get(name) for name in dict.fromkeys(names)]
+        servers = await asyncio.to_thread(self._registered, names)
         snapshots = await asyncio.gather(*(self._trusted_or_new(server) for server in servers))
         return await self._evaluate(list(snapshots))
 
@@ -107,8 +112,11 @@ class Scanner:
 
         A server that was never collected is reported as NOT_COLLECTED.
         """
-        servers = [self.servers.get(name) for name in names]
-        latest = {server.name: self.snapshots.latest(server.name) for server in servers}
+        servers = await asyncio.to_thread(self._registered, names)
+        latest = {
+            server.name: await asyncio.to_thread(self.snapshots.latest, server.name)
+            for server in servers
+        }
         found = [snapshot for snapshot in latest.values() if snapshot is not None]
         reports = {report.server: report for report in await self._evaluate(found)}
         never = Unknown("snapshot", UnknownReason.NOT_COLLECTED)
@@ -173,18 +181,22 @@ class Scanner:
         report = replace(report, suppressed=tuple(n for n in notes if any(map(n.covers, results))))
         return self.suppressions.with_lowered(report)
 
+    def _registered(self, names: Iterable[str]) -> list[Server]:
+        return [self.servers.get(name) for name in dict.fromkeys(names)]
+
     async def _trusted_or_new(self, server: Server) -> Snapshot:
-        latest = self.snapshots.latest(server.name)
+        latest = await asyncio.to_thread(self.snapshots.latest, server.name)
         change = None
         if latest is not None:
             change = await self._change(server, latest)
             if change is None:
-                self._looked(server, LookAction.KEPT)
+                await asyncio.to_thread(self._looked, server, LookAction.KEPT)
                 return latest
             # The name and the sign only: never an address or a line of the server's logs.
             logger.info("Collecting %s again: %s", server.name, change)
-        self._looked(server, LookAction.COLLECTED, change)
-        return self._kept(await self._collected(server, scheduled=True))
+        await asyncio.to_thread(self._looked, server, LookAction.COLLECTED, change)
+        collected = await self._collected(server, scheduled=True)
+        return await asyncio.to_thread(self._kept, collected)
 
     def _looked(
         self, server: Server, action: LookAction, change: ServerChange | None = None

@@ -2,6 +2,7 @@ from dataclasses import replace
 
 from agent.advisories import AdvisoryStore
 from agent.ecosystems import get_ecosystem
+from agent.remediation.fix_list import format_fixes
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
 from agent.remediation.impact_text import format_not_known
@@ -69,6 +70,12 @@ class Remediation:
         name = self.servers.get(server).name
         unsettled = [s for s in self.impacts.not_settled() if s.subject == name]
         return self.impacts.analyze(name), unsettled[0] if unsettled else None
+
+    def fixes_of(self, server: str, search: str = "") -> str:
+        """What is left to fix on one registered server, by package, as text (REM-01)."""
+        name = self.servers.get(server).name
+        impacts, unsettled = self.of_server(name)
+        return format_fixes(name, impacts, unsettled, search)
 
     def runbooks_for(
         self, advisory_id: str, server: str | None = None, *, simulate: bool = True

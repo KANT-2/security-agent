@@ -53,6 +53,7 @@ from agent.assistant import (
     ToolCallLog,
     build_tools,
     command_tools,
+    fix_list_tool,
     remediation_tools,
     writing_tools,
 )
@@ -481,6 +482,7 @@ class Application:
         tools = [
             *[tool for tool in reading if tool.name == "scan_server"],
             *remediation_tools(self.remediation),
+            fix_list_tool(self.remediation, name),
             *command_tools(name, self.work_commands.propose, self.work.get, self.work.sent),
         ]
         return Assistant(

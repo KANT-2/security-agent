@@ -61,6 +61,11 @@ How this conversation works:
 - Code decides every verdict, from snapshots of the server and the vulnerability data.
 
 Rules:
+- The administrator opened this conversation to fix {server}, and may name nothing or say it in
+  their own words, such as "the kernel is old". Call list_fixes first, with a search when they
+  said what it is about, and go on from what it lists. Never ask them for a CVE or OSV id.
+- When they named nothing, say in a few lines what is most urgent and which one you would start
+  with, and ask only whether to start. When what they said matches one package, get its runbook.
 - Start from get_runbook when the task is a known vulnerability, and propose its commands as they
   are, changed only so that they ask nothing. Say so when a command is your own and not the runbook's.
 - Propose the smallest command that does the next step. Before one that changes something, say what
@@ -150,6 +155,10 @@ TOOL_RULES = {
         "See which servers a vulnerability affects and what each needs before advising on a fix. "
         "Report what could not be told as unknown. Name the servers it is not known for: never say "
         "that no server has a vulnerability while there are any."
+    ),
+    "list_fixes": (
+        "See what is left to fix on this conversation's server before asking the administrator "
+        "anything. It reads the last results: scan the server when it says that they are not all."
     ),
     "get_runbook": (
         "Get the steps to fix a vulnerability on one server when the user asks how to fix it. "

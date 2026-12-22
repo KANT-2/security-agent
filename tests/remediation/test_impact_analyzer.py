@@ -299,6 +299,9 @@ def test_records_of_one_cve_are_one_vulnerability(stores):
     _scan(stores, "web2", found("web2", "DEBIAN-CVE-2024-6387", DEBIAN))
     _scan(stores, "web3", found("web3", "UBUNTU-CVE-2024-6387", ubuntu))
     impacts = _analyze(stores, advisories=advisories)
+    # A kernel has thousands of records: each package's are read once, not for every finding.
+    asked = [call.args for call in advisories.find.call_args_list]
+    assert len(asked) == len(set(asked))
     assert sorted(impacts) == [SSH_CVE, "DSA-5724-1"]
     cve = impacts[SSH_CVE]
     assert cve.records == ("DEBIAN-CVE-2024-6387", "UBUNTU-CVE-2024-6387")
