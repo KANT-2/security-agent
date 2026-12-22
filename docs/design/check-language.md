@@ -323,7 +323,7 @@ literal = "true" | "false" | NUMBER | STRING
 
 - **BIND: `named.dnssec_validation`.** `view` 중 하나라도 재귀 질의를 받고 DNSSEC 검증을 끄지 않았으면 `예`다. `view`가 없으면 `options`만 본다. 둘 다 적지 않으면 켜진 것이다(9.11부터 9.20까지 기본값이 그렇다).
   - 재귀를 모두 끈 권한 서버는 `아니오`다. 클라이언트의 질의로는 다른 이름을 조회하지 않기 때문이다. 서버가 스스로 하는 조회(NOTIFY를 보낼 주소 등)는 남지만, BIND는 이 주소를 검증 없이 조회한다. 9.11.37, 9.16.48, 9.18.24, 9.20.0의 소스(`lib/dns/adb.c`의 `DNS_FETCHOPT_NOVALIDATE`)에서 확인했다. BIND 9.20.30을 재귀를 끄고 돌려 보니 검증한 이름은 루트뿐이었고, 켜면 물어본 이름까지 검증했다.
-  - `recursion`만 본다. `allow-recursion { none; }`으로 막은 서버와, 신뢰 앵커 없이 `dnssec-validation yes`만 적어 실제로는 검증하지 않는 서버도 `예`가 된다.
+  - `recursion`만 본다. `allow-recursion { none; }`으로 막은 서버와, 신뢰 앵커 없이 `dnssec-validation yes`만 적어 실제로는 검증하지 않는 서버도 `예`가 된다. `view`의 클래스는 보지 않으므로, 버전을 숨기는 데 쓰는 CHAOS 클래스의 `view`가 재귀를 물려받아도 `예`가 된다. 모두 실제보다 넓게 잡는 쪽이다.
 - **Tomcat: `tomcat.ajp_without_secret`, `tomcat.partial_put_writes`.** 커넥터나 서블릿 하나 안의 관계라서 수집기가 참·거짓 하나로 만든다. `server.xml`은 nginx의 설정처럼 수집기 메모리에서 필요한 값만 꺼내고 바로 버린다. 가짜 비밀번호를 넣은 파일로, 해석에 실패할 때까지 포함해 스냅숏, 로그, 오류 메시지, 보고서에 그 값이 없는지 시험한다. `/opt`에 직접 설치한 Tomcat은 #199에서 다룬다.
 - **점검 계정이 읽지 못하는 서버는 `확인 불가 (권한 없음)`다.** `named.conf`는 RHEL 계열에서, Tomcat의 설정은 Debian 계열에서 그룹만 읽을 수 있다. `named-checkconf`를 sudo 규칙에 더하지 않는다.
 - **httpd는 하지 않는다.** CVE-2021-41773과 CVE-2021-42013은 2.4.49와 2.4.50에만 있고, Debian과 Ubuntu의 안정판, Red Hat의 제품은 해당하지 않는다.
