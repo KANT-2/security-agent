@@ -12,7 +12,7 @@ from agent.packages import COLLECTORS
 from agent.results import UnknownReason
 
 DEBIAN = OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64")
-SEARCHES = ("python", "npm", "ruby", "php", "dotnet", "programs", "java")
+SEARCHES = ("python", "npm", "ruby", "php", "dotnet", "programs", "java", "hand_installed")
 
 
 def libraries(root):
@@ -50,7 +50,7 @@ def test_a_root_that_is_a_link_is_searched_where_it_leads(openssh, tmp_path):
     (tmp_path / "second").symlink_to("disk 2/home")
     linked, direct = collect(openssh, [link]), collect(openssh, [disk])
     assert linked == direct
-    assert [len(inventory.packages) for inventory in linked] == [1, 1, 1, 1, 1, 0, 0]
+    assert [len(inventory.packages) for inventory in linked] == [1, 1, 1, 1, 1, 0, 0, 0]
     assert all(inventory.unknowns == () for inventory in linked)
     assert all(
         package.location.startswith(str(disk))

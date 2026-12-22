@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었고, NVD 발견을 새 취약점 분류(AGT-05)에 넣었다. 3단계는 #199로 넘겼다. 시험용 SSH 서버의 시험은 #201에서 더했다 (2026-12-22) |
+| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었고, NVD 발견을 새 취약점 분류(AGT-05)에 넣었다. 3단계(직접 설치한 프로그램, #199)는 2026-12-22에 만들었다. 시험용 SSH 서버의 시험은 #201에서 더했다 (2026-12-22) |
 | 관련 이슈 | #108, #13 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -17,14 +17,36 @@ NVD는 CVE마다 영향받는 제품을 CPE로 적는다. 예를 들어 `cpe:2.3
 | 대상 | 이름과 버전을 어디서 아는가 | NVD로 대조 |
 |---|---|---|
 | 배포판 밖 저장소의 deb, rpm (nginx.org, PostgreSQL의 PGDG, MariaDB 저장소 등) | 패키지 DB의 이름과 버전. 지금도 수집하고 "Not checked"로만 보인다 | **1단계 (추천)** |
-| 패키지 관리자 밖의 프로그램 (`/opt`, `/usr/local/bin`, `/usr/local/sbin`) | 지금은 이름만 안다. `/opt/apache-tomcat-9.0.83`처럼 경로 이름에 버전이 있을 때만 읽는 안이 있다 | 아직 정하지 않았다 (3단계) |
+| 패키지 관리자 밖의 프로그램 (`/opt`, `/usr/local` 등) | 프로그램 파일에 적힌 버전 문구. 경로 이름의 버전은 믿지 않는다 | [직접 설치한 프로그램](#직접-설치한-프로그램) (2026-12-22, #199) |
 | snap, flatpak | 파일 이름에 버전이 아니라 리비전이 있다 | 하지 않는다 |
 | 배포판 패키지 | — | 하지 않는다. 배포판은 수정을 옛 버전에 옮겨 담는다(backport). 예를 들어 Debian의 openssh `1:9.2p1-2+deb12u3`은 9.2p1이지만 9.2p1의 취약점 여럿이 고쳐져 있다. NVD의 버전 범위로 보면 오탐이 쏟아진다. 지금처럼 OSV의 배포판 자료로 대조한다 |
 | 언어별 라이브러리 | — | 하지 않는다. OSV(GitHub 기록 포함)가 더 정확하다 |
 | HTTP `Server` 헤더, SSH 배너의 버전 (CHK-02) | 외부 점검이 이미 읽는다 | 하지 않는다. 배포판 패키지인지 구분할 수 없어 위와 같은 오탐이 난다 |
 
-- 프로그램을 실행해 버전을 묻지 않는다(`nginx -v`, `java -version`). 라이브러리 탐색이 ruby, php를 실행하지 않는 것과 같다 (VUL-03, SEC-01). CHK-07의 "이름만 읽고 파일 내용은 읽지 않는다"도 지킨다.
+- 프로그램을 실행해 버전을 묻지 않는다(`nginx -v`, `java -version`). 라이브러리 탐색이 ruby, php를 실행하지 않는 것과 같다 (VUL-03, SEC-01). 직접 설치한 프로그램은 파일에서 버전 문구만 꺼낸다.
 - 배포판 밖 저장소의 패키지도 그 저장소가 수정을 옮겨 담았다면 오탐이 난다. nginx.org와 PGDG는 업스트림 버전을 그대로 내므로 맞다. 대응표에 넣을 때 저장소마다 확인한다.
+
+### 직접 설치한 프로그램
+
+패키지 관리자가 설치하지 않은 프로그램은 탐색 위치(`Server.library_roots`)에서 파일 이름으로 찾고, 파일 안에 적힌 버전 문구 하나만 점검 계정으로 읽는다. 프로그램을 실행하지 않고, 파일의 다른 내용은 서버를 떠나지 않는다 (2026-12-22, #199).
+
+| 프로그램 | 파일 이름 | 버전 문구 |
+|---|---|---|
+| nginx | `nginx` | `nginx/1.24.0` |
+| Apache HTTP Server | `httpd` | `Apache/2.4.57` |
+| Tomcat | `RELEASE-NOTES` | `Apache Tomcat Version 9.0.85` |
+| Node.js | `node` | `node.js/v18.17.0` |
+| PHP | `php`, `php-fpm` | `X-Powered-By: PHP/8.1.2` |
+| PostgreSQL | `postgres` | `postgres (PostgreSQL) 15.3` |
+| MariaDB | `mariadbd`, `mysqld` | `10.11.4-MariaDB` |
+| OpenSSL | `openssl` | `OpenSSL 3.0.8` |
+
+- 패키지가 소유한 파일은 뺀다. 배포판은 수정을 옛 버전에 옮겨 담기 때문이다.
+- 문구가 없거나 `17rc1`, `1.1.1k`처럼 NVD의 범위와 비교할 수 없는 버전이면 "Not checked"에 "programs without a version that can be compared"로 남긴다. 읽을 권한이 없으면 `확인 불가 (permission denied)`다.
+- 발견의 위치는 파일의 경로다. 한 설치의 여러 파일(`php`와 `php-fpm`)은 하나로 본다.
+- 대조한 프로그램은 "software outside package managers" 목록에서 빠진다. 다른 앱의 폴더 안에 든 프로그램이면 그 폴더는 목록에 남는다. 앱 자체는 점검하지 않았기 때문이다.
+- 진짜 NVD 자료(25만여 건)로 옛 버전과 새 버전을 하나씩 맞춰 보았다. Node.js 24.22.1과 OpenSSL 3.5.9는 0건, Node.js 18.17.0은 16건이었다. PHP는 버전 범위가 없는 CVE-2007-3205가 늘 나온다. 이런 기록은 **결과 무시**로 숨긴다.
+- 표에 없는 프로그램(Redis, HAProxy, JDK, Oracle MySQL, `/opt`의 상용 프로그램 등)은 지금처럼 "Not checked"다. Redis와 HAProxy는 버전이 다른 글과 떨어져 적혀 있어 확실히 가려낼 문구가 없다. Go와 Rust 프로그램은 [이미 읽는다](advisories.md#언어별-라이브러리).
 
 ## 이름을 CPE로
 
@@ -89,7 +111,7 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 
 1. NVD 파일을 받아 저장한다. 시험은 인터넷 없이 가짜 응답으로 한다.
 2. 배포판 밖 저장소의 deb, rpm을 대응표로 대조한다. 시험용 SSH 서버에 nginx.org 저장소의 패키지를 둔 시험을 더한다 (#201).
-3. (선택) `/opt`의 경로 이름에서 버전을 읽어 대조한다. #199로 넘겼다.
+3. 직접 설치한 프로그램을 파일에 적힌 버전으로 대조한다. 만들었다 (2026-12-22, #199).
 
 ## 정한 것 (2026-12-21, #108)
 
@@ -97,7 +119,7 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 
 | # | 정할 것 | 정한 것 |
 |---|---|---|
-| 1 | 범위 | 배포판 밖 저장소의 deb와 rpm만. `/opt` 경로 이름의 버전은 다음에 |
+| 1 | 범위 | 배포판 밖 저장소의 deb와 rpm만. 직접 설치한 프로그램은 2026-12-22에 더했다 |
 | 2 | 이름을 CPE로 맞추는 방법 | A. 검토한 대응표. 표에 없으면 지금처럼 "Not checked" |
 | 3 | 첫 대응표의 제품 | nginx(nginx.org), PostgreSQL(PGDG), MariaDB, MySQL(Oracle 저장소), Redis, docker-ce와 containerd.io. Docker Engine의 CPE는 `docker:docker`와 `mobyproject:moby`로 나뉘어 있어 표를 만들 때 확인한다 |
 | 4a | 버전이 `*`이고 범위도 없는 "모든 버전" 기록 | 취약, 수정본 없음. 발견에 "NVD에 버전 범위가 없다"를 붙인다. 2단계에서 실제 자료로 55개 판을 대조했을 때 이 때문에 걸린 것은 0건이라 그대로 둔다 |
@@ -230,7 +252,6 @@ CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CP
 
 #108을 닫으며 남은 것을 다른 이슈로 넘겼다 (2026-12-21).
 
-- `/opt`의 경로 이름에서 버전을 읽는 3단계: #199.
 
 ### 시험용 SSH 서버의 시험 (#201)
 

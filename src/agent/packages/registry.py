@@ -4,6 +4,7 @@ from agent.access import OperatingSystem
 from agent.packages.apk_collector import ApkCollector
 from agent.packages.dotnet_collector import DotnetCollector
 from agent.packages.dpkg_collector import DpkgCollector
+from agent.packages.hand_installed_collector import HandInstalledCollector
 from agent.packages.java_collector import JavaCollector
 from agent.packages.npm_collector import NpmCollector
 from agent.packages.package_collector import PackageCollector
@@ -27,6 +28,7 @@ COLLECTORS: dict[str, PackageCollector] = {
         DotnetCollector(),
         ProgramCollector(),
         JavaCollector(),
+        HandInstalledCollector(),
         UnmanagedCollector(),
     )
 }

@@ -8,7 +8,7 @@ from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.affected_range import AffectedRange
 from agent.advisories.nvd_matcher import NVD, NvdMatcher
 from agent.ecosystems import Ecosystem, get_ecosystem
-from agent.packages import Inventory, OutsidePackage, Package
+from agent.packages import PROGRAM, UNMANAGED, Inventory, OutsidePackage, Package
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
 
 # Maven names are groupId:artifactId. A jar known only by its file name is named by its artifactId
@@ -218,13 +218,20 @@ def _without(not_covered: list[Unknown], checked: tuple[OutsidePackage, ...]) ->
     """The not covered entries without the packages matched against NVD.
 
     The collectors list such packages by name, one entry for each origin. An entry whose names
-    were all matched goes.
+    were all matched goes. So does a program installed by hand from the entries of /opt and
+    /usr/local: its own file, or the folder that has its name, such as /opt/nginx-1.24.0 (#199).
+    Another folder stays, as what else is in it is not checked.
     """
     matched: dict[str, set[str]] = defaultdict(set)
+    programs = [package for package in checked if package.manager == PROGRAM]
     for package in checked:
         matched[f"packages from {package.origin}"].add(package.name)
     kept = []
     for item in not_covered:
+        if item.subject == UNMANAGED:
+            matched[UNMANAGED] = {
+                entry for entry in item.detail.split(", ") if any(_is(p, entry) for p in programs)
+            }
         if item.subject not in matched:
             kept.append(item)
             continue
@@ -232,6 +239,14 @@ def _without(not_covered: list[Unknown], checked: tuple[OutsidePackage, ...]) ->
         if names:
             kept.append(replace(item, detail=", ".join(names)))
     return kept
+
+
+def _is(program: OutsidePackage, entry: str) -> bool:
+    """Whether an entry of /opt or /usr/local is the program: its file or the folder of its name."""
+    folder = entry.rpartition("/")[2].lower()
+    return program.origin == entry or (
+        program.origin.startswith(f"{entry}/") and program.name in folder
+    )
 
 
 def _findings(

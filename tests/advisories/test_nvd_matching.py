@@ -29,7 +29,7 @@ from agent.advisories.nvd_matcher import (
     UNCOMPARABLE_RANGE,
 )
 from agent.advisories.nvd_version import compare, upstream_version
-from agent.packages import Inventory, OutsidePackage, Package
+from agent.packages import PROGRAM, UNMANAGED, Inventory, OutsidePackage, Package
 from agent.results import FixStatus, Status, Unknown, UnknownReason, format_report
 from agent.scan.scanner import _ecosystems
 from agent.snapshots import Snapshot
@@ -127,6 +127,28 @@ def test_package_of_a_repository_the_table_names_is_matched_against_nvd(nvd):
     # docker-ce leaves Docker's entry; tini, which the table does not name, stays.
     assert report.not_covered == (
         Unknown("packages from Docker", UnknownReason.NOT_COVERED, "containerd.io, tini"),
+    )
+
+
+def test_a_program_installed_by_hand_is_matched_and_told_with_its_place(nvd):
+    """#199: by the version its own file states. It leaves Not checked with the folder of its name,
+    while one inside another application leaves that application there."""
+    store = nvd(
+        _cve("CVE-2026-0001", _one(_match(start_including="1.23.0", end_excluding="1.26.2")))
+    )
+    names = "/opt/nginx-1.24.0, /opt/shop, /usr/local/bin/nginx, /usr/local/bin/tool"
+    report = _report(
+        store,
+        OutsidePackage(PROGRAM, "nginx", "1.24.0", "/opt/nginx-1.24.0/sbin/nginx"),
+        OutsidePackage(PROGRAM, "nginx", "1.26.2", "/usr/local/bin/nginx"),
+        OutsidePackage(PROGRAM, "nginx", "1.26.3", "/opt/shop/bin/nginx"),
+        not_covered=(Unknown(UNMANAGED, UnknownReason.NOT_COVERED, names),),
+    )
+    [finding] = report.findings
+    assert (finding.version, finding.fixed_version) == ("1.24.0", "1.26.2")
+    assert finding.location == "/opt/nginx-1.24.0/sbin/nginx"
+    assert report.not_covered == (
+        Unknown(UNMANAGED, UnknownReason.NOT_COVERED, "/opt/shop, /usr/local/bin/tool"),
     )
 
 
@@ -436,8 +458,9 @@ def test_libraries_plugins_and_other_builds_are_not_mapped(package):
 
 def test_every_row_names_products_and_origins():
     for product in PRODUCTS:
-        assert product.manager in ("dpkg", "rpm")
-        assert product.origins and product.cpes
+        assert product.manager in ("dpkg", "rpm", PROGRAM)
+        # Only a program installed by hand has no repository.
+        assert product.cpes and bool(product.origins) == (product.manager != PROGRAM)
 
 
 @pytest.mark.parametrize(

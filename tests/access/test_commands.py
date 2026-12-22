@@ -15,6 +15,7 @@ LIBRARY_SEARCHES = [
     commands.find_php_packages,
     commands.find_dotnet_packages,
     commands.find_programs,
+    commands.find_known_programs,
     commands.find_java_packages,
 ]
 
@@ -32,6 +33,7 @@ REVIEWED = {
     "find_php_packages": "nice",
     "find_dotnet_packages": "nice",
     "find_programs": "nice",
+    "find_known_programs": "nice",
     "find_java_packages": "nice",
     "server_state": "sh",
     "login_sessions": "sh",

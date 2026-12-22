@@ -11,7 +11,7 @@ from agent.advisories.nvd_products import nvd_product
 from agent.advisories.nvd_record import NvdRecord
 from agent.advisories.nvd_store import NvdStore
 from agent.advisories.nvd_version import compare, upstream_version
-from agent.packages import OutsidePackage
+from agent.packages import PROGRAM, OutsidePackage
 from agent.results import Finding, FixStatus, Unknown, UnknownReason
 
 # The ecosystem findings from NVD are named by (#108).
@@ -111,8 +111,19 @@ class NvdMatcher:
                 matched, reason = _verdict(record, frozenset(product.cpes), version)
                 if matched:
                     fix, fixed = _fix(matched)
+                    # Only a program installed by hand has a place: its path.
+                    place = package.origin if package.manager == PROGRAM else None
                     findings.append(
-                        Finding(server, record.id, NVD, package.name, package.version, fix, fixed)
+                        Finding(
+                            server,
+                            record.id,
+                            NVD,
+                            package.name,
+                            package.version,
+                            fix,
+                            fixed,
+                            place,
+                        )
                     )
                 elif reason:
                     open_records[reason].append(record.id)

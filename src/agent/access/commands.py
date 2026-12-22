@@ -363,6 +363,19 @@ def find_java_packages(roots: Iterable[str]) -> ReadCommand:
     return _library_search(roots, _JAVA_PLACE)
 
 
+def find_known_programs(roots: Iterable[str]) -> ReadCommand:
+    """Find well-known programs below the roots, with the version each states in its own file (#199).
+
+    Looks for executables named as nginx, Apache httpd, Node.js, PHP, PostgreSQL, MariaDB and OpenSSL
+    name theirs, and for Tomcat's RELEASE-NOTES. Each is printed as its path, a tab, the program's
+    name, a tab, and the first text in the file of the form that program states its version in, such
+    as nginx/1.24.0. The text is empty if there is none, and `unreadable` if the account may not read
+    the file. Nothing else of a file leaves the server. A file a package owns is left out, and no
+    program found is started (SEC-01). See _library_search for the rest of the output.
+    """
+    return _library_search(roots, _KNOWN_PLACE)
+
+
 def _library_search(roots: Iterable[str], place: str) -> ReadCommand:
     """Run `place` in each root and each local file system mounted below it, at low priority.
 
@@ -608,6 +621,51 @@ rust$tab$(od -A n -v -t x1 -j "$1" -N "$2" "$file" 2>/dev/null | tr -d ' \n')"
 }
 framed() { printf '\036%s\n%s\n\036\n' "$file" "$1"; }
 """.replace("OWNED", _OWNED)
+
+_KNOWN_PROGRAMS = ("nginx", "httpd", "node", "php", "php-fpm", "postgres", "mariadbd", "mysqld")
+_KNOWN_NAMES = " -o ".join(f"-name {name}" for name in (*_KNOWN_PROGRAMS, "openssl"))
+
+# What may follow a version's first number, to tell a release from what comes before one. Node.js
+# keeps its version beside other text with nothing between, so of it only the words of its own
+# builds are taken.
+# `version` prints the first text in $file that the pattern $1 matches. A mysqld is MariaDB's older
+# name for its server or Oracle's, whose file states no such text.
+_KNOWN_PLACE = (
+    r"""
+OWNED
+          version() {
+            tr -c ' -~' '\n' < "$file" 2>/dev/null | grep -o -E "$1" | head -n 1
+          }
+          LC_ALL=C find "$place" -xdev SKIP -type f \( -name RELEASE-NOTES -o \
+            \( EXECUTABLE \( NAMES \) \) \) -print 2>&1 |
+          while IFS= read -r file; do
+            case "$file" in
+              */RELEASE-NOTES) name=tomcat; pattern='Apache Tomcat Version [0-9]REST' ;;
+              */nginx) name=nginx; pattern='nginx/[0-9]REST' ;;
+              */httpd) name=httpd; pattern='Apache/[0-9]REST' ;;
+              */node) name=node; pattern='node\.js/v[0-9.]+(-(rc|nightly|test|pre|v8-canary)[-.0-9a-z]*)?' ;;
+              */php|*/php-fpm) name=php; pattern='X-Powered-By: PHP/[0-9]REST' ;;
+              */postgres) name=postgres; pattern='postgres \(PostgreSQL\) [0-9]REST' ;;
+              */mariadbd|*/mysqld) name=mariadb; pattern='[0-9]+\.[0-9]+\.[0-9]+-MariaDBREST' ;;
+              */openssl) name=openssl; pattern='OpenSSL [0-9]REST' ;;
+              *) printf '%s\n' "$file"; continue ;;
+            esac
+            if [ -r "$file" ]; then
+              case "$name $(od -A n -t x1 -N 4 "$file" 2>/dev/null | tr -d ' ')" in
+                tomcat*) told=$(version "$pattern"); [ -n "$told" ] || continue ;;
+                *' 7f454c46') told=$(version "$pattern") ;;
+                *) continue ;;
+              esac
+            else
+              told=unreadable
+            fi
+            owned "$file" </dev/null || printf '%s\t%s\t%s\n' "$file" "$name" "$told"
+          done""".replace("OWNED", _OWNED)
+    .replace("SKIP", _skipping(also=_EXECUTABLE))
+    .replace("EXECUTABLE", _EXECUTABLE)
+    .replace("NAMES", _KNOWN_NAMES)
+    .replace("REST", "[-+~.0-9A-Za-z]*")
+)
 
 _PROGRAM_PLACE = (
     _PROGRAM
