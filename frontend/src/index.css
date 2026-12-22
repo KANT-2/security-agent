@@ -565,13 +565,19 @@ textarea {
   align-items: center;
 }
 
-.terminal-host {
+/* The padding is on a box of its own: counting the rows that fit does not leave out the padding of
+   the box the terminal is in, and the last row would be cut off. */
+.terminal-frame {
   flex: 1;
   min-height: 0;
   padding: 0.5rem;
   overflow: hidden;
   border-radius: 0.5rem;
   background: #2a1f25;
+}
+
+.terminal-host {
+  height: 100%;
 }
 
 @media (max-width: 80rem) {

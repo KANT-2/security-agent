@@ -80,7 +80,9 @@ export function TerminalPanel({ server, onClose }: { server: string; onClose: ()
           </button>
         </div>
       )}
-      <div className="terminal-host" ref={host} />
+      <div className="terminal-frame">
+        <div className="terminal-host" ref={host} />
+      </div>
     </section>
   )
 }
