@@ -58,7 +58,8 @@ class KeyFolder:
         """The line to put in the account's authorized_keys, for a key the agent made.
 
         None for a key given by path, or if its public half cannot be read. `restrict` turns off
-        forwarding and terminals, as the server setup asks (SRV-01).
+        forwarding and terminals, as the server setup asks (SRV-01). Only a work account's key
+        gets a terminal back, for the shell an administrator opens (REM-02).
         """
         if not self.owns(key_path):
             return None
@@ -66,7 +67,8 @@ class KeyFolder:
             public = _public(key_path).read_text().strip()
         except OSError:
             return None
-        return f"restrict {public}"
+        options = "restrict,pty" if public.endswith(f" {WORK_COMMENT}") else "restrict"
+        return f"{options} {public}"
 
     def remove(self, key_path: Path) -> None:
         """Delete a key the agent made. A key given by path stays where it is."""

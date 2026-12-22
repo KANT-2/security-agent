@@ -8,9 +8,9 @@ import { workAccountPath, workAccountQuery } from '../servers/workAccountQuery'
 /**
  * What a remediation conversation is for, and its key (REM-01). The administrator opens the work
  * account's key with its passphrase here; it closes by itself after an hour, so this looks again
- * every minute. With `runbook` no model proposes anything. The passphrase leaves the form as soon as it is sent.
+ * every minute. `onShell` opens their own shell on the server beside the page (REM-02). With `runbook` no model proposes anything. The passphrase leaves the form as soon as it is sent.
  */
-export function WorkBar({ server, runbook = false }: { server: string; runbook?: boolean }) {
+export function WorkBar({ server, runbook = false, onShell }: { server: string; runbook?: boolean; onShell?: (server: string) => void }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const query = workAccountQuery(server)
@@ -59,6 +59,11 @@ export function WorkBar({ server, runbook = false }: { server: string; runbook?:
           <button type="button" className="button button-quiet" disabled={saving} onClick={() => void change('lock', {})}>
             {t('work.lock')}
           </button>
+          {onShell && (
+            <button type="button" className="button" onClick={() => onShell(server)}>
+              {t('work.shell')}
+            </button>
+          )}
         </p>
       ) : (
         account.isSuccess && (

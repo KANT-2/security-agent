@@ -218,7 +218,7 @@ def test_work_accounts_are_registered_apart_from_the_scan_account(
     form = {"user": "fixer", "passphrase": PASSPHRASE}
     made = client.post(WORK, json=form).json()
     assert made["user"] == "fixer" and not made["unlocked"]
-    assert made["authorized_key"].startswith("restrict ssh-ed25519 ")
+    assert made["authorized_key"].startswith("restrict,pty ssh-ed25519 ")
     assert _code(client.post(WORK, json=form)) == (400, "work_account_taken")
     assert len(list(keys.iterdir())) == 2
     wrong = client.post(f"{WORK}/unlock", json={"passphrase": "not the passphrase"})

@@ -5,8 +5,9 @@ Only the collector in `snapshots` opens sessions; probes and package collectors 
 Target it gives them (CHK-06). Nothing is installed on servers (SRV-03). Reading as root needs sudo
 rules that name each command, which the administrator puts on a server if they choose (SRV-05).
 
-WorkSession is apart from all that: it runs a command an administrator approved, as the server's
-work account (REM-01). Only WorkRunner in `remediation` opens one.
+WorkSession is apart from all that: as the server's work account, it runs a command an
+administrator approved (REM-01), or the shell they type in themselves (REM-02). Only WorkRunner and
+WorkTerminals in `remediation` open one.
 """
 
 from agent.access import commands
@@ -31,6 +32,7 @@ from agent.access.target import Target
 from agent.access.unlocked_keys import UnlockedKeys
 from agent.access.work_output import WorkOutput
 from agent.access.work_session import WorkSession
+from agent.access.work_terminal import WorkTerminal
 
 __all__ = [
     "KERNEL_SETTING",
@@ -57,6 +59,7 @@ __all__ = [
     "UnlockedKeys",
     "WorkOutput",
     "WorkSession",
+    "WorkTerminal",
     "commands",
     "render_sudo_rules",
     "sudo_rules",

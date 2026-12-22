@@ -33,6 +33,7 @@ from agent.web.request_guard import RequestGuard
 from agent.web.server_routes import server_router
 from agent.web.settings_routes import settings_router
 from agent.web.suppression_routes import suppression_router
+from agent.web.terminal_routes import terminal_router
 from agent.web.user_routes import user_router
 from agent.web.work_routes import work_router
 
@@ -119,6 +120,7 @@ def create_app(
     app.include_router(classification_router(application, access), dependencies=admin)
     app.include_router(suppression_router(application, access), dependencies=admin)
     app.include_router(work_router(application, access), dependencies=admin)
+    app.include_router(terminal_router(application, access), dependencies=admin)
     if frontend is not None and frontend.is_dir():
         page = frontend / "index.html"
 

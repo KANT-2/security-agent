@@ -218,6 +218,7 @@ function report(server: string, checks: [string, number, string, string?][], unk
 /** The commands proposed in remediation conversations, by number (REM-01). */
 const commands = new Map<number, Record<string, unknown>>()
 const unlocked = new Set<string>()
+let typeInPreview: (text: string) => void = () => {}
 const PRINTED = `Reading package lists...
 Building dependency tree...
 The following packages will be upgraded:
@@ -397,6 +398,22 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     }
     return json(HOST_KEY)
   }
+  if (/^\/api\/servers\/[^/]+\/terminals$/.test(path)) return json({ id: 'preview' })
+  if (path === '/api/terminals/preview/output') {
+    const encode = (text: string) => new TextEncoder().encode(`event: output\ndata: ${JSON.stringify({ text })}\n\n`)
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(encode('\x1b[32mfixer@db1\x1b[0m:~$ '))
+          typeInPreview = (text) => controller.enqueue(encode(text.replaceAll('\r', '\r\n\x1b[32mfixer@db1\x1b[0m:~$ ')))
+        },
+      }),
+    )
+  }
+  if (path.startsWith('/api/terminals/preview')) {
+    if (path.endsWith('/input')) typeInPreview(String(body.text))
+    return new Response(null, { status: 204 })
+  }
   const book = /^\/api\/servers\/([^/]+)\/(runbooks|runbook\/commands)$/.exec(path)
   if (book?.[2] === 'runbooks') {
     return json({ unsettled: 'incomplete', vulnerabilities: [
@@ -431,7 +448,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
       return new Response(null, { status: 204 })
     }
     const user = workAccounts.get(name)
-    return json({ user: user ?? null, authorized_key: user ? `${LINE}-work` : null, unlocked: unlocked.has(name) })
+    return json({ user: user ?? null, authorized_key: user ? `${LINE.replace('restrict', 'restrict,pty')}-work` : null, unlocked: unlocked.has(name) })
   }
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {

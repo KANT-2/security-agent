@@ -102,7 +102,8 @@ def test_a_work_key_is_locked_with_its_passphrase(lab, tmp_path):
 
     keys.unlock("web1", path, PASSPHRASE, actor=1)
     public = keys.get("web1", actor=1).export_public_key("openssh").decode().strip()
-    assert folder.authorized_key(path) == f"restrict {public}"
+    # Only this key may have a terminal, for the shell (REM-02).
+    assert folder.authorized_key(path) == f"restrict,pty {public}"
     # Another administrator, and another server, unlock for themselves.
     assert keys.get("web1", actor=2) is None
     assert keys.get("web2", actor=1) is None
@@ -121,7 +122,8 @@ def test_only_the_runner_opens_a_work_session_and_only_the_api_runs_it():
     """SEC-01, AGT-04: scans, tools and automatic jobs have no way to a changing command."""
     source = Path(inspect.getfile(agent)).parent
     naming: dict[str, set[str]] = {"WorkSession": set(), "run_approved": set(), "WorkRunner": set()}
-    work = set()
+    naming |= {"open_terminal": set(), "WorkTerminals": set()}
+    work, terminals = set(), set()
     for path in source.rglob("*.py"):
         if path.name == "__init__.py":
             continue
@@ -132,7 +134,14 @@ def test_only_the_runner_opens_a_work_session_and_only_the_api_runs_it():
                 naming[name].add(relative)
             if isinstance(node, ast.Attribute) and node.attr == "work":
                 work.add(relative)
-    assert naming["WorkSession"] == {"access/work_session.py", "remediation/work_runner.py"}
+            if isinstance(node, ast.Attribute) and node.attr == "terminals":
+                terminals.add(relative)
+    shells = "remediation/work_terminals.py"
+    opening = {"access/work_session.py", "remediation/work_runner.py", shells}
+    assert naming["WorkSession"] == opening | {"remediation/open_terminal.py"}
+    assert naming["open_terminal"] == {"access/work_session.py", shells, "web/terminal_routes.py"}
+    assert naming["WorkTerminals"] == {shells, "application.py"}
+    assert terminals == {"application.py", "web/terminal_routes.py", "web/work_routes.py"}
     assert naming["run_approved"] == {"access/work_session.py", "remediation/work_runner.py"}
     assert naming["WorkRunner"] == {"remediation/work_runner.py", "application.py"}
     assert work == {"application.py", "web/work_routes.py"}

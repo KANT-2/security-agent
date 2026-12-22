@@ -2,7 +2,8 @@
 
 Impact and runbooks are made by code from stored findings and snapshots, and connect to no server
 (AGT-02, SEC-01). WorkRunner is apart from them: it runs the commands an administrator approved
-one by one, with the server's work account (REM-01).
+one by one, with the server's work account (REM-01), and WorkTerminals the shells they type in
+themselves (REM-02).
 """
 
 from agent.remediation.change_kind import ChangeKind
@@ -29,6 +30,8 @@ from agent.remediation.server_impact import ServerImpact
 from agent.remediation.service_state import ServiceState
 from agent.remediation.simulation import Simulation
 from agent.remediation.simulation_outcome import SimulationOutcome
+from agent.remediation.terminal_end import TerminalEnd
+from agent.remediation.terminal_log import TerminalLog
 from agent.remediation.upgrade_analyzer import UpgradeAnalyzer
 from agent.remediation.upgrade_target import UpgradeTarget
 from agent.remediation.upgrade_test import UpgradeTest
@@ -39,6 +42,7 @@ from agent.remediation.work_command_state import WorkCommandState
 from agent.remediation.work_command_store import WorkCommandStore
 from agent.remediation.work_result import WorkResult
 from agent.remediation.work_runner import MOST_SENT, WorkRunner
+from agent.remediation.work_terminals import WorkTerminals
 
 __all__ = [
     "MOST_SENT",
@@ -63,6 +67,8 @@ __all__ = [
     "ServiceState",
     "Simulation",
     "SimulationOutcome",
+    "TerminalEnd",
+    "TerminalLog",
     "UpgradeAnalyzer",
     "UpgradeTarget",
     "UpgradeTest",
@@ -73,6 +79,7 @@ __all__ = [
     "WorkCommandStore",
     "WorkResult",
     "WorkRunner",
+    "WorkTerminals",
     "check_command",
     "format_impact",
     "has_long_gap",

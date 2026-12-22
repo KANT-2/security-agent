@@ -7,7 +7,7 @@ import { WorkAccount } from './WorkAccount'
 
 const PATH = '/api/servers/web1/work-account'
 const NONE: WorkAccountSummary = { user: null, authorized_key: null, unlocked: false }
-const LINE = 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq/U0s+TnUq1Yk9zG1jWbqLzP7rB2h8kxQ4H vuln-agent-work'
+const LINE = 'restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq/U0s+TnUq1Yk9zG1jWbqLzP7rB2h8kxQ4H vuln-agent-work'
 const MADE: WorkAccountSummary = { user: 'fixer', authorized_key: LINE, unlocked: false }
 const PASSPHRASE = 'a long passphrase'
 

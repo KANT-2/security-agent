@@ -15,6 +15,7 @@ import { isPending } from './conversation'
 import { MainActivity } from './MainActivity'
 import { loadChoice, type ModelChoice, saveChoice, usableChoice } from './modelChoice'
 import { type ListedConversation, Sidebar } from './Sidebar'
+import { TerminalPanel } from './TerminalPanel'
 import { ThreadView } from './ThreadView'
 import { useConversations } from './useConversations'
 import { markSeen, seenResult, useMainConversation } from './useMainConversation'
@@ -44,6 +45,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   const [stored, setStored] = useState<ModelChoice>(loadChoice)
   const [sidebar, setSidebar] = useState(() => window.matchMedia?.(WIDE).matches ?? true)
   const [asked, go] = useRoute()
+  // The administrator's shell stays open beside the page while they move around in it (REM-02).
+  const [shell, setShell] = useState<string | null>(null)
   // The administrator's pages are only shown to administrators; the server refuses them anyway.
   const route =
     !admin && ADMIN_PAGES.includes(asked.page)
@@ -95,6 +98,11 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     () => merge(listed.data ?? [], JSON.parse(own) as Own[], mainId),
     [listed.data, own, mainId],
   )
+
+  function openShell(server: string) {
+    if (shell && shell !== server && !window.confirm(t('terminal.confirmClose'))) return
+    setShell(server)
+  }
 
   function navigate(id: string | null) {
     open(id)
@@ -181,68 +189,71 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
           <div className="sidebar-backdrop" onClick={() => setSidebar(false)} />
         </>
       )}
-      <div className="main">
-        <header className="topbar">
-          {!sidebar && (
-            <>
-              <button type="button" className="icon-button" aria-label={t('sidebar.open')} onClick={() => setSidebar(true)}>
-                <PanelLeft size={18} aria-hidden="true" />
-              </button>
-              <button type="button" className="icon-button" aria-label={t('sidebar.newChat')} onClick={() => navigate(null)}>
-                <SquarePen size={18} aria-hidden="true" />
-              </button>
-            </>
-          )}
-          <h1 className="topbar-title">{isMain ? t('main.title') : thread ? thread.title : ''}</h1>
-        </header>
-        {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
-        {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
-        {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} />}
-        <div className="scroll">
-          {route.page === 'servers' ? (
-            <ServersPage />
-          ) : route.page === 'fix' ? (
-            <RunbookPage key={route.server} server={route.server} />
-          ) : route.page === 'settings' ? (
-            <SettingsPage />
-          ) : route.page === 'users' ? (
-            <UsersPage me={user?.login ?? null} />
-          ) : route.page === 'classifications' ? (
-            <ClassificationsPage />
-          ) : route.page === 'checks' ? (
-            <ChecksPage />
-          ) : route.page === 'suppressions' ? (
-            <SuppressionsPage />
-          ) : thread ? (
-            <ThreadView
-              key={thread.id}
-              thread={thread}
-              canDecide={admin}
-              canRetry={!!choice.model && !thread.busy}
-              onRetry={() => chat.retry(thread.id)}
-              onDecide={(request, decision) => chat.decide(thread.id, request, decision)}
-              onDecideRoot={(request, fact, decision) => chat.decideRoot(thread.id, request, fact, decision)}
-              onSettleCommand={(request) => chat.settleCommand(thread.id, request)}
-              onAnswer={(request, values) => chat.answer(thread.id, request, values)}
-              onSkip={() => chat.skip(thread.id)}
-            />
-          ) : (
-            <Welcome models={models.data} admin={admin} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
+      <div className="workspace">
+        <div className="main">
+          <header className="topbar">
+            {!sidebar && (
+              <>
+                <button type="button" className="icon-button" aria-label={t('sidebar.open')} onClick={() => setSidebar(true)}>
+                  <PanelLeft size={18} aria-hidden="true" />
+                </button>
+                <button type="button" className="icon-button" aria-label={t('sidebar.newChat')} onClick={() => navigate(null)}>
+                  <SquarePen size={18} aria-hidden="true" />
+                </button>
+              </>
+            )}
+            <h1 className="topbar-title">{isMain ? t('main.title') : thread ? thread.title : ''}</h1>
+          </header>
+          {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
+          {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
+          {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} onShell={openShell} />}
+          <div className="scroll">
+            {route.page === 'servers' ? (
+              <ServersPage />
+            ) : route.page === 'fix' ? (
+              <RunbookPage key={route.server} server={route.server} onShell={openShell} />
+            ) : route.page === 'settings' ? (
+              <SettingsPage />
+            ) : route.page === 'users' ? (
+              <UsersPage me={user?.login ?? null} />
+            ) : route.page === 'classifications' ? (
+              <ClassificationsPage />
+            ) : route.page === 'checks' ? (
+              <ChecksPage />
+            ) : route.page === 'suppressions' ? (
+              <SuppressionsPage />
+            ) : thread ? (
+              <ThreadView
+                key={thread.id}
+                thread={thread}
+                canDecide={admin}
+                canRetry={!!choice.model && !thread.busy}
+                onRetry={() => chat.retry(thread.id)}
+                onDecide={(request, decision) => chat.decide(thread.id, request, decision)}
+                onDecideRoot={(request, fact, decision) => chat.decideRoot(thread.id, request, fact, decision)}
+                onSettleCommand={(request) => chat.settleCommand(thread.id, request)}
+                onAnswer={(request, values) => chat.answer(thread.id, request, values)}
+                onSkip={() => chat.skip(thread.id)}
+              />
+            ) : (
+              <Welcome models={models.data} admin={admin} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />
+            )}
+          </div>
+          {thread && !thread.missing && (
+            <div className="dock">
+              <Composer
+                key={thread.id}
+                models={models.data}
+                choice={choice}
+                onChoice={choose}
+                blocked={blocked}
+                busy={thread.busy}
+                onSend={(text) => chat.send(thread.id, text)}
+              />
+            </div>
           )}
         </div>
-        {thread && !thread.missing && (
-          <div className="dock">
-            <Composer
-              key={thread.id}
-              models={models.data}
-              choice={choice}
-              onChoice={choose}
-              blocked={blocked}
-              busy={thread.busy}
-              onSend={(text) => chat.send(thread.id, text)}
-            />
-          </div>
-        )}
+        {admin && shell && <TerminalPanel key={shell} server={shell} onClose={() => setShell(null)} />}
       </div>
     </div>
   )
