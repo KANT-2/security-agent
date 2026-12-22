@@ -19,6 +19,9 @@ def upgrade_tester(runtime: str | None) -> UpgradeTester:
     return ContainerUpgradeTester(ContainerRuntime(runtime))
 
 
+# Stands in a command for a package the administrator has to name first.
+BINARY_PACKAGE = "BINARY_PACKAGE"
+
 # Debian, Ubuntu, SUSE and Alpine findings name the source package, as OSV does. The commands find
 # the installed packages built from it, so the administrator need not. A value the commands cannot
 # hold is never replaced with a placeholder in them: BINARY_PACKAGE is a plain word, so a command
@@ -56,6 +59,16 @@ _APT = PackageManager(
         "Rolling back needs {previous} in the repositories or in /var/cache/apt/archives.",
     ),
     restart_check="sudo needrestart -r l",
+    # Settings an administrator changed are kept, and it stops rather than remove a package.
+    unasked=(
+        (
+            "apt-get install ",
+            (
+                "apt-get -y --no-remove -o Dpkg::Options::=--force-confdef"
+                " -o Dpkg::Options::=--force-confold install "
+            ),
+        ),
+    ),
 )
 _DNF = PackageManager(
     "dnf",
@@ -65,6 +78,7 @@ _DNF = PackageManager(
     remove=("sudo dnf remove '{package}'",),
     notes=("rpm -q should show {version} or newer.",),
     restart_check="sudo dnf needs-restarting -s",
+    unasked=(("dnf upgrade ", "dnf -y upgrade "), ("dnf downgrade ", "dnf -y downgrade ")),
 )
 _ZYPPER = PackageManager(
     "zypper",
@@ -86,6 +100,7 @@ _ZYPPER = PackageManager(
         "Replace BINARY_PACKAGE with each package the verify command lists.",
     ),
     restart_check="sudo zypper ps -s",
+    unasked=(("zypper ", "zypper --non-interactive "),),
 )
 _APK = PackageManager(
     "apk",
@@ -115,6 +130,7 @@ _PIP = PackageManager(
             " brings {previous} back."
         ),
     ),
+    in_project=True,
 )
 _NPM = PackageManager(
     "npm",
@@ -128,6 +144,7 @@ _NPM = PackageManager(
             " `npm update` or an override in package.json instead."
         ),
     ),
+    in_project=True,
 )
 
 PACKAGE_MANAGERS: dict[str, PackageManager] = {

@@ -8,6 +8,8 @@ interface Props {
   running: boolean
   /** Whether the conversation went on: nothing can be sent for this command any more. */
   settled: boolean
+  /** Whether there is no conversation, so nothing is sent: the output is only shown. */
+  alone?: boolean
   /** Go on with the conversation, after sending or without it. */
   onDone: () => void
   /** Called when the command ended without printing anything, so there is nothing to choose. */
@@ -21,7 +23,7 @@ interface Props {
  * It goes through the administrators' API, never in the answer the conversation goes on with.
  * The text is a server's: it is only ever shown as text (SEC-06).
  */
-export function CommandOutput({ command, running, settled, onDone, onNothing }: Props) {
+export function CommandOutput({ command, running, settled, alone = false, onDone, onNothing }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const path = `/api/commands/${command}`
@@ -63,6 +65,14 @@ export function CommandOutput({ command, running, settled, onDone, onNothing }: 
     ) : null
   }
   if (output.isPending) return null
+  if (alone) {
+    return (
+      <div className="command-output">
+        {output.isError && <p>{output.error.message}</p>}
+        {printed && <Printed printed={printed} />}
+      </div>
+    )
+  }
 
   const text = edited ?? (printed ? ending(printed.text, printed.most_sent) : '')
   const tooLong = !!printed && text.length > printed.most_sent

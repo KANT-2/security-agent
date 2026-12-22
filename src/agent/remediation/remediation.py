@@ -8,6 +8,7 @@ from agent.remediation.impact_text import format_not_known
 from agent.remediation.remediation_error import RemediationError
 from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_writer import RunbookWriter
+from agent.results import Unknown
 from agent.servers import ServerStore
 
 
@@ -16,7 +17,7 @@ class Remediation:
 
     It only reads: stored findings, snapshots and advisories. Servers are named by their
     registered names, and a name is checked with ServerStore.get (SEC-02). Nothing here runs a
-    fix; the administrator does (AGT-02).
+    fix; the administrator does (AGT-02), or approves it command by command (REM-01).
 
     `runbooks` may simulate upgrades in containers, which takes minutes: only the command line
     asks for that. `stored_runbooks` reads kept simulations and starts none, for the agent: a
@@ -58,6 +59,16 @@ class Remediation:
                 f" {format_not_known(not_settled)}"
             )
         raise RemediationError(f"No registered server has {wanted} unresolved")
+
+    def of_server(self, server: str) -> tuple[list[Impact], Unknown | None]:
+        """The unresolved vulnerabilities of one registered server, and why there may be others.
+
+        The second is None only for a server that was judged in full: without it, an empty list
+        does not mean that the server is clean (CHK-04).
+        """
+        name = self.servers.get(server).name
+        unsettled = [s for s in self.impacts.not_settled() if s.subject == name]
+        return self.impacts.analyze(name), unsettled[0] if unsettled else None
 
     def runbooks_for(
         self, advisory_id: str, server: str | None = None, *, simulate: bool = True

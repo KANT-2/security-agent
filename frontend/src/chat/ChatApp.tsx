@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ChecksPage } from '../checks/ChecksPage'
 import { ClassificationsPage } from '../classifications/ClassificationsPage'
+import { RunbookPage } from '../servers/RunbookPage'
 import { ServersPage } from '../servers/ServersPage'
 import { SettingsPage } from '../settings/SettingsPage'
 import { SuppressionsPage } from '../suppressions/SuppressionsPage'
@@ -22,7 +23,7 @@ import { Welcome } from './Welcome'
 import { WorkBar } from './WorkBar'
 
 const WIDE = '(min-width: 52rem)'
-const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'checks', 'suppressions']
+const ADMIN_PAGES: Route['page'][] = ['servers', 'fix', 'users', 'classifications', 'checks', 'suppressions']
 
 interface Props {
   /** The signed-in user, or in development the first administrator, if there is one. */
@@ -200,6 +201,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
         <div className="scroll">
           {route.page === 'servers' ? (
             <ServersPage />
+          ) : route.page === 'fix' ? (
+            <RunbookPage key={route.server} server={route.server} />
           ) : route.page === 'settings' ? (
             <SettingsPage />
           ) : route.page === 'users' ? (

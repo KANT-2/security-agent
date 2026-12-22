@@ -1017,6 +1017,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/runbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Runbooks
+         * @description The server's unresolved vulnerabilities, from stored findings: it is not connected to.
+         */
+        get: operations["list_runbooks_api_servers__name__runbooks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/runbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Runbook */
+        get: operations["read_runbook_api_servers__name__runbook_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/runbook/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare
+         * @description Put a runbook's command up for approval. It runs nothing, and one already up is kept.
+         */
+        post: operations["prepare_api_servers__name__runbook_commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{name}/commands": {
         parameters: {
             query?: never;
@@ -1551,6 +1608,12 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * HeldBack
+         * @description Why a runbook's command is only shown, and not offered to run from the page (REM-01).
+         * @enum {string}
+         */
+        HeldBack: "fill_in" | "project" | "removal";
+        /**
          * HostKeySummary
          * @description A server's host key for the administrator to compare before registering it (SRV-02).
          *
@@ -1819,6 +1882,107 @@ export interface components {
             /** Path */
             path: string;
             decision: components["schemas"]["RootDecision"];
+        };
+        /**
+         * RunbookCommandForm
+         * @description Which command of a runbook to prepare (REM-01).
+         *
+         *     `text` only confirms what the page showed: the command kept is the one code made now, and a
+         *     runbook that changed since is refused.
+         */
+        RunbookCommandForm: {
+            /** Advisory Id */
+            advisory_id: string;
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * RunbookCommandKind
+         * @description What a command of a runbook is for (#61).
+         * @enum {string}
+         */
+        RunbookCommandKind: "upgrade" | "verify" | "rollback" | "remove" | "restart";
+        /**
+         * RunbookCommandView
+         * @description One command of a runbook. `position` names it when it is prepared to run (REM-01).
+         *
+         *     `held` says why it can only be copied. `latest` is what became of it the last time.
+         */
+        RunbookCommandView: {
+            /** Position */
+            position: number;
+            kind: components["schemas"]["RunbookCommandKind"];
+            /** Text */
+            text: string;
+            held: components["schemas"]["HeldBack"] | null;
+            latest: components["schemas"]["WorkCommandSummary"] | null;
+        };
+        /**
+         * RunbookList
+         * @description What there is to fix on a server, as the last stored scans found it (REM-01).
+         *
+         *     `unsettled` says why there may be more: an empty list alone does not make a server safe
+         *     (CHK-04).
+         */
+        RunbookList: {
+            /** Vulnerabilities */
+            vulnerabilities: components["schemas"]["RunbookTarget"][];
+            /** Unsettled */
+            unsettled: string | null;
+        };
+        /**
+         * RunbookStepView
+         * @description How to fix one package of a server. `fixed_version` is None without a fix (REM-01).
+         */
+        RunbookStepView: {
+            /** Package */
+            package: string;
+            /** Installed Version */
+            installed_version: string;
+            /** Fixed Version */
+            fixed_version: string | null;
+            /** Notes */
+            notes: string[];
+            /** Commands */
+            commands: components["schemas"]["RunbookCommandView"][];
+        };
+        /**
+         * RunbookTarget
+         * @description An unresolved vulnerability of a server, to open its runbook (REM-01).
+         */
+        RunbookTarget: {
+            /** Advisory Id */
+            advisory_id: string;
+            /** Packages */
+            packages: string[];
+            /** Malicious */
+            malicious: boolean;
+            /** Fixable */
+            fixable: boolean;
+            /** Suppressed */
+            suppressed: boolean;
+        };
+        /**
+         * RunbookView
+         * @description The runbook of one vulnerability on one server, made by code alone (REM-01, AGT-03).
+         */
+        RunbookView: {
+            /** Advisory Id */
+            advisory_id: string;
+            /** Server */
+            server: string;
+            /** Malicious */
+            malicious: boolean;
+            /** Steps */
+            steps: components["schemas"]["RunbookStepView"][];
+            /** Restart */
+            restart: components["schemas"]["RunbookCommandView"][];
+            /** Restart Notes */
+            restart_notes: string[];
+            /** Response */
+            response: string[];
         };
         /**
          * ScanActivity
@@ -2325,7 +2489,7 @@ export interface components {
          * WorkCommandSummary
          * @description A command proposed for a server, whole, for an administrator to decide on (REM-01).
          *
-         *     `reason` is the model's own words. `unusual` names the characters outside ASCII, and
+         *     `reason` is the model's own words, or code's with `from_runbook`. `unusual` names the characters outside ASCII, and
          *     `long_gap` says that text follows a long run of blanks. `overdue` says that it has run for
          *     more than half an hour: nothing stops it.
          */
@@ -2360,6 +2524,8 @@ export interface components {
             exit_code: number | null;
             /** Ended At */
             ended_at: string | null;
+            /** From Runbook */
+            from_runbook: boolean;
         };
         /**
          * WorkConversationForm
@@ -4002,6 +4168,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkAccountSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runbooks_api_servers__name__runbooks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunbookList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_runbook_api_servers__name__runbook_get: {
+        parameters: {
+            query: {
+                advisory_id: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunbookView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_api_servers__name__runbook_commands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunbookCommandForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkCommandSummary"];
                 };
             };
             /** @description Validation Error */

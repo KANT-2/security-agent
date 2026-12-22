@@ -8,9 +8,9 @@ import { workAccountPath, workAccountQuery } from '../servers/workAccountQuery'
 /**
  * What a remediation conversation is for, and its key (REM-01). The administrator opens the work
  * account's key with its passphrase here; it closes by itself after an hour, so this looks again
- * every minute. The passphrase leaves the form as soon as it is sent.
+ * every minute. With `runbook` no model proposes anything. The passphrase leaves the form as soon as it is sent.
  */
-export function WorkBar({ server }: { server: string }) {
+export function WorkBar({ server, runbook = false }: { server: string; runbook?: boolean }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const query = workAccountQuery(server)
@@ -43,7 +43,7 @@ export function WorkBar({ server }: { server: string }) {
       <p className="work-bar-lead">
         <Wrench size={16} aria-hidden="true" />
         <span>
-          <Trans i18nKey="work.lead" components={{ server: <code>{server}</code> }} />
+          <Trans i18nKey={runbook ? 'work.leadRunbook' : 'work.lead'} components={{ server: <code>{server}</code> }} />
         </span>
       </p>
       {account.isError ? (

@@ -8,15 +8,25 @@ from agent.application import Application
 from agent.assistant import visible_text
 from agent.remediation import (
     MOST_SENT,
+    RemediationError,
+    Runbook,
+    RunbookCommand,
     WorkCommand,
     WorkCommandState,
     has_long_gap,
+    runbook_commands,
     unusual_characters,
 )
 from agent.users import User
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
 from agent.web.passphrase_form import PassphraseForm
+from agent.web.runbook_command_form import RunbookCommandForm
+from agent.web.runbook_command_view import RunbookCommandView
+from agent.web.runbook_list import RunbookList
+from agent.web.runbook_step_view import RunbookStepView
+from agent.web.runbook_target import RunbookTarget
+from agent.web.runbook_view import RunbookView
 from agent.web.work_account_form import WorkAccountForm
 from agent.web.work_account_summary import WorkAccountSummary
 from agent.web.work_command_summary import WorkCommandSummary
@@ -34,7 +44,8 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
     These are administrators' decisions, each recorded with who made it: no tool of the model
     reaches them, and resuming a conversation does not stand for them (SEC-06). No route takes a
     command from the browser: it names one that was proposed, whose text cannot change, and that
-    text is what runs. Without `access` the page is in development, where the first administrator
+    text is what runs. A runbook's command is named by its place and made by code again, and goes
+    through the same approval, without a model. Without `access` the page is in development, where the first administrator
     decides; without one, nobody does.
     """
     page = access or PageAccess(application, production=False)
@@ -77,7 +88,22 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
             decided_at=command.decided_at,
             exit_code=command.exit_code,
             ended_at=command.ended_at,
+            from_runbook=command.from_runbook,
         )
+
+    def runbook(server: str, advisory_id: str) -> Runbook:
+        # Simulating an upgrade takes minutes: only what was tested before is used (#137).
+        [found] = application.remediation.runbooks_for(advisory_id, server, simulate=False)
+        return found
+
+    def latest(
+        command: RunbookCommand, book: Runbook, past: list[WorkCommand]
+    ) -> WorkCommand | None:
+        reason = command.reason(book.advisory_id)
+        for one in past:
+            if one.from_runbook and (one.command, one.reason) == (command.text, reason):
+                return one
+        return None
 
     @router.get("/servers/{name}/work-account")
     def read_account(name: str, admin: Actor) -> WorkAccountSummary:
@@ -114,6 +140,75 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
     def lock(name: str, admin: Actor) -> WorkAccountSummary:
         application.work_keys.lock(name, actor=admin)
         return account(name, admin)
+
+    @router.get("/servers/{name}/runbooks")
+    def list_runbooks(name: str, admin: Actor) -> RunbookList:
+        """The server's unresolved vulnerabilities, from stored findings: it is not connected to."""
+        impacts, unsettled = application.remediation.of_server(name)
+        return RunbookList(
+            vulnerabilities=[
+                RunbookTarget(
+                    advisory_id=impact.advisory_id,
+                    packages=sorted({found.package for found in impact.servers}),
+                    malicious=impact.malicious,
+                    fixable=impact.fixable,
+                    suppressed=all(found.suppressed for found in impact.servers),
+                )
+                for impact in impacts
+            ],
+            unsettled=None if unsettled is None else str(unsettled.reason),
+        )
+
+    @router.get("/servers/{name}/runbook")
+    def read_runbook(name: str, advisory_id: str, admin: Actor) -> RunbookView:
+        book = runbook(name, advisory_id)
+        past = runner.of_server(book.server)
+        views: dict[int | None, list[RunbookCommandView]] = {}
+        for position, command in enumerate(runbook_commands(book)):
+            before = latest(command, book, past)
+            view = RunbookCommandView(
+                position=position,
+                kind=command.kind,
+                text=command.text,
+                held=command.held,
+                latest=None if before is None else summary(before),
+            )
+            views.setdefault(command.step, []).append(view)
+        return RunbookView(
+            advisory_id=book.advisory_id,
+            server=book.server,
+            malicious=book.malicious,
+            steps=[
+                RunbookStepView(
+                    package=step.package,
+                    installed_version=step.installed_version,
+                    fixed_version=step.fixed_version,
+                    notes=list(step.notes),
+                    commands=views.get(number, []),
+                )
+                for number, step in enumerate(book.steps)
+            ],
+            restart=views.get(None, []),
+            restart_notes=list(book.restart_notes),
+            response=list(book.response),
+        )
+
+    @router.post("/servers/{name}/runbook/commands", status_code=201)
+    def prepare(name: str, form: RunbookCommandForm, admin: Actor) -> WorkCommandSummary:
+        """Put a runbook's command up for approval. It runs nothing, and one already up is kept."""
+        book = runbook(name, form.advisory_id)
+        commands = runbook_commands(book)
+        chosen = commands[form.position] if 0 <= form.position < len(commands) else None
+        if chosen is None or chosen.held is not None or chosen.text != form.text:
+            raise RemediationError(
+                "The runbook has no such command to run any more", code="runbook_changed"
+            )
+        before = latest(chosen, book, runner.of_server(book.server))
+        going = (WorkCommandState.WAITING, WorkCommandState.RUNNING)
+        if before is None or before.state not in going:
+            reason = chosen.reason(book.advisory_id)
+            before = application.work_commands.propose(book.server, chosen.text, reason)
+        return summary(before)
 
     @router.get("/servers/{name}/commands")
     def list_commands(name: str, admin: Actor) -> list[WorkCommandSummary]:

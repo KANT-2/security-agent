@@ -32,7 +32,7 @@ _SELECT = f"""
                WHEN {_USABLE} THEN 'waiting'
                ELSE 'expired'
            END,
-           d.decided_by, d.decided_at, e.exit_code, e.ended_at
+           d.decided_by, d.decided_at, e.exit_code, e.ended_at, c.thread_id IS NULL
     FROM work_commands c
     LEFT JOIN work_command_decisions d
         ON d.command_id = c.id AND d.proposed_at = c.proposed_at

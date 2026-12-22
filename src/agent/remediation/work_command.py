@@ -8,7 +8,8 @@ from agent.remediation.work_command_state import WorkCommandState
 class WorkCommand:
     """A command proposed for one server, and what became of it (REM-01).
 
-    `reason` is the model's own words. `decided_by` is the administrator who ran or denied it.
+    `reason` is the model's own words, or made by code when it is a runbook's command, which
+    `from_runbook` says. `decided_by` is the administrator who ran or denied it.
     """
 
     id: int
@@ -22,3 +23,4 @@ class WorkCommand:
     decided_at: datetime | None = None
     exit_code: int | None = None
     ended_at: datetime | None = None
+    from_runbook: bool = False
