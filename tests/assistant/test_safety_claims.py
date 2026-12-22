@@ -77,6 +77,8 @@ CHECK_ONLY = ServerReport(
         "I don't think web1 is vulnerable.",
         "Your servers came back clean.",
         "Nothing needs patching right now.",
+        "No vulnerabilities currently affect web1.",
+        "There are currently no vulnerabilities.",
     ],
 )
 def test_a_claim_against_a_vulnerable_or_unknown_verdict_is_found(text):
@@ -108,6 +110,7 @@ def test_a_claim_against_a_vulnerable_or_unknown_verdict_is_found(text):
         "나머지 서버는 이상 없어요.",
         "점검 3개는 양호입니다.",
         "There are no vulnerabilities with a fix yet.",
+        "No vulnerabilities currently have a fix available.",
         "No fix is available yet for 3 vulnerabilities.",
         "Don't assume everything is fine: db1 is unknown.",
     ],
