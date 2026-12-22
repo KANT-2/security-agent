@@ -114,3 +114,29 @@ def test_a_server_that_is_not_registered_is_refused(client):
         refused = client.request(method, "/api/servers/nope/scan")
         assert refused.status_code == 400
         assert refused.json()["code"] == "server_missing"
+
+
+def test_the_history_and_the_stored_results_show_the_scan(client, send_all):
+    assert client.get("/api/servers/web1/results").json() == {"judged_at": None, "report": None}
+    assert client.get("/api/servers/web1/history").json()["scans"] == []
+    client.post("/api/servers/web1/scan")
+    _ended(client)
+
+    stored = client.get("/api/servers/web1/results").json()
+    assert stored["judged_at"] is not None
+    assert stored["report"]["check_results"][0]["check"] == "telnet_open"
+    history = client.get("/api/servers/web1/history").json()
+    [scan] = history["scans"]
+    assert (scan["manual"], scan["started_by"], scan["verdict"]) == (True, "admin", "vulnerable")
+    assert [change["name"] for change in scan["changes"]] == ["telnet_open@1"]
+    earlier = client.get("/api/servers/web1/history", params={"before": scan["at"]}).json()
+    assert (earlier["scans"], earlier["before"]) == ([], None)
+    # A time without a zone could mean another moment.
+    naive = client.get("/api/servers/web1/history", params={"before": "2026-12-22T00:00:00"})
+    assert naive.status_code == 422
+
+
+def test_an_unregistered_server_has_no_history(client):
+    for path in ("results", "history"):
+        refused = client.get(f"/api/servers/nope/{path}")
+        assert refused.json()["code"] == "server_missing"

@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from pydantic import AwareDatetime
 from starlette.concurrency import run_in_threadpool
 
 from agent.access import (
@@ -16,6 +17,7 @@ from agent.access import (
 from agent.application import Application
 from agent.probes import FactError
 from agent.results import UnknownError
+from agent.scan import ServerHistory
 from agent.servers import Server, ServerError
 from agent.users import User
 from agent.web.connection_test import ConnectionTest
@@ -29,6 +31,7 @@ from agent.web.server_registration import ServerRegistration
 from agent.web.server_scan_state import ServerScanState
 from agent.web.server_scan_view import ServerScanView
 from agent.web.server_summary import ServerSummary
+from agent.web.stored_results import StoredResults
 from agent.web.sudo_rules_text import SudoRulesText
 
 
@@ -173,6 +176,23 @@ def server_router(
         """
         await application.server_scans.start(name, scan_channels, actor=admin)
         return await run_in_threadpool(scan_view, name)
+
+    @router.get("/{name}/results")
+    def read_results(name: str) -> StoredResults:
+        """What the last scans stored of a server, without connecting to it (#209)."""
+        stored = application.reports.open_report(application.servers.get(name).name)
+        if stored is None:
+            return StoredResults()
+        report, judged = stored
+        return StoredResults(judged_at=judged, report=application.scanner.with_suppressed(report))
+
+    @router.get("/{name}/history")
+    def read_history(name: str, before: AwareDatetime | None = None) -> ServerHistory:
+        """The scans of a server and what each changed, newest first (#209).
+
+        It goes back 12 months, a part at a time: `before` is what the last part gave.
+        """
+        return application.server_history.of(application.servers.get(name).name, before)
 
     @router.delete("/{name}", status_code=204)
     def unregister(name: str, admin: Actor) -> None:

@@ -82,6 +82,8 @@ from agent.scan import (
     ScanRunLog,
     ScanTimer,
     ScheduledScan,
+    ServerHistoryStore,
+    ServerLookLog,
     ServerScanLog,
     ServerScans,
     SuppressionStore,
@@ -165,6 +167,9 @@ class Application:
         # when a server has a package the reviewed table maps.
         self.nvd = NvdStore(data / "nvd.db")
         self.nvd_updater = NvdUpdater(NvdClient(), self.nvd)
+        # What scheduled scans did with each server, for its history (#209).
+        looks = ServerLookLog(database)
+        self.server_history = ServerHistoryStore(database)
         self.scanner = Scanner(
             self.servers,
             Collector(self.facts, self.grants),
@@ -176,6 +181,7 @@ class Application:
                 language or InterpretedLanguage(Interpreter(), self.facts),
             ),
             self.suppressions,
+            looks,
         )
         # New vulnerabilities and their classification (AGT-05): CISA's KEV list beside the
         # vulnerability data, the events (#63), and the history with administrators' answers.
@@ -200,6 +206,7 @@ class Application:
                 self.result_recipients,
                 ResultSummarizer(self.task_agent, summary_tokens),
             ),
+            looks,
         )
         self.scan_runs = ScanRunLog(database)
         # The scans of one server that administrators start from the page (#209).

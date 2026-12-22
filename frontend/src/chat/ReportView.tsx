@@ -92,7 +92,7 @@ export function ReportView({ report }: { report: ServerReport }) {
       {shown.check_results.length > 0 && (
         <List title={t('result.checks')}>
           {shown.check_results.map((result) => (
-            <li key={`${result.check}@${result.version}`}>
+            <li key={`${result.check}@${result.version} ${result.status}`}>
               <code>
                 {result.check}@{result.version}
               </code>{' '}

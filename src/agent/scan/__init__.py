@@ -11,7 +11,12 @@ from agent.scan.affected_package import AffectedPackage
 from agent.scan.alert import build_alert, told_reports
 from agent.scan.chat_delivery import ChatDelivery
 from agent.scan.evaluator import Evaluator
+from agent.scan.history_change import HistoryChange
+from agent.scan.history_change_kind import HistoryChangeKind
+from agent.scan.history_scan import HistoryScan
+from agent.scan.history_suppression import HistorySuppression
 from agent.scan.job_timer import JobTimer
+from agent.scan.look_action import LookAction
 from agent.scan.no_recipient_error import NoRecipientError
 from agent.scan.open_finding import OpenFinding
 from agent.scan.recorded_advisory_event import RecordedAdvisoryEvent
@@ -22,6 +27,9 @@ from agent.scan.scan_stage import ScanStage
 from agent.scan.scan_timer import ScanTimer
 from agent.scan.scanner import Scanner
 from agent.scan.scheduled_scan import ScheduledScan
+from agent.scan.server_history import ServerHistory
+from agent.scan.server_history_store import ServerHistoryStore
+from agent.scan.server_look_log import ServerLookLog
 from agent.scan.server_scan import ServerScan
 from agent.scan.server_scan_log import ServerScanLog
 from agent.scan.server_scans import ServerScans
@@ -37,7 +45,12 @@ __all__ = [
     "AffectedPackage",
     "ChatDelivery",
     "Evaluator",
+    "HistoryChange",
+    "HistoryChangeKind",
+    "HistoryScan",
+    "HistorySuppression",
     "JobTimer",
+    "LookAction",
     "NoRecipientError",
     "OpenFinding",
     "RecordedAdvisoryEvent",
@@ -48,6 +61,9 @@ __all__ = [
     "ScanTimer",
     "Scanner",
     "ScheduledScan",
+    "ServerHistory",
+    "ServerHistoryStore",
+    "ServerLookLog",
     "ServerScan",
     "ServerScanLog",
     "ServerScans",

@@ -10,6 +10,8 @@ from agent.checks import Check, CheckLanguage, CheckTrial
 from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan.evaluator import Evaluator
+from agent.scan.look_action import LookAction
+from agent.scan.server_look_log import ServerLookLog
 from agent.scan.suppression_store import SuppressionStore
 from agent.servers import Server, ServerStore
 from agent.snapshots import (
@@ -36,6 +38,8 @@ class Scanner:
     With suppressions, the reports people ask for (`scan`, `judge`, `check_report`) tell what administrators
     suppressed on the server (AGT-04). Those of `refresh` and `reevaluate` do not: scheduled scans
     save every result, and leave the suppressed ones out of the alert themselves.
+
+    With a log of looks, `refresh` records what it did with each server and why (#209).
     """
 
     def __init__(
@@ -46,6 +50,7 @@ class Scanner:
         updater: AdvisoryUpdater,
         evaluator: Evaluator,
         suppressions: SuppressionStore | None = None,
+        looks: ServerLookLog | None = None,
     ) -> None:
         self.servers = servers
         self.collector = collector
@@ -53,6 +58,7 @@ class Scanner:
         self.updater = updater
         self.evaluator = evaluator
         self.suppressions = suppressions
+        self.looks = looks
 
     @property
     def language(self) -> CheckLanguage:
@@ -69,7 +75,7 @@ class Scanner:
             *(self._collected(server, scheduled=scheduled) for server in servers)
         )
         reports = await self._evaluate([self._kept(snapshot) for snapshot in collected])
-        return [self._with_suppressed(report) for report in reports]
+        return [self.with_suppressed(report) for report in reports]
 
     async def collect_now(self, name: str) -> Snapshot:
         """Collect a new snapshot of a server, whatever its latest is worth, and keep it (#209).
@@ -82,7 +88,7 @@ class Scanner:
     async def judge(self, snapshot: Snapshot) -> ServerReport:
         """Report on one snapshot, as `scan` does on those it collected."""
         [report] = await self._evaluate([snapshot])
-        return self._with_suppressed(report)
+        return self.with_suppressed(report)
 
     async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on each server, collecting again only where the snapshot is no longer trusted.
@@ -155,9 +161,9 @@ class Scanner:
             collected_at=snapshot.collected_at,
             only_checks=True,
         )
-        return self._with_suppressed(report)
+        return self.with_suppressed(report)
 
-    def _with_suppressed(self, report: ServerReport) -> ServerReport:
+    def with_suppressed(self, report: ServerReport) -> ServerReport:
         """Add which of the report's results are suppressed. No verdict changes (AGT-04)."""
         if self.suppressions is None or report.status is not Status.VULNERABLE:
             return report
@@ -167,13 +173,22 @@ class Scanner:
 
     async def _trusted_or_new(self, server: Server) -> Snapshot:
         latest = self.snapshots.latest(server.name)
+        change = None
         if latest is not None:
             change = await self._change(server, latest)
             if change is None:
+                self._looked(server, LookAction.KEPT)
                 return latest
             # The name and the sign only: never an address or a line of the server's logs.
             logger.info("Collecting %s again: %s", server.name, change)
+        self._looked(server, LookAction.COLLECTED, change)
         return self._kept(await self._collected(server, scheduled=True))
+
+    def _looked(
+        self, server: Server, action: LookAction, change: ServerChange | None = None
+    ) -> None:
+        if self.looks is not None:
+            self.looks.add(server.name, action, change.kind if change else None)
 
     async def _change(self, server: Server, latest: Snapshot) -> ServerChange | None:
         try:

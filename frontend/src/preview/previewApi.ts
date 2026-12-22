@@ -480,6 +480,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   // web1 has a finished scan; a scan started here collects, then judges, and ends (#209).
   const scanned = /^\/api\/servers\/([^/]+)\/scan$/.exec(path)
   if (scanned) return json(serverScan(decodeURIComponent(scanned[1]), method === 'POST'))
+  const past = /^\/api\/servers\/([^/]+)\/(results|history)(\?|$)/.exec(path)
+  if (past) return json(past[2] === 'results' ? storedResults(decodeURIComponent(past[1])) : serverHistory(path.includes('?')))
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {
     servers = servers.filter((s) => s.name !== decodeURIComponent(server[1]))
@@ -633,6 +635,41 @@ const ROOT_FILES = [
   { fact: 'sudoers.nopasswd', path: '/etc/sudoers' },
 ]
 let rootDecisions: Record<string, string> = {}
+
+const HOUR = 60 * 60_000
+
+function storedResults(server: string) {
+  // mail1 stands for a server never scanned.
+  if (server === 'mail1') return { judged_at: null, report: null }
+  return {
+    judged_at: new Date(Date.now() - 2 * HOUR).toISOString(),
+    report: report(server, [['ssh_password_login', 3, 'vulnerable'], ['telnet_open', 1, 'ok']], [['sshd.password_authentication', 'root required']]),
+  }
+}
+
+/** A server's past: quiet scans, one of each change, and a suppression made and ended (#209). */
+function serverHistory(older: boolean) {
+  const ago = (hours: number) => new Date(Date.now() - (hours + (older ? 90 : 0)) * HOUR).toISOString()
+  const scan = (hours: number, rest = {}) => ({ at: ago(hours), manual: false, started_by: null, action: 'kept', reason: null, ended: true, verdict: null, failure: '', changes: [], more: 0, ...rest })
+  const change = (kind: string, gone: boolean, name: string, rest = {}) => ({ kind, gone, name, package: '', location: '', status: null, reason: null, ...rest })
+  const openssl = (gone: boolean, n: number) => change('vulnerability', gone, `CVE-2026-${1000 + n}`, { package: 'Debian:12/openssl 3.0.15-1' })
+  return {
+    scans: [
+      scan(2),
+      scan(5),
+      scan(8, { manual: true, started_by: 'admin', action: null, verdict: 'vulnerable', changes: [change('check', false, 'telnet_open@1', { status: 'ok' }), openssl(true, 1)] }),
+      scan(11, { action: 'collected', reason: 'shell login', changes: [change('unknown', false, 'sshd.password_authentication', { reason: 'root required' })] }),
+      ...[14, 17, 20, 23].map((hours) => scan(hours)),
+      scan(26, { failure: 'OSError' }),
+      scan(29, { action: 'collected', reason: 'packages changed', changes: [change('malicious', false, 'MAL-2026-1', { package: 'PyPI/reqeusts 1.0', location: '/srv/app' }), ...Array.from({ length: 8 }, (_, n) => openssl(false, n))] }),
+    ],
+    suppressions: [
+      { at: ago(6), event: 'revoked', target_kind: 'check', target: 'telnet_open', reason: '옮기는 중', until: ago(-200), login: 'admin' },
+      { at: ago(21.5), event: 'made', target_kind: 'check', target: 'telnet_open', reason: '옮기는 중', until: ago(-200), login: 'admin' },
+    ],
+    before: older ? null : ago(29),
+  }
+}
 
 /** When a scan was started here, by server. Each stage takes a few seconds (#209). */
 const scans = new Map<string, number>([['web1', Date.now() - 5 * 60_000]])

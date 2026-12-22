@@ -608,6 +608,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Results
+         * @description What the last scans stored of a server, without connecting to it (#209).
+         */
+        get: operations["read_results_api_servers__name__results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read History
+         * @description The scans of a server and what each changed, newest first (#209).
+         *
+         *     It goes back 12 months, a part at a time: `before` is what the last part gave.
+         */
+        get: operations["read_history_api_servers__name__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{name}": {
         parameters: {
             query?: never;
@@ -1736,6 +1778,119 @@ export interface components {
          */
         HeldBack: "fill_in" | "project" | "removal";
         /**
+         * HistoryChange
+         * @description A result that a scan found for the first time, or no longer found (#209).
+         *
+         *     `gone` says only that it is not there any more: a vulnerability may have been fixed, or its
+         *     package removed, and a check may have been turned off.
+         *
+         *     `name` is the vulnerability, the check with its version, or what could not be checked.
+         *     `package` is the package with its version, `status` a check's verdict and `reason` why
+         *     something is unknown.
+         */
+        HistoryChange: {
+            kind: components["schemas"]["HistoryChangeKind"];
+            /** Gone */
+            gone: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Package
+             * @default
+             */
+            package: string;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            status?: components["schemas"]["Status"] | null;
+            reason?: components["schemas"]["UnknownReason"] | null;
+        };
+        /**
+         * HistoryChangeKind
+         * @description What kind of result changed between two scans (#209).
+         * @enum {string}
+         */
+        HistoryChangeKind: "malicious" | "vulnerability" | "check" | "unknown";
+        /**
+         * HistoryScan
+         * @description One scan of a server whose results were stored, and what it changed (#209).
+         *
+         *     A scheduled one has the `action` it took, and the `reason` if it collected the server again.
+         *     Without an action it is from before that was recorded. An administrator's (`manual`) always
+         *     collects; `ended` is False if no end of it is recorded.
+         *
+         *     `changes` holds the first of them, and `more` how many it leaves out.
+         */
+        HistoryScan: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Manual
+             * @default false
+             */
+            manual: boolean;
+            /** Started By */
+            started_by?: string | null;
+            action?: components["schemas"]["LookAction"] | null;
+            reason?: components["schemas"]["ServerChangeKind"] | null;
+            /**
+             * Ended
+             * @default true
+             */
+            ended: boolean;
+            verdict?: components["schemas"]["Status"] | null;
+            /**
+             * Failure
+             * @default
+             */
+            failure: string;
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["HistoryChange"][];
+            /**
+             * More
+             * @default 0
+             */
+            more: number;
+        };
+        /**
+         * HistorySuppression
+         * @description When an administrator suppressed a result on a server, or when that ended (#209, AGT-04).
+         *
+         *     `login` is who made or revoked it, and None when it expired by itself.
+         */
+        HistorySuppression: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "made" | "revoked" | "expired";
+            target_kind: components["schemas"]["SuppressionTarget"];
+            /** Target */
+            target: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Login */
+            login?: string | null;
+        };
+        /**
          * HostKeySummary
          * @description A server's host key for the administrator to compare before registering it (SRV-02).
          *
@@ -1770,6 +1925,12 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * LookAction
+         * @description What a scheduled scan did with a server (#209).
+         * @enum {string}
+         */
+        LookAction: "kept" | "collected" | "judged";
         /**
          * MainConversationInfo
          * @description The user's main conversation, where scheduled scans post results (WEB-02).
@@ -2155,6 +2316,12 @@ export interface components {
          */
         ScanStage: "collecting" | "judging" | "telling";
         /**
+         * ServerChangeKind
+         * @description Why a snapshot can no longer be trusted, so the server is collected again (CHK-06).
+         * @enum {string}
+         */
+        ServerChangeKind: "shell login" | "packages changed" | "rebooted" | "new facts" | "not confirmed";
+        /**
          * ServerChoice
          * @description One registered server, by its name (SEC-02).
          */
@@ -2181,6 +2348,26 @@ export interface components {
             port: number;
             /** User */
             user: string;
+        };
+        /**
+         * ServerHistory
+         * @description A part of a server's history, newest first (#209).
+         *
+         *     `before` is the time to ask for the part before this one, and None at the end.
+         */
+        ServerHistory: {
+            /**
+             * Scans
+             * @default []
+             */
+            scans: components["schemas"]["HistoryScan"][];
+            /**
+             * Suppressions
+             * @default []
+             */
+            suppressions: components["schemas"]["HistorySuppression"][];
+            /** Before */
+            before?: string | null;
         };
         /**
          * ServerRegistration
@@ -2374,6 +2561,17 @@ export interface components {
          * @enum {string}
          */
         Status: "vulnerable" | "ok" | "unknown";
+        /**
+         * StoredResults
+         * @description What the scans that store their results last knew of a server (#209).
+         *
+         *     Both are None if none has judged it since it was registered: nothing is known then (CHK-04).
+         */
+        StoredResults: {
+            /** Judged At */
+            judged_at?: string | null;
+            report?: components["schemas"]["ServerReport"] | null;
+        };
         /**
          * SudoRulesText
          * @description The sudo rules that let the scan account of a server read as root (SRV-05).
@@ -3763,6 +3961,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerScanView"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_results_api_servers__name__results_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredResults"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_history_api_servers__name__history_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerHistory"];
                 };
             };
             /** @description Validation Error */
