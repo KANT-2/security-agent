@@ -120,6 +120,7 @@
 | npm | `node:lts-slim` | `npm install --dry-run --ignore-scripts <패키지>@<버전>` |
 
 - 컨테이너에서 패키지의 코드는 돌리지 않는다. pip는 모의 실행에서도 소스 배포판(sdist)을 빌드해 의존성을 읽고, 빌드하면 패키지의 코드가 돈다. 그래서 wheel만 쓰고, wheel이 없는 버전은 저장소에 없는 것과 같이 `확인 불가`다. npm은 설치 스크립트를 끈다.
+- 배포판 패키지는 서버에 깔린 다른 패키지의 이름을 함께 준 시험도 한다. 방법과 한계는 [관리자 점검 설계](admin-scan.md#서버에-깔린-다른-패키지에-미치는-것)에 있다.
 - Ubuntu Pro와 SUSE Linux Enterprise는 구독이 있어야 저장소를 쓸 수 있어 이미지가 없다. `확인 불가`다.
 - 결과는 세 가지다(`SimulationOutcome`).
   - `passed`: 패키지 관리자가 설치할 수 있다고 했다.

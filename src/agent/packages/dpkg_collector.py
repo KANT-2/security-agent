@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
+from agent.packages.installed_package import InstalledPackage
 from agent.packages.inventory import Inventory
 from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.outside_package import OutsidePackage
@@ -97,6 +98,7 @@ class DpkgCollector(PackageCollector):
             unknowns,
             _kernels(installed),
             tuple(sorted(outside, key=lambda p: (p.name, p.version))),
+            tuple(InstalledPackage(source, name, versions[name]) for name, source, _ in installed),
         )
 
 

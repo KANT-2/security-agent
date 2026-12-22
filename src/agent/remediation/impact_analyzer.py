@@ -193,6 +193,8 @@ def _server_impact(
     if snapshot is None:
         unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED, "no snapshot since registered")
         return replace(impact, unknowns=(unknown,))
+    if finding.location is None:
+        impact = replace(impact, binaries=snapshot.inventory.binaries)
     services: list[ServiceState] = []
     unknowns: list[Unknown] = []
     if item.collected_at != snapshot.collected_at:

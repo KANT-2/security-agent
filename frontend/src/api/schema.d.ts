@@ -2500,7 +2500,8 @@ export interface components {
          *     `installed`, `upgraded` and `removed` are the packages a simulated upgrade changed along with
          *     it, on a new system of the release and not on the server. When `outcome` is unknown, `untested`
          *     or else `reason` says why: empty lists then mean nothing (CHK-04). `unknowns` are the services,
-         *     processes and kernels that could not be told.
+         *     processes and kernels that could not be told. `together` is None for what is no package of the
+         *     distribution, has no fix, or is a kernel.
          */
         RunbookEffect: {
             change: components["schemas"]["ChangeKind"];
@@ -2515,6 +2516,7 @@ export interface components {
             upgraded: string[];
             /** Removed */
             removed: string[];
+            together: components["schemas"]["RunbookTogether"] | null;
             restart: components["schemas"]["Restart"];
             /** Services */
             services: components["schemas"]["ServiceState"][];
@@ -2596,6 +2598,25 @@ export interface components {
             suppressed: boolean;
             severity: components["schemas"]["Severity"] | null;
             exposure: components["schemas"]["Exposure"] | null;
+        };
+        /**
+         * RunbookTogether
+         * @description Whether the fixed version can be had together with the server's other packages (#209).
+         *
+         *     Told in a test container from their names, never on the server. `removed` are the server's
+         *     packages that would go, and `left_out` how many of them the test's repositories do not have, so
+         *     nothing is known of those. `untested` or else `reason` says why the outcome is unknown.
+         */
+        RunbookTogether: {
+            outcome: components["schemas"]["SimulationOutcome"];
+            /** Untested */
+            untested: "not_run" | null;
+            /** Reason */
+            reason: string;
+            /** Removed */
+            removed: string[];
+            /** Left Out */
+            left_out: number;
         };
         /**
          * RunbookView

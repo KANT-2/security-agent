@@ -458,7 +458,7 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   if (/^\/api\/servers\/[^/]+\/runbook$/.test(path)) {
     const line = (position: number, kind: string, text: string, held: string | null = null) => ({ position, kind, text, held, latest: null })
     const effect = {
-      change: 'upstream', outcome: 'passed', untested: null, reason: '', installed: [], upgraded: ['libssl3'], removed: [], restart: 'library users', services: [], reboot_pending: null,
+      change: 'upstream', outcome: 'passed', untested: null, reason: '', installed: [], upgraded: ['libssl3'], removed: [], together: { outcome: 'passed', untested: null, reason: '', removed: [], left_out: 3 }, restart: 'library users', services: [], reboot_pending: null,
       unknowns: [{ subject: 'library users', reason: 'not collected', detail: 'processes that loaded it are not read' }],
     }
     return json({

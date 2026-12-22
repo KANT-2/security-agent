@@ -37,6 +37,11 @@ export function RunbookEffects({ effect, malicious }: { effect: Effect; maliciou
               </>
             )}
           </Row>
+          {effect.together && (
+            <Row title={t('runbook.effect.together.title')}>
+              <Together together={effect.together} />
+            </Row>
+          )}
         </>
       )}
       <Row title={t('runbook.effect.stops')}>
@@ -59,6 +64,21 @@ export function RunbookEffects({ effect, malicious }: { effect: Effect; maliciou
         ))}
       </Row>
     </dl>
+  )
+}
+
+/** Whether the fixed version can be had together with the server's other packages. */
+function Together({ together }: { together: NonNullable<Effect['together']> }) {
+  const { t } = useTranslation()
+  const { outcome, untested, reason, removed, left_out: leftOut } = together
+  if (outcome === 'unknown') return <NotKnown why={untested ? t(`runbook.effect.untested.${untested}`) : reason} />
+  return (
+    <>
+      <p>{outcome === 'passed' ? t('runbook.effect.together.passed') : t('runbook.effect.together.failed', { reason })}</p>
+      {removed.length > 0 && <p>{t('runbook.effect.together.removed', { n: removed.length, names: removed.join(', ') })}</p>}
+      {leftOut > 0 && <p>{t('runbook.effect.together.leftOut', { n: leftOut })}</p>}
+      <p className="runbook-effect-note">{t('runbook.effect.together.note')}</p>
+    </>
   )
 }
 

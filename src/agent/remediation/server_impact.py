@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from agent.packages import InstalledPackage
 from agent.remediation.restart import Restart
 from agent.remediation.service_state import ServiceState
 from agent.results import Exposure, FixStatus, Severity, Unknown
@@ -25,6 +26,8 @@ class ServerImpact:
       counts; screens show it apart.
     - `severity`: how bad the data says it is, or what an administrator lowered it to here (#39).
     - `exposure`: whether what it is in runs there, when it was last judged (#99).
+    - `binaries`: for a package of the distribution, all that its package manager has installed, or
+      None if the snapshot does not have them (#209).
     """
 
     server: str
@@ -44,3 +47,4 @@ class ServerImpact:
     suppressed: bool = False
     severity: Severity | None = None
     exposure: Exposure | None = None
+    binaries: tuple[InstalledPackage, ...] | None = None

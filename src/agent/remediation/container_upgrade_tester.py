@@ -87,6 +87,52 @@ def _npm(package: str, version: str) -> list[str]:
     ]
 
 
+# Together with a server's packages (#209): its other packages are asked for by name along with the
+# fixed version, so the package manager fails if it cannot have them all. Names its repositories do
+# not have are printed and left out. The arguments are the number of other names, those names, and
+# then what to upgrade; the scripts are fixed, and names reach them as arguments alone.
+_LEFT_OUT = "left-out: "
+_KEEP_KNOWN = f"""
+n=$1; shift
+while [ "$n" -gt 0 ]; do
+  name=$1; shift; n=$((n - 1))
+  if grep -Fxq -- "$name" /tmp/known; then set -- "$@" "$name"; else echo "{_LEFT_OUT}$name"; fi
+done
+"""
+_APT_TOGETHER = (
+    "apt-get update -qq >/dev/null || exit 1\n"
+    "apt-cache dumpavail | sed -n 's/^Package: //p' >/tmp/known"
+    f"{_KEEP_KNOWN}"
+    'apt-get install -s -y "$@"'
+)
+_DNF_TOGETHER = (
+    "dnf repoquery -q --qf '%{name}\n' >/tmp/known || exit 1"
+    f"{_KEEP_KNOWN}"
+    # The image may have a small variant of a package, such as curl-minimal, which has to go.
+    'dnf install -y --assumeno --allowerasing "$@"'
+)
+_ZYPPER_TOGETHER = (
+    "zypper --quiet --non-interactive search --type package"
+    " | cut -d '|' -f 2 | tr -d ' ' >/tmp/known"
+    f"{_KEEP_KNOWN}"
+    'zypper --non-interactive install --dry-run --force-resolution "$@"'
+)
+_APK_TOGETHER = (
+    "apk update -q >/dev/null && apk search -q >/tmp/known || exit 1"
+    f"{_KEEP_KNOWN}"
+    'apk add --simulate "$@"'
+)
+# The script, and what is between a name and its version.
+_TOGETHER = {
+    "Debian": (_APT_TOGETHER, "="),
+    "Ubuntu": (_APT_TOGETHER, "="),
+    "Red Hat": (_DNF_TOGETHER, "-"),
+    "Rocky Linux": (_DNF_TOGETHER, "-"),
+    "AlmaLinux": (_DNF_TOGETHER, "-"),
+    "openSUSE": (_ZYPPER_TOGETHER, "="),
+    "Alpine": (_APK_TOGETHER, "="),
+}
+
 # The command and the reading of its output, by the ecosystem without its release.
 _MANAGERS: dict[str, tuple[Command, Callable[[str], Changes]]] = {
     "Debian": (_APT, apt_changes),
@@ -120,6 +166,8 @@ class ContainerUpgradeTester(UpgradeTester):
     The container starts from the release's official image, so the server's other packages,
     settings and data are not there: a pass says only that the package manager would install the
     fixed version, and what it would change along with it in a fresh system of that release.
+    With a server's other packages in the target, it says whether they and the fixed version can
+    be installed together, at the versions the repositories have now (#209).
     What cannot be tested is unknown with its reason (CHK-04).
     """
 
@@ -134,7 +182,7 @@ class ContainerUpgradeTester(UpgradeTester):
         command, read = manager
         tested_at = datetime.now(UTC)
         try:
-            run = self.runtime.run(image, command(target.package, target.version))
+            run = self.runtime.run(image, _command(target, command))
         except TimeoutError as error:
             return Simulation.unknown(str(error))
         except OSError as error:
@@ -147,6 +195,19 @@ class ContainerUpgradeTester(UpgradeTester):
                 image=image,
                 tested_at=tested_at,
             )
+        left_out = tuple(
+            line.removeprefix(_LEFT_OUT)
+            for line in run.stdout.splitlines()
+            if target.others and line.startswith(_LEFT_OUT)
+        )
+        if target.others and len(left_out) == len(target.others):
+            return Simulation(
+                SimulationOutcome.UNKNOWN,
+                reason="the test image's repositories have none of the server's other packages",
+                image=image,
+                tested_at=tested_at,
+                left_out=left_out,
+            )
         try:
             installed, upgraded, removed = read(run.stdout)
         except (ValueError, KeyError, TypeError):
@@ -156,6 +217,11 @@ class ContainerUpgradeTester(UpgradeTester):
                 image=image,
                 tested_at=tested_at,
             )
+        if target.others:
+            # What the image lacks of the server's own packages says nothing of the upgrade.
+            own = {*target.others, *target.binaries}
+            installed, upgraded = (), ()
+            removed = tuple(name for name in removed if name in own)
         if _failed(target, run.exit_code, output):
             return Simulation(
                 SimulationOutcome.FAILED,
@@ -165,9 +231,10 @@ class ContainerUpgradeTester(UpgradeTester):
                 _reason(output, run.exit_code),
                 image,
                 tested_at,
+                left_out,
             )
         return Simulation(
-            SimulationOutcome.PASSED, installed, upgraded, removed, "", image, tested_at
+            SimulationOutcome.PASSED, installed, upgraded, removed, "", image, tested_at, left_out
         )
 
 
@@ -179,10 +246,20 @@ def image_of(ecosystem: str) -> str | None:
     return None
 
 
+def _command(target: UpgradeTarget, alone: Command) -> list[str]:
+    if not target.others:
+        return alone(target.package, target.version)
+    script, joint = _TOGETHER[target.ecosystem.partition(":")[0]]
+    upgraded = [f"{name}{joint}{target.version}" for name in target.binaries]
+    return ["sh", "-c", script, "sh", str(len(target.others)), *target.others, *upgraded]
+
+
 def _failed(target: UpgradeTarget, exit_code: int, output: str) -> bool:
     if target.ecosystem.partition(":")[0] in ("Red Hat", "Rocky Linux", "AlmaLinux"):
         # --assumeno always exits with 1. The plan was made if dnf got as far as aborting it.
-        return not re.search(r"Operation aborted", output) or bool(_ERROR.search(output))
+        return not re.search(r"Operation aborted|^Nothing to do", output, re.MULTILINE) or bool(
+            _ERROR.search(output)
+        )
     return exit_code != 0
 
 

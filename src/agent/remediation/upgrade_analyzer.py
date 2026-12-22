@@ -1,5 +1,9 @@
 import logging
+from dataclasses import replace
 
+from agent.advisories import NVD
+from agent.ecosystems import DistroEcosystem, get_ecosystem
+from agent.packages import is_kernel
 from agent.remediation.package_spec import is_safe_package
 from agent.remediation.server_impact import ServerImpact
 from agent.remediation.simulation import Simulation
@@ -14,6 +18,8 @@ from agent.results import FixStatus
 logger = logging.getLogger(__name__)
 
 REJECTED = "not tested: the package name or version has characters a package manager may not get"
+NO_BINARIES = "not tested: the last snapshot does not name the installed packages; scan again"
+NOT_NAMED = "not tested: the last snapshot does not name the packages to upgrade"
 
 
 class UpgradeAnalyzer:
@@ -38,14 +44,42 @@ class UpgradeAnalyzer:
             fixed,
             change_kind(impact.ecosystem, impact.version, fixed),
             self._simulation(impact, fixed),
+            self._together(impact, fixed),
         )
+
+    def _together(self, impact: ServerImpact, fixed: str | None) -> Simulation | None:
+        """Whether the fixed version can be had together with the server's other packages (#209)."""
+        distro = impact.ecosystem != NVD and isinstance(
+            get_ecosystem(impact.ecosystem), DistroEcosystem
+        )
+        if fixed is None or not distro or impact.location or is_kernel(impact.package):
+            return None
+        if impact.binaries is None:
+            return Simulation.unknown(NO_BINARIES)
+        binaries = sorted({each.name for each in impact.binaries if each.source == impact.package})
+        others = sorted({each.name for each in impact.binaries} - set(binaries))
+        if not binaries or not others:
+            return Simulation.unknown(NOT_NAMED)
+        if not all(is_safe_package(impact.ecosystem, name, fixed) for name in binaries):
+            return Simulation.unknown(REJECTED)
+        safe = [name for name in others if is_safe_package(impact.ecosystem, name, fixed)]
+        if not safe:
+            return Simulation.unknown(NOT_NAMED)
+        target = UpgradeTarget(
+            impact.ecosystem, impact.package, fixed, tuple(binaries), tuple(safe)
+        )
+        found = self._tested(target)
+        unsafe = tuple(name for name in others if name not in set(safe))
+        return replace(found, left_out=found.left_out + unsafe) if unsafe else found
 
     def _simulation(self, impact: ServerImpact, fixed: str | None) -> Simulation:
         if fixed is None:
             return Simulation.unknown(f"no fixed version to test (fix: {impact.fix})")
         if not is_safe_package(impact.ecosystem, impact.package, fixed):
             return Simulation.unknown(REJECTED)
-        target = UpgradeTarget(impact.ecosystem, impact.package, fixed)
+        return self._tested(UpgradeTarget(impact.ecosystem, impact.package, fixed))
+
+    def _tested(self, target: UpgradeTarget) -> Simulation:
         if self.store is None:
             return self.tester.simulate(target)
         if (kept := self.store.get(target)) is not None:
