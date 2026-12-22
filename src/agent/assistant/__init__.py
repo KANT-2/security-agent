@@ -76,6 +76,7 @@ from agent.assistant.transcript_part import TranscriptPart
 from agent.assistant.triage import Triage
 from agent.assistant.turn import Turn
 from agent.assistant.unclassified import Unclassified
+from agent.assistant.visible_text import visible_text
 from agent.assistant.writing_tools import writing_tools
 
 __all__ = [
@@ -158,5 +159,6 @@ __all__ = [
     "is_malicious",
     "latest_failure",
     "remediation_tools",
+    "visible_text",
     "writing_tools",
 ]

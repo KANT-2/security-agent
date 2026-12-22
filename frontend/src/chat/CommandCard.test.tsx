@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WorkCommandSummary } from '../api/client'
@@ -25,12 +25,14 @@ const COMMAND: WorkCommandSummary = {
 }
 
 /** A server with one command. `after` is what it answers to running or denying it, then to reading it again. */
-function show(command: WorkCommandSummary, { unlocked = true, after = [] as (WorkCommandSummary | Response)[], canDecide = true } = {}) {
+function show(command: WorkCommandSummary, { unlocked = true, after = [] as (WorkCommandSummary | Response)[], canDecide = true, output = '', most = 100, settled = false } = {}) {
   let now = command
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/servers/web1/work-account') {
       return new Response(JSON.stringify({ user: 'fixer', authorized_key: null, unlocked }))
     }
+    if (path === '/api/commands/7/output') return new Response(JSON.stringify({ text: output, cut: false, most_sent: most }))
+    if (path === '/api/commands/7/send') return new Response(null, { status: 204 })
     if (init?.method === 'POST' || now.state === 'running') {
       const next = after.shift()
       if (next instanceof Response) return next
@@ -42,7 +44,7 @@ function show(command: WorkCommandSummary, { unlocked = true, after = [] as (Wor
   const onSettled = vi.fn()
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <CommandCard request={REQUEST} settled={false} canDecide={canDecide} onSettled={onSettled} />
+      <CommandCard request={REQUEST} settled={settled} canDecide={canDecide} onSettled={onSettled} />
     </QueryClientProvider>,
   )
   return { fetch, onSettled }
@@ -75,8 +77,55 @@ it('runs it once, follows it to its end, and then lets the conversation go on', 
   expect(screen.queryByRole('button', { name: '실행' })).toBeNull()
   expect(onSettled).not.toHaveBeenCalled()
   expect(await screen.findByText('실패했습니다. 종료 코드 3', {}, { timeout: 3000 })).toBeInTheDocument()
-  expect(onSettled).toHaveBeenCalledTimes(1)
+  // It printed nothing, so there is nothing to choose.
+  await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1))
   expect(posts(fetch)).toEqual(['/api/commands/7/run'])
+})
+
+const FINISHED: WorkCommandSummary = { ...COMMAND, state: 'finished', exit_code: 0 }
+
+it('shows what a command printed, and sends only what is left of it once the button is pressed (SEC-04)', async () => {
+  const { fetch, onSettled } = show(COMMAND, { after: [FINISHED], output: 'token=abc\n<b>2</b> upgraded' })
+  await screen.findByText(/한 번만 실행합니다/)
+  await userEvent.click(screen.getByRole('button', { name: '실행' }))
+  const box = await screen.findByLabelText('모델에 보낼 출력')
+  expect(box).toHaveValue('token=abc\n<b>2</b> upgraded')
+  expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('web1에서 실행한 명령')
+  // It waits for the administrator: nothing is sent, and the conversation does not go on.
+  expect(posts(fetch)).toEqual(['/api/commands/7/run'])
+  expect(onSettled).not.toHaveBeenCalled()
+  await userEvent.clear(box)
+  expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled()
+  await userEvent.type(box, '2 upgraded')
+  await userEvent.click(screen.getByRole('button', { name: '보내기' }))
+  await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1))
+  const [, init] = fetch.mock.calls.find(([path]) => path === '/api/commands/7/send')!
+  expect(JSON.parse(String(init?.body))).toEqual({ text: '2 upgraded' })
+})
+
+it('goes on without sending when the administrator says so', async () => {
+  const { fetch, onSettled } = show(FINISHED, { output: 'token=abc' })
+  await userEvent.click(await screen.findByRole('button', { name: '보내지 않고 계속' }))
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(posts(fetch)).toEqual([])
+})
+
+it('offers the end of a long output, and no more than can be sent', async () => {
+  show(FINISHED, { output: 'first line\nsecond line\nlast', most: 20 })
+  const box = await screen.findByLabelText('모델에 보낼 출력')
+  expect(box).toHaveValue('second line\nlast')
+  expect(screen.getByLabelText('명령의 출력').textContent).toBe('first line\nsecond line\nlast')
+  await userEvent.type(box, ' and more')
+  expect(screen.getByRole('alert')).toHaveTextContent('한 번에 20자까지')
+  expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled()
+})
+
+it('keeps the output to read, but not to send, once the conversation went on', async () => {
+  const { fetch } = show(FINISHED, { output: 'done', settled: true })
+  await userEvent.click(await screen.findByText('출력 보기'))
+  expect((await screen.findByLabelText('명령의 출력')).textContent).toBe('done')
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(posts(fetch)).toEqual([])
 })
 
 it('goes on at once when the command is denied', async () => {

@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
 from agent.application import Application
-from agent.remediation import WorkCommand, WorkCommandState, has_long_gap, unusual_characters
+from agent.assistant import visible_text
+from agent.remediation import (
+    MOST_SENT,
+    WorkCommand,
+    WorkCommandState,
+    has_long_gap,
+    unusual_characters,
+)
 from agent.users import User
 from agent.web.page_access import PageAccess
 from agent.web.page_error import PageError
@@ -13,6 +20,7 @@ from agent.web.passphrase_form import PassphraseForm
 from agent.web.work_account_form import WorkAccountForm
 from agent.web.work_account_summary import WorkAccountSummary
 from agent.web.work_command_summary import WorkCommandSummary
+from agent.web.work_output_form import WorkOutputForm
 from agent.web.work_output_text import WorkOutputText
 
 NO_ADMIN = "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
@@ -131,6 +139,14 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
     async def output(command_id: int, admin: Actor) -> WorkOutputText:
         """What the command printed so far, for the administrator. The model is not told."""
         printed = runner.output(command_id)
-        return WorkOutputText(text=printed.text, cut=printed.cut)
+        return WorkOutputText(text=visible_text(printed.text), cut=printed.cut, most_sent=MOST_SENT)
+
+    @router.post("/commands/{command_id}/send", status_code=204)
+    def send(command_id: int, form: WorkOutputForm, admin: Actor) -> None:
+        """Let the model read this of the output, once the conversation goes on (SEC-04).
+
+        It is what the administrator saw and left in: nothing is sent without this.
+        """
+        runner.send(command_id, form.text)
 
     return router

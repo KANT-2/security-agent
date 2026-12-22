@@ -27,7 +27,7 @@ TOOLS = build_tools(
 ALL_TOOLS = [
     *TOOLS,
     *remediation_tools(create_autospec(Remediation, instance=True)),
-    *command_tools("web1", Mock(), Mock()),
+    *command_tools("web1", Mock(), Mock(), Mock()),
     preference_tool(create_autospec(PreferenceStore, instance=True)),
     guide_tool(GuideBook([Guide("a", "A guide.", "Body.\n")])),
 ]

@@ -14,6 +14,8 @@ from agent.servers import ServerStore, WorkAccountStore
 
 # What a command printed is dropped an hour after it ended. It is never stored.
 OUTPUT_SECONDS = 60 * 60
+# The most characters of it an administrator can send to the model at once.
+MOST_SENT = 20_000
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,7 @@ class WorkRunner:
         self.clock = clock
         self._running: dict[int, asyncio.Task[None]] = {}
         self._outputs: dict[int, tuple[WorkOutput, float | None]] = {}
+        self._sent: dict[int, str] = {}
 
     def get(self, command_id: int) -> WorkCommand:
         return self._seen(self.commands.get(command_id))
@@ -58,6 +61,29 @@ class WorkRunner:
                 "What the command printed is not kept any more", code="command_output_gone"
             )
         return WorkResult(found[0].text, found[0].cut)
+
+    def send(self, command_id: int, text: str) -> None:
+        """Let the model read `text`: what an administrator chose of a command's output (SEC-04).
+
+        They may have removed parts of it. Raises RemediationError if the command has not ended,
+        its output was dropped, or the text is blank or longer than MOST_SENT.
+        """
+        ended = (WorkCommandState.FINISHED, WorkCommandState.UNKNOWN)
+        if self.get(command_id).state not in ended:
+            raise RemediationError("The command has not ended", code="command_not_ended")
+        self.output(command_id)
+        if not text.strip():
+            raise RemediationError("There is nothing to send", code="command_output_blank")
+        if len(text) > MOST_SENT:
+            raise RemediationError(
+                f"At most {MOST_SENT} characters can be sent", code="command_output_long"
+            )
+        self._sent[command_id] = text
+
+    def sent(self, command_id: int) -> str | None:
+        """What an administrator sent of a command's output. None if they sent nothing."""
+        self._drop_old_outputs()
+        return self._sent.get(command_id)
 
     async def run(self, command_id: int, *, actor: int) -> WorkCommand:
         """Start a command `actor` approved, and return while it runs.
@@ -131,3 +157,4 @@ class WorkRunner:
         for command_id, (_, ended) in list(self._outputs.items()):
             if ended is not None and ended <= oldest:
                 self._outputs.pop(command_id, None)
+                self._sent.pop(command_id, None)

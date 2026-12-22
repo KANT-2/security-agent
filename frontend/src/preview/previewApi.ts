@@ -218,6 +218,14 @@ function report(server: string, checks: [string, number, string, string?][], unk
 /** The commands proposed in remediation conversations, by number (REM-01). */
 const commands = new Map<number, Record<string, unknown>>()
 const unlocked = new Set<string>()
+const PRINTED = `Reading package lists...
+Building dependency tree...
+The following packages will be upgraded:
+  libssl3 openssl
+2 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.
+Setting up libssl3:amd64 (3.0.15-1~deb12u1) ...
+Setting up openssl (3.0.15-1~deb12u1) ...
+`
 
 function propose(server: string, command: string, reason: string, rest: object = {}) {
   const id = commands.size + 1
@@ -346,9 +354,11 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     conversations.set(id, { title: '', updated: Date.now(), entries: [], work_server: String(body.server) })
     return json({ id })
   }
-  const command = /^\/api\/commands\/(\d+)(?:\/(run|deny))?$/.exec(path)
+  const command = /^\/api\/commands\/(\d+)(?:\/(run|deny|output|send))?$/.exec(path)
   if (command) {
     const found = commands.get(Number(command[1]))!
+    if (command[2] === 'send') return new Response(null, { status: 204 })
+    if (command[2] === 'output') return json({ text: PRINTED, cut: false, most_sent: 20_000 })
     if (command[2] === 'deny') found.state = 'denied'
     if (command[2] === 'run') {
       found.state = 'running'

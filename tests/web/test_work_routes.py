@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.application import Application
-from agent.remediation import RemediationError, WorkCommandState, WorkCommandStore
+from agent.remediation import MOST_SENT, RemediationError, WorkCommandState, WorkCommandStore
 from agent.servers import ServerError
 from agent.web import create_app
 
@@ -83,6 +83,7 @@ def test_an_approved_command_runs_once_and_is_recorded(client, application, work
     assert client.get(f"/api/commands/{command.id}/output").json() == {
         "text": "done\n",
         "cut": False,
+        "most_sent": MOST_SENT,
     }
 
     assert _code(client.post(f"/api/commands/{command.id}/run")) == (400, "command_decided")
@@ -168,6 +169,32 @@ def test_output_is_shown_while_it_runs_and_dropped_an_hour_after(client, applica
     assert client.get(path).json()["text"] == "first\nlast\n"
     now[0] = 3600.0
     assert _code(client.get(path)) == (400, "command_output_gone")
+
+
+def test_only_the_output_of_a_command_that_ended_can_be_sent(client, application, work):
+    """SEC-04: what an administrator sends is kept as long as the output, and no longer."""
+    now = [0.0]
+    application.work.clock = lambda: now[0]
+    command = application.work_commands.propose("web1", "sleep 1; printf 'a\\033b'", "why")
+    path = f"/api/commands/{command.id}"
+
+    def send(text):
+        return client.post(f"{path}/send", json={"text": text})
+
+    assert _code(send("early")) == (400, "command_not_ended")
+    client.post(f"{path}/run")
+    assert _code(send("early")) == (400, "command_not_ended")
+    _ended(client, command.id)
+    # A character nobody sees is shown as the model would read it.
+    assert client.get(f"{path}/output").json()["text"] == "a\ufffdb"
+    assert _code(send(" \n")) == (400, "command_output_blank")
+    assert _code(send("x" * (MOST_SENT + 1))) == (400, "command_output_long")
+    assert application.work.sent(command.id) is None
+    assert send("x" * MOST_SENT).status_code == 204
+    assert application.work.sent(command.id) == "x" * MOST_SENT
+    now[0] = 3600.0
+    assert application.work.sent(command.id) is None
+    assert _code(send("late")) == (400, "command_output_gone")
 
 
 def test_work_accounts_are_registered_apart_from_the_scan_account(

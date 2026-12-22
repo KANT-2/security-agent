@@ -1108,6 +1108,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/commands/{command_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send
+         * @description Let the model read this of the output, once the conversation goes on (SEC-04).
+         *
+         *     It is what the administrator saw and left in: nothing is sent without this.
+         */
+        post: operations["send_api_commands__command_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2348,14 +2370,27 @@ export interface components {
             server: string;
         };
         /**
+         * WorkOutputForm
+         * @description What an administrator lets the model read of a command's output (REM-01).
+         */
+        WorkOutputForm: {
+            /** Text */
+            text: string;
+        };
+        /**
          * WorkOutputText
          * @description What a command printed so far. The beginning is missing if `cut` (REM-01).
+         *
+         *     Characters a person cannot see are replaced, as they are for the model, so what the
+         *     administrator checks is what it reads. `most_sent` is how many characters can be sent.
          */
         WorkOutputText: {
             /** Text */
             text: string;
             /** Cut */
             cut: boolean;
+            /** Most Sent */
+            most_sent: number;
         };
     };
     responses: never;
@@ -4123,6 +4158,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkOutputText"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_api_commands__command_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkOutputForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
