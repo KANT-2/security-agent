@@ -24,7 +24,7 @@ from agent.assistant import (
     Turn,
 )
 from agent.checks import CheckError
-from agent.models import ModelAvailability
+from agent.models import ModelAvailability, is_offered
 from agent.probes import FactError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
@@ -237,7 +237,7 @@ def chat_router(
     ) -> AsyncIterator[ServerSentEvent]:
         """`run` gets the turn and the page's user."""
         try:
-            if not availability.available(choice.model):
+            if not is_offered(choice.model) or not availability.available(choice.model):
                 yield ServerSentEvent(
                     event="error", data=error_body(MODEL_UNAVAILABLE, code="model_unavailable")
                 )

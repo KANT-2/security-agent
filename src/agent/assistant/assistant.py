@@ -23,6 +23,7 @@ from agent.assistant.conversation_recorder import ConversationRecorder
 from agent.assistant.event_kind import EventKind
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.hook_model import HookModel
+from agent.assistant.model_calls_middleware import ModelCallsMiddleware
 from agent.assistant.model_failure_error import ModelFailureError
 from agent.assistant.model_failure_middleware import ModelFailureMiddleware
 from agent.assistant.posted_result import PostedResult
@@ -117,6 +118,7 @@ class Assistant:
             # Redaction runs right after the prompt is built, so nothing after it sees an address
             # (SEC-04). Tool results are made clear inside it, so their new text is redacted too.
             middleware=[
+                ModelCallsMiddleware(),
                 CompactionMiddleware(chat_model, summarizer.summarize),
                 SystemPromptMiddleware(PromptBuilder(tools, guides=listed, role=role)),
                 RedactionMiddleware(redactor),

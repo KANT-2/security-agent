@@ -21,7 +21,8 @@ class ModelProvider(ABC):
         """Name of a required environment variable that is unset, or None if ready to use."""
 
     def models(self) -> tuple[ModelOption, ...]:
-        """The models to offer in the picker. Others can still be named in '<provider>:<model ID>'."""
+        """The models to offer in the picker. The settings can name others,
+        in '<provider>:<model ID>'; a browser cannot (is_offered)."""
         return ()
 
     @abstractmethod

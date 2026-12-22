@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Iterable, Sequence
 
 from agent.notify import Notification
@@ -28,7 +29,8 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     Malicious packages come first (VUL-05). Mention servers that could not be checked (OPS-01).
     The findings are counted first, before any list is cut, and fixable ones are grouped by
     package and fixed version; vulnerabilities are listed most urgent first, then by text, so a
-    cut list never hides what can be fixed (finding_counts, 2026-12-22).
+    cut list never hides what can be fixed (finding_counts, 2026-12-22). A cut list has lines of
+    every server, not only of the one with the most.
     The reports hold only what is new (ReportStore.only_new). A check that is now OK is not told:
     what was fixed leaves the list (VUL-06). Everything comes from code, never from a model
     (AGT-03), and no address is in it: servers are named by their registered names (SEC-04). Each
@@ -146,7 +148,26 @@ def _unknown(server: str, unknown: Unknown, what: str = "") -> str:
     return f"{line} ({unknown.detail})" if unknown.detail else line
 
 
+def _shared(lines: Sequence[str]) -> list[str]:
+    """The lines, those to list first when there are more than MOST_LINES: a line of each server,
+    then a second of each, and so on, so one server cannot push the others out (SEC-06). Each part
+    keeps the order it had. Every line starts with its server's name and a colon.
+    """
+    if len(lines) <= MOST_LINES:
+        return list(lines)
+    turns: Counter[str] = Counter()
+    ranked = []
+    for place, line in enumerate(lines):
+        server = line.partition(":")[0]
+        ranked.append((turns[server], place))
+        turns[server] += 1
+    first = {place for _, place in sorted(ranked)[:MOST_LINES]}
+    told = [line for place, line in enumerate(lines) if place in first]
+    return told + [line for place, line in enumerate(lines) if place not in first]
+
+
 def _listed(lines: Sequence[str], what: str = "") -> str:
     return "\n".join(
-        f"- {one_line(line, LONGEST_LINE)}" for line in cut_lines(lines, MOST_LINES, what)
+        f"- {one_line(line, LONGEST_LINE)}"
+        for line in cut_lines(lines if what else _shared(lines), MOST_LINES, what)
     )

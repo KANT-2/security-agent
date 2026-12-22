@@ -1,9 +1,11 @@
+import asyncio
 import json
 import sqlite3
 from collections.abc import AsyncIterator, Collection
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 
 from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_error import AdvisoryError
@@ -14,6 +16,7 @@ from agent.ecosystems import get_ecosystem
 INSERT_BATCH = 1000
 # How long a write waits for another process that is writing.
 LOCK_TIMEOUT_SECONDS = 120.0
+LOCK_RETRY_SECONDS = 0.2
 # What the records of a release hold. 1: their publication date (AGT-05, 2026-12-20). A release
 # downloaded in full before it is downloaded in full again: changes alone would leave the
 # records that did not change without a date.
@@ -168,7 +171,7 @@ class AdvisoryStore:
         except sqlite3.Error as error:
             raise AdvisoryError(_unsaved(error)) from None
         try:
-            connection.execute("BEGIN IMMEDIATE")
+            await _begin(connection)
             if replace:
                 connection.executemany(
                     "DELETE FROM advisories WHERE ecosystem = ?", [(r,) for r in releases]
@@ -271,6 +274,25 @@ def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advis
 
 def _published(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+async def _begin(connection: sqlite3.Connection) -> None:
+    """Start a write once no other process is writing.
+
+    SQLite would wait inside the call, and everything else in the web server with it, so it is
+    told not to, and asked again.
+    """
+    connection.execute("PRAGMA busy_timeout = 0")
+    deadline = monotonic() + LOCK_TIMEOUT_SECONDS
+    while True:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            break
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or monotonic() >= deadline:
+                raise
+        await asyncio.sleep(LOCK_RETRY_SECONDS)
+    connection.execute(f"PRAGMA busy_timeout = {int(LOCK_TIMEOUT_SECONDS * 1000)}")
 
 
 def _insert(connection: sqlite3.Connection, rows: list[tuple[str, str, str, str, str]]) -> None:

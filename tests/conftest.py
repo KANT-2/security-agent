@@ -37,7 +37,7 @@ from agent.access.commands import os_release
 from agent.advisories import NvdStore
 from agent.advisories.nvd_feed_file import NvdFeedFile
 from agent.checks import CheckLanguage, InterpretedLanguage, Interpreter
-from agent.models import PROVIDERS, ModelProvider
+from agent.models import PROVIDERS, ModelOption, ModelProvider
 from agent.probes import FactCatalog
 from agent.results import CheckResult, Status, UnknownError, UnknownReason
 from agent.servers import Server, ServerError, ServerStore, check_key_file
@@ -192,6 +192,9 @@ def add_model(monkeypatch):
 
         def missing_setting(self):
             return None
+
+        def models(self):
+            return (ModelOption("model", self.name),)
 
         def create(self, model, **kwargs):
             created.append(kwargs)

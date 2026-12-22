@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from agent.advisories import Advisory, AdvisoryStore, AffectedRange
+from agent.advisories import Advisory, AdvisoryError, AdvisoryStore, AffectedRange
 
 UPDATED = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 LATER = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
@@ -178,3 +178,34 @@ def test_package_names_of_an_ecosystem_are_listed_once_each(store):
             ("Maven",),
         ).fetchall()
     assert any("COVERING INDEX advisories_package" in row[-1] for row in plan)
+
+
+def test_waiting_for_another_writer_leaves_the_rest_running(store):
+    """The web server answers while another process, such as a scan by hand, writes."""
+    asyncio.run(store.replace("Debian:12", stream(advisory("A")), UPDATED))
+
+    async def both():
+        with closing(sqlite3.connect(store.path, isolation_level=None)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            write = asyncio.create_task(store.merge("Debian:12", stream(advisory("B")), LATER))
+            started = time.monotonic()
+            for _ in range(10):
+                await asyncio.sleep(0.05)
+            waited = time.monotonic() - started
+            assert not write.done()
+            other.execute("ROLLBACK")
+        await write
+        return waited
+
+    assert asyncio.run(both()) < 5
+    assert ids(store) == ["A", "B"]
+
+
+def test_a_writer_that_never_ends_is_an_error(store, monkeypatch):
+    monkeypatch.setattr("agent.advisories.advisory_store.LOCK_TIMEOUT_SECONDS", 0.3)
+    asyncio.run(store.replace("Debian:12", stream(advisory("A")), UPDATED))
+    with closing(sqlite3.connect(store.path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with pytest.raises(AdvisoryError, match="could not be saved"):
+            asyncio.run(store.merge("Debian:12", stream(advisory("B")), LATER))
+    assert ids(store) == ["A"]

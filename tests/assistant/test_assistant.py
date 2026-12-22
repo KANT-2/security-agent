@@ -22,6 +22,7 @@ from agent.assistant import (
 )
 from agent.assistant import tools as tools_module
 from agent.assistant.compaction_middleware import CompactionMiddleware
+from agent.assistant.model_calls_middleware import ModelCallsMiddleware
 from agent.assistant.post_hook import PostHook
 from agent.assistant.pre_decision import PreDecision
 from agent.assistant.pre_hook import PreHook
@@ -790,3 +791,21 @@ def test_turn_stops_when_the_listener_stops(start, add_model, scanner):
     assert asyncio.run(listen_to_the_first_event()) == StreamEvent(
         EventKind.TOOL_START, tool="scan_server"
     )
+
+
+def test_a_turn_that_never_ends_is_stopped_and_can_go_on(start, add_model, monkeypatch):
+    """SEC-06: a model that keeps calling tools stops, and a person decides whether it goes on."""
+    monkeypatch.setattr(ModelCallsMiddleware.__init__, "__defaults__", (3,))
+    calls = [
+        AIMessage("", tool_calls=[{"name": "list_servers", "args": {}, "id": f"c{n}"}])
+        for n in range(4)
+    ]
+    assistant = start(add_model("a", *calls, AIMessage("Done")))
+    with pytest.raises(ModelFailureError) as error:
+        asyncio.run(assistant.ask("t", "List them"))
+    assert error.value.kind is FailureKind.LIMIT
+    assert len(add_model.sent) == 3
+    # What it did is kept, and trying again counts anew.
+    assert asyncio.run(assistant.retry("t")).text == "Done"
+    assert len(add_model.sent) == 5
+    assert sum(isinstance(m, ToolMessage) for m in add_model.sent[-1]) == 4

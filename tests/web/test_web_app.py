@@ -110,7 +110,7 @@ def test_picked_reasoning_effort_reaches_the_model(client, add_model):
 def test_unknown_model_is_an_error_event(client):
     response = client.post("/api/chat/t1/messages", json={"model": "nope:x", "text": "Hi"})
     [(event, data)] = events(response)
-    assert event == "error" and "Unknown provider" in data["detail"]
+    assert event == "error" and data["code"] == "model_unavailable"
 
 
 def test_conversation_ids_are_made_by_the_server(client):
@@ -743,3 +743,12 @@ def test_openai_list_is_shared_and_unlisted_models_cannot_start_turns(applicatio
 
 def _raise(error):
     raise error
+
+
+def test_a_model_the_picker_does_not_offer_is_never_called(client, add_model):
+    """MDL-01: a browser cannot name a model of a configured provider that is not in its list."""
+    provider = add_model("a", AIMessage("Hello")).partition(":")[0]
+    form = {"model": f"{provider}:dearer", "text": "Hi"}
+    [(event, data)] = events(client.post("/api/chat/t1/messages", json=form))
+    assert (event, data["code"]) == ("error", "model_unavailable")
+    assert add_model.sent == []

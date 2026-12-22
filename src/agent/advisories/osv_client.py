@@ -12,6 +12,7 @@ import httpx
 from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_error import AdvisoryError
 from agent.advisories.affected_range import AffectedRange
+from agent.advisories.limited_download import limited_get, too_large
 
 BASE_URL = "https://osv-vulnerabilities.storage.googleapis.com"
 
@@ -20,6 +21,10 @@ FETCH_BATCH = 32
 # Records read from all.zip in one go, away from the event loop.
 READ_BATCH = 500
 TIMEOUT = httpx.Timeout(60.0, connect=30.0)
+# The most bytes read of one record, and kept of an all.zip, so that data gone wrong fills neither
+# the memory nor the disk (SEC-06). The largest are far below.
+MOST_RECORD_BYTES = 64 * 1024**2
+MOST_ARCHIVE_BYTES = 8 * 1024**3
 # Ranges of these types compare versions; GIT ranges name commits instead.
 _VERSION_RANGES = frozenset({"ECOSYSTEM", "SEMVER"})
 # Ecosystems whose affected releases are kept beside the ranges: only a jar can be known by its file
@@ -105,7 +110,9 @@ class OsvClient:
         self, client: httpx.AsyncClient, ecosystem: str, record: str
     ) -> dict[str, Any] | None:
         try:
-            response = await client.get(f"{_path(ecosystem)}/{quote(record, safe='')}.json")
+            response = await limited_get(
+                client, f"{_path(ecosystem)}/{quote(record, safe='')}.json", MOST_RECORD_BYTES
+            )
             if response.status_code == httpx.codes.NOT_FOUND:
                 return None
             _check(response, ecosystem)
@@ -120,7 +127,11 @@ class OsvClient:
         try:
             async with self._client() as client, client.stream("GET", url) as response:
                 _check(response, ecosystem)
+                size = 0
                 async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > MOST_ARCHIVE_BYTES:
+                        raise AdvisoryError(too_large(MOST_ARCHIVE_BYTES))
                     file.write(chunk)
         except httpx.HTTPError as error:
             raise AdvisoryError(_failed(ecosystem, error)) from None
@@ -152,7 +163,13 @@ def _time(text: str) -> datetime:
 
 
 def _read(records: zipfile.ZipFile, names: list[str]) -> list[Advisory]:
-    return [advisory for name in names for advisory in _advisories(json.loads(records.read(name)))]
+    advisories: list[Advisory] = []
+    for name in names:
+        # What the archive says of a file's size also bounds what is unpacked of it.
+        if records.getinfo(name).file_size > MOST_RECORD_BYTES:
+            raise AdvisoryError(too_large(MOST_RECORD_BYTES))
+        advisories.extend(_advisories(json.loads(records.read(name))))
+    return advisories
 
 
 def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
