@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 from unittest.mock import create_autospec
 
 import pytest
@@ -141,19 +142,121 @@ def test_a_summary_whose_call_went_over_the_tokens_is_not_kept(summarizer, add_m
     assert (summary.text, summary.note) == ("", "the summary used 7300 tokens, more than 7299")
 
 
-def test_many_results_are_listed_in_part_and_counted():
-    many = [
-        ServerReport(
-            "web1",
-            tuple(
-                Finding("web1", f"CVE-2024-{n:04}", "npm", "pkg", "1", FixStatus.NONE)
-                for n in range(80)
-            ),
-        )
+def finding(server, advisory, package, fix, fixed=None, *, malicious=False, location=None):
+    return Finding(
+        server, advisory, "Debian:13", package, "1", fix, fixed, location, malicious=malicious
+    )
+
+
+def test_totals_count_what_the_cut_lists_leave_out():
+    """The first scheduled scan of 2026-12-22: 298 fixable findings were cut from the list
+    behind 1,526 without a fix that came first by text, and the summary said none were fixable.
+    """
+    findings = [
+        *(finding("s1", f"CVE-2020-{n:05}", "aaa", FixStatus.NONE) for n in range(1526)),
+        *(
+            finding("s1", f"CVE-2025-{n:05}", "linux", FixStatus.AVAILABLE, "6.12.122-1")
+            for n in range(293)
+        ),
+        *(
+            finding("s1", f"CVE-2026-{n:05}", "sudo", FixStatus.AVAILABLE, "1.9.16p2-3+deb13u1")
+            for n in range(5)
+        ),
     ]
-    lines = summary_input(many).splitlines()
-    assert lines[-1] == "- and 30 more"
-    assert len([line for line in lines if line.startswith("- CVE-")]) == 50
+    text = summary_input([ServerReport("s1", tuple(findings))])
+    assert "Vulnerabilities: 1824 findings, one for each vulnerable package" in text
+    assert "- malicious packages: 0\n- fix available: 298\n- no fix yet: 1526\n" in text
+    assert (
+        "Fix available, by package and fixed version, most first:\n"
+        "- Debian:13/linux: 293 findings fixed in 6.12.122-1 (servers: 1)\n"
+        "- Debian:13/sudo: 5 findings fixed in 1.9.16p2-3+deb13u1 (servers: 1)\n"
+    ) in text
+    listed = text.split("Vulnerabilities, most urgent first:\n")[1].splitlines()
+    assert len(listed) == 51
+    assert all("/linux: fixed in 6.12.122-1" in line for line in listed[:50])
+    assert listed[50] == "- and 1774 more, not shown; the totals above count them"
+
+
+def test_totals_name_no_malicious_package_and_no_fix_when_there_are_none():
+    text = summary_input([ServerReport("s1", (finding("s1", "CVE-1", "a", FixStatus.NONE),))])
+    assert "- malicious packages: 0\n- fix available: 0\n- no fix yet: 1" in text
+    assert "Fix available, by package" not in text
+    assert "not shown" not in text
+
+
+def test_findings_are_counted_on_each_server_and_in_each_place():
+    one = finding("s1", "CVE-1", "a", FixStatus.AVAILABLE, "2")
+    reports = [
+        ServerReport("s1", (one, replace(one, location="/srv/b"))),
+        ServerReport("s2", (replace(one, server="s2"),)),
+    ]
+    text = summary_input(reports)
+    assert "Vulnerabilities: 3 findings," in text
+    assert "so one on two servers counts twice" in text
+    assert "- Debian:13/a: 3 findings fixed in 2 (servers: 2)" in text
+    assert "- CVE-1 Debian:13/a: fixed in 2 (servers: 2)" in text
+
+
+def test_the_most_urgent_findings_come_first_and_then_by_text():
+    findings = (
+        finding("s1", "CVE-0", "none", FixStatus.NONE),
+        finding("s1", "CVE-1", "range", FixStatus.NO_RANGE),
+        finding("s1", "CVE-2", "upstream", FixStatus.UPSTREAM, "3"),
+        finding("s1", "CVE-3", "pro", FixStatus.UBUNTU_PRO_ONLY),
+        finding("s1", "CVE-4", "fixed", FixStatus.AVAILABLE, "2"),
+        finding("s1", "MAL-9", "evil", FixStatus.NONE, malicious=True),
+        finding("s1", "CVE-5", "bare", FixStatus.AVAILABLE),
+    )
+    text = summary_input([ServerReport("s1", findings)])
+    listed = text.split("Vulnerabilities, most urgent first:\n")[1].splitlines()
+    assert [line.split(" ")[1] for line in listed] == [
+        "MAL-9",
+        "CVE-4",
+        "CVE-5",
+        "CVE-3",
+        "CVE-2",
+        "CVE-0",
+        "CVE-1",
+    ]
+    assert "- CVE-5 Debian:13/bare: fix available (servers: 1)" in listed
+    assert "- Debian:13/bare: 1 finding with a fix, version not given (servers: 1)" in text
+    totals = text.split("leave out:\n")[1].split("\n\n")[0]
+    assert totals.splitlines() == [
+        "- malicious packages: 1",
+        "- fix available: 2",
+        "- fixed in Ubuntu Pro only: 1",
+        "- fixed upstream, maybe not in the repository yet: 1",
+        "- no fix yet: 1",
+        "- no fix known (NVD gives no version range): 1",
+    ]
+    assert summary_input([ServerReport("s1", findings[::-1])]) == text
+
+
+def test_many_groups_are_cut_after_the_largest():
+    findings = tuple(
+        finding("s1", f"CVE-{p}-{n}", f"p{p:02}", FixStatus.AVAILABLE, "2")
+        for p in range(60)
+        for n in range(1 + p % 3)
+    )
+    text = summary_input([ServerReport("s1", findings)])
+    groups = text.split("most first:\n")[1].split("\n\n")[0].splitlines()
+    assert groups[0] == "- Debian:13/p02: 3 findings fixed in 2 (servers: 1)"
+    assert groups[50] == "- and 10 more groups, not shown; the totals above count them"
+
+
+def test_check_and_unknown_lists_are_cut_with_their_totals():
+    checks = tuple(CheckResult("s1", f"c{n:02}", Status.OK, "", version=1) for n in range(60)) + (
+        CheckResult("s1", "z", Status.VULNERABLE, "", version=1),
+    )
+    unknowns = tuple(Unknown(f"place {n:02}", UnknownReason.TIMED_OUT) for n in range(55))
+    text = summary_input([ServerReport("s1", (), checks, unknowns)])
+    listed = text.split("vulnerable first:\n")[1].split("\n\n")[0].splitlines()
+    assert "Checks: 61 results, one for each check on each server" in text
+    assert "(vulnerable: 1, unknown: 0, ok: 60)" in text
+    assert listed[0] == "- z (version 1): vulnerable (servers: 1)"
+    assert listed[50] == "- and 11 more, not shown; the totals above count them"
+    assert "Could not check: 55, one for each thing on each server:" in text
+    assert text.endswith("- and 5 more, not shown; the totals above count them")
 
 
 def test_a_token_setting_that_cannot_be_used_leaves_no_summary(add_model):

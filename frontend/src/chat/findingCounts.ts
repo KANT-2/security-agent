@@ -1,0 +1,58 @@
+import type { ServerReport } from '../api/client'
+
+type Finding = ServerReport['findings'][number]
+
+/** How findings are counted and put in order, as the alert does (results/finding_counts.py). */
+const KINDS = ['malicious', 'available', 'ubuntu pro only', 'fixed upstream', 'none', 'no version range'] as const
+export type FindingKind = (typeof KINDS)[number]
+/** Given even at 0, so a reader can tell none were found. */
+const ALWAYS: readonly FindingKind[] = ['malicious', 'available']
+
+export interface FixableGroup {
+  package: string
+  fixedVersion: string
+  count: number
+}
+
+function kindOf(finding: Finding): FindingKind {
+  return finding.malicious ? 'malicious' : finding.fix
+}
+
+/** How many findings of each kind, most urgent first. */
+export function kindCounts(findings: Finding[]): { kind: FindingKind; count: number }[] {
+  const counts = new Map<FindingKind, number>()
+  for (const finding of findings) counts.set(kindOf(finding), (counts.get(kindOf(finding)) ?? 0) + 1)
+  return KINDS.map((kind) => ({ kind, count: counts.get(kind) ?? 0 })).filter(
+    ({ kind, count }) => count > 0 || ALWAYS.includes(kind),
+  )
+}
+
+/** Fixable findings by package and fixed version, most first and then by text. */
+export function fixableGroups(findings: Finding[]): FixableGroup[] {
+  const groups = new Map<string, FixableGroup>()
+  for (const finding of findings) {
+    if (kindOf(finding) !== 'available') continue
+    const name = `${finding.ecosystem}/${finding.package}`
+    const fixedVersion = finding.fixed_version ?? ''
+    const key = JSON.stringify([name, fixedVersion])
+    const group = groups.get(key)
+    if (group) group.count += 1
+    else groups.set(key, { package: name, fixedVersion, count: 1 })
+  }
+  return [...groups.values()].sort(
+    (a, b) => b.count - a.count || compare(a.package, b.package) || compare(a.fixedVersion, b.fixedVersion),
+  )
+}
+
+/** Most urgent first, then by package and advisory. A copy: the report is not changed. */
+export function byUrgency(findings: Finding[]): Finding[] {
+  // No fix and no known range share the last place.
+  const rank = (finding: Finding) => Math.min(KINDS.indexOf(kindOf(finding)), KINDS.indexOf('none'))
+  return [...findings].sort(
+    (a, b) => rank(a) - rank(b) || compare(a.package, b.package) || compare(a.advisory_id, b.advisory_id),
+  )
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}

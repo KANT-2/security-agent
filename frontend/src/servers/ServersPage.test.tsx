@@ -233,8 +233,8 @@ it('asks whether the checks applied to all servers apply to a server registered 
   const card = await screen.findByRole('article', { name: 'web2에 적용할 점검' })
   expect(card).toHaveTextContent('모든 서버에 적용한 점검을 web2에도 적용할까요?')
   // None reaches the new server on its own: nothing is ticked or applied yet.
-  const ports = within(card).getByRole('checkbox', { name: 'ports 2판' })
-  const telnet = within(card).getByRole('checkbox', { name: 'telnet_open 1판' })
+  const ports = within(card).getByRole('checkbox', { name: 'ports 2버전' })
+  const telnet = within(card).getByRole('checkbox', { name: 'telnet_open 1버전' })
   expect(ports).not.toBeChecked()
   expect(telnet).not.toBeChecked()
   expect(within(card).getByRole('button', { name: '고른 점검 적용' })).toBeDisabled()
@@ -269,16 +269,16 @@ it('keeps asking about the checks not applied when one is refused', async () => 
   await register(user)
 
   const card = await screen.findByRole('article', { name: 'web2에 적용할 점검' })
-  await user.click(within(card).getByRole('checkbox', { name: 'ports 2판' }))
-  await user.click(within(card).getByRole('checkbox', { name: 'telnet_open 1판' }))
+  await user.click(within(card).getByRole('checkbox', { name: 'ports 2버전' }))
+  await user.click(within(card).getByRole('checkbox', { name: 'telnet_open 1버전' }))
   await user.click(within(card).getByRole('button', { name: '고른 점검 적용' }))
 
   expect(await within(card).findByRole('alert')).toHaveTextContent(
     'telnet_open 점검을 적용하지 못했습니다. No server is registered under that name',
   )
   // The one applied leaves the list; the other can be tried again or left.
-  expect(within(card).queryByRole('checkbox', { name: 'ports 2판' })).toBeNull()
-  expect(within(card).getByRole('checkbox', { name: 'telnet_open 1판' })).toBeChecked()
+  expect(within(card).queryByRole('checkbox', { name: 'ports 2버전' })).toBeNull()
+  expect(within(card).getByRole('checkbox', { name: 'telnet_open 1버전' })).toBeChecked()
   await user.click(within(card).getByRole('button', { name: '적용하지 않음' }))
   expect(await screen.findByRole('status')).toHaveTextContent('점검 1개를 web2에 적용했습니다.')
   expect(activations(fetch).map(([path]) => path)).toEqual([

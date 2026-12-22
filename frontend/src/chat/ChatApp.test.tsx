@@ -335,8 +335,8 @@ it('streams the reply with its steps, then saves the decision through the check 
   const list = screen.getByRole('navigation', { name: '대화 목록' })
   expect(within(list).getByRole('link', { name: 'Write a check for telnet' })).toBeInTheDocument()
 
-  const slip = screen.getByRole('article', { name: 'ports 2판 활성화 요청' })
-  expect(await within(slip).findByText('db1에 적용 중인 1판에서 바뀐 점')).toBeInTheDocument()
+  const slip = screen.getByRole('article', { name: 'ports 2버전 활성화 요청' })
+  expect(await within(slip).findByText('db1에 적용 중인 1버전에서 바뀐 점')).toBeInTheDocument()
   expect(within(slip).getByText('port 23 is open').closest('.line')).toHaveClass('line-removed')
   expect(screen.getByLabelText('메시지')).toHaveAttribute('placeholder', '위의 요청을 먼저 처리하세요')
 

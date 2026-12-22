@@ -2,18 +2,29 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ServerReport } from '../api/client'
+import { byUrgency, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
+import { Fold } from './Fold'
 import { formatTime, reportStatus } from './resultText'
 import { Verdict } from './Verdict'
+
+/** A list with more items than this is folded, so one scan does not fill the chat. */
+const FOLD_AFTER = 5
+/** The packages with a fix shown before the rest is folded. */
+const MOST_GROUPS = 10
 
 /**
  * The verdicts on one server, as code made them (AGT-03). Server, package and check names and the
  * reasons are given as text, never as markup (SEC-06). A check run by itself gets no verdict on
  * the server: its own is in the list (CHK-04).
+ *
+ * Counts come first and long lists are folded. Malicious packages and checks are never folded, and
+ * what can be fixed in a folded list is summed up by package and fixed version (2026-12-22).
  */
 export function ReportView({ report }: { report: ServerReport }) {
   const { t, i18n } = useTranslation()
   const malicious = report.findings.filter((finding) => finding.malicious)
-  const vulnerable = report.findings.filter((finding) => !finding.malicious)
+  const vulnerable = byUrgency(report.findings.filter((finding) => !finding.malicious))
+  const groups = fixableGroups(report.findings)
   return (
     <section className="result-server">
       <h4>
@@ -29,6 +40,7 @@ export function ReportView({ report }: { report: ServerReport }) {
           </span>
         )}
       </h4>
+      <Counts report={report} />
       {malicious.length > 0 && (
         <List title={t('result.malicious')}>
           {malicious.map((finding) => (
@@ -41,18 +53,36 @@ export function ReportView({ report }: { report: ServerReport }) {
           ))}
         </List>
       )}
-      {vulnerable.length > 0 && (
-        <List title={t('result.vulnerabilities')}>
-          {vulnerable.map((finding) => (
-            <li key={`${finding.advisory_id} ${finding.package} ${finding.location ?? ''}`}>
-              <code>
-                {finding.ecosystem}/{finding.package} {finding.version}
-              </code>{' '}
-              {finding.advisory_id} · {fix(finding, t)}
-            </li>
-          ))}
-        </List>
+      {groups.length > 0 && vulnerable.length > FOLD_AFTER && (
+        <>
+          <List title={t('result.fixable')}>
+            {groups.slice(0, MOST_GROUPS).map((group) => (
+              <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} />
+            ))}
+          </List>
+          {groups.length > MOST_GROUPS && (
+            <Fold label={t('result.moreGroups', { n: number(groups.length - MOST_GROUPS, i18n.language) })}>
+              {() => (
+                <ul className="result-list">
+                  {groups.slice(MOST_GROUPS).map((group) => (
+                    <GroupItem key={`${group.package} ${group.fixedVersion}`} group={group} />
+                  ))}
+                </ul>
+              )}
+            </Fold>
+          )}
+        </>
       )}
+      <LongList title={t('result.vulnerabilities')} items={vulnerable}>
+        {(finding) => (
+          <li key={`${finding.advisory_id} ${finding.package} ${finding.location ?? ''}`}>
+            <code>
+              {finding.ecosystem}/{finding.package} {finding.version}
+            </code>{' '}
+            {finding.advisory_id} · {fix(finding, t)}
+          </li>
+        )}
+      </LongList>
       {report.check_results.length > 0 && (
         <List title={t('result.checks')}>
           {report.check_results.map((result) => (
@@ -67,42 +97,77 @@ export function ReportView({ report }: { report: ServerReport }) {
           ))}
         </List>
       )}
-      {report.unknowns.length > 0 && (
-        <List title={t('result.unknowns')}>
-          {report.unknowns.map((unknown) => (
-            <li key={`${unknown.subject} ${unknown.reason}`}>
-              {unknown.subject}: {t(`unknownReasons.${unknown.reason}`)}
-              {unknown.detail ? ` (${unknown.detail})` : ''}
-            </li>
-          ))}
-        </List>
-      )}
+      <LongList title={t('result.unknowns')} items={report.unknowns}>
+        {(unknown) => (
+          <li key={`${unknown.subject} ${unknown.reason}`}>
+            {unknown.subject}: {t(`unknownReasons.${unknown.reason}`)}
+            {unknown.detail ? ` (${unknown.detail})` : ''}
+          </li>
+        )}
+      </LongList>
       {report.nvd_checked.length > 0 && (
         <>
-          <List title={t('result.nvdChecked')}>
-            {report.nvd_checked.map((item) => (
+          <LongList title={t('result.nvdChecked')} items={report.nvd_checked}>
+            {(item) => (
               <li key={item}>
                 <code>{item}</code>
               </li>
-            ))}
-          </List>
+            )}
+          </LongList>
           <p className="result-note">{t('result.nvdNote')}</p>
           <p className="result-note" lang="en">
             {t('result.nvdNotice')}
           </p>
         </>
       )}
-      {report.not_covered.length > 0 && (
-        <List title={t('result.notCovered')}>
-          {report.not_covered.map((item) => (
-            <li key={`${item.subject} ${item.detail}`}>
-              {item.subject}
-              {item.detail ? `: ${item.detail}` : ''}
-            </li>
-          ))}
-        </List>
-      )}
+      <LongList title={t('result.notCovered')} items={report.not_covered}>
+        {(item) => (
+          <li key={`${item.subject} ${item.detail}`}>
+            {item.subject}
+            {item.detail ? `: ${item.detail}` : ''}
+          </li>
+        )}
+      </LongList>
     </section>
+  )
+}
+
+/** One line of how many of each there are, counted by code. Nothing found is not told as zero. */
+function Counts({ report }: { report: ServerReport }) {
+  const { t, i18n } = useTranslation()
+  const counts = report.findings.length > 0 ? kindCounts(report.findings) : []
+  const parts = [
+    ...counts.map(({ kind, count }) => t(`result.counts.${kind}`, { n: number(count, i18n.language) })),
+    ...(report.check_results.length > 0
+      ? [t('result.counts.checks', { n: number(report.check_results.length, i18n.language) })]
+      : []),
+    ...(report.unknowns.length > 0
+      ? [t('result.counts.unknowns', { n: number(report.unknowns.length, i18n.language) })]
+      : []),
+  ]
+  if (parts.length === 0) return null
+  return <p className="result-counts">{parts.join(' · ')}</p>
+}
+
+function GroupItem({ group }: { group: FixableGroup }) {
+  const { t, i18n } = useTranslation()
+  return (
+    <li>
+      <code>{group.package}</code> {t('result.groupCount', { n: number(group.count, i18n.language) })} ·{' '}
+      {group.fixedVersion ? t('result.fixedIn', { version: group.fixedVersion }) : t('result.fixNoVersion')}
+    </li>
+  )
+}
+
+/** Open when short, else folded under a button with its count. */
+function LongList<T>({ title, items, children }: { title: string; items: T[]; children: (item: T) => ReactNode }) {
+  const { t, i18n } = useTranslation()
+  if (items.length === 0) return null
+  if (items.length <= FOLD_AFTER) return <List title={title}>{items.map(children)}</List>
+  return (
+    <Fold label={t('result.fold', { title, n: number(items.length, i18n.language) })}>
+      {() => <ul className="result-list">{items.map(children)}</ul>}
+    </Fold>
   )
 }
 
@@ -115,8 +180,13 @@ function List({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function number(value: number, language: string): string {
+  return value.toLocaleString(language)
+}
+
 function fix(finding: ServerReport['findings'][number], t: TFunction): string {
   if (finding.fix === 'available' && finding.fixed_version) return t('result.fixedIn', { version: finding.fixed_version })
+  if (finding.fix === 'available') return t('result.fixNoVersion')
   if (finding.fix === 'ubuntu pro only') return t('result.proOnly')
   if (finding.fix === 'fixed upstream' && finding.fixed_version) return t('result.upstream', { version: finding.fixed_version })
   if (finding.fix === 'no version range') return t('result.noRange')

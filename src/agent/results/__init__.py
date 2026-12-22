@@ -5,6 +5,13 @@ Anything that could not be checked is UNKNOWN, never OK (CHK-04).
 
 from agent.results.check_result import CheckResult
 from agent.results.finding import Finding
+from agent.results.finding_counts import (
+    FINDING_UNIT,
+    cut_lines,
+    finding_rank,
+    finding_totals,
+    fixable_groups,
+)
 from agent.results.fix_status import FixStatus
 from agent.results.formatting import format_report
 from agent.results.plain_text import is_plain, one_line
@@ -15,6 +22,7 @@ from agent.results.unknown_error import UnknownError
 from agent.results.unknown_reason import UnknownReason
 
 __all__ = [
+    "FINDING_UNIT",
     "CheckResult",
     "Finding",
     "FixStatus",
@@ -23,6 +31,10 @@ __all__ = [
     "Unknown",
     "UnknownError",
     "UnknownReason",
+    "cut_lines",
+    "finding_rank",
+    "finding_totals",
+    "fixable_groups",
     "format_report",
     "is_plain",
     "one_line",

@@ -9,12 +9,25 @@ from agent.assistant.task_result_kind import TaskResultKind
 from agent.assistant.task_spec import TaskSpec
 from agent.assistant.written_summary import WrittenSummary
 from agent.models import ModelTask
-from agent.results import Finding, FixStatus, ServerReport
+from agent.results import (
+    FINDING_UNIT,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    cut_lines,
+    finding_rank,
+    finding_totals,
+    fixable_groups,
+)
 
 SUMMARY_TASK = TaskSpec(ModelTask.EXPLAIN, RESULT_SUMMARY_PROMPT, ResultSummary)
 
 # The most lines one part of the input lists; the rest is counted, as in the alert.
 MOST_LINES = 50
+
+# The order of check results: what needs action first.
+CHECK_ORDER = (Status.VULNERABLE, Status.UNKNOWN, Status.OK)
 
 # What a call is guessed to use before it is made: a token for every few characters sent, and
 # room for the answer and the model's reasoning.
@@ -69,40 +82,85 @@ class ResultSummarizer:
 
 
 def summary_input(reports: Sequence[ServerReport]) -> str:
-    """The results without anything that names or describes a server, counted by servers."""
-    findings: Counter[str] = Counter()
-    checks: Counter[str] = Counter()
-    unknowns: Counter[str] = Counter()
+    """The results without anything that names or describes a server, counted by servers.
+
+    Each part starts with totals counted before any list is cut, so what is left out is still
+    counted (finding_totals). Lists put what matters most first, then go by text, so the same
+    results always give the same input: malicious packages, then vulnerabilities by how they can
+    be fixed; vulnerable checks before unknown and ok ones. Fixable vulnerabilities are also
+    grouped by package and fixed version, most first (fixable_groups).
+    """
+    all_findings = [finding for report in reports for finding in report.findings]
+    findings: dict[str, tuple[int, int]] = {}
+    checks: dict[str, tuple[int, int]] = {}
+    unknowns: dict[str, tuple[int, int]] = {}
     for report in reports:
-        for finding in {_finding(f) for f in report.findings}:
-            findings[finding] += 1
-        for check in {f"{r.check} (version {r.version}): {r.status}" for r in report.check_results}:
-            checks[check] += 1
-        for unknown in {f"{u.subject}: {u.reason.name.lower()}" for u in report.unknowns}:
-            unknowns[unknown] += 1
+        _count(findings, {(_finding(f), finding_rank(f)) for f in report.findings})
+        _count(
+            checks,
+            {
+                (f"{r.check} (version {r.version}): {r.status}", CHECK_ORDER.index(r.status))
+                for r in report.check_results
+            },
+        )
+        _count(unknowns, {(f"{u.subject}: {u.reason.name.lower()}", 0) for u in report.unknowns})
     parts = [f"Servers with new results: {len(reports)}"]
-    for heading, counted in (
-        ("Vulnerabilities", findings),
-        ("Checks", checks),
-        ("Could not check", unknowns),
-    ):
-        if counted:
-            lines = [f"- {line} (servers: {count})" for line, count in sorted(counted.items())]
-            if len(lines) > MOST_LINES:
-                lines = [*lines[:MOST_LINES], f"- and {len(lines) - MOST_LINES} more"]
-            parts.append(f"{heading}:\n" + "\n".join(lines))
+    if findings:
+        totals = "\n".join(f"- {kind}: {count}" for kind, count in finding_totals(all_findings))
+        parts.append(
+            f"Vulnerabilities: {len(all_findings)} findings, {FINDING_UNIT}, so one on two"
+            f" servers counts twice. All are counted, also those the lists below leave out:\n"
+            + totals
+        )
+        if groups := fixable_groups(all_findings):
+            parts.append(
+                "Fix available, by package and fixed version, most first:\n"
+                + _bulleted(cut_lines(groups, MOST_LINES, "groups"))
+            )
+        parts.append("Vulnerabilities, most urgent first:\n" + _listed(findings))
+    if checks:
+        by_rank = Counter({rank: 0 for rank in range(len(CHECK_ORDER))})
+        for rank, servers in checks.values():
+            by_rank[rank] += servers
+        counted = ", ".join(f"{s}: {by_rank[r]}" for r, s in enumerate(CHECK_ORDER))
+        parts.append(
+            f"Checks: {by_rank.total()} results, one for each check on each server"
+            f" ({counted}), vulnerable first:\n" + _listed(checks)
+        )
+    if unknowns:
+        total = sum(servers for _, servers in unknowns.values())
+        parts.append(
+            f"Could not check: {total}, one for each thing on each server:\n" + _listed(unknowns)
+        )
     return "\n\n".join(parts)
+
+
+def _count(counted: dict[str, tuple[int, int]], lines: set[tuple[str, int]]) -> None:
+    """Add one server to each line's (rank, servers)."""
+    for line, rank in lines:
+        counted[line] = (rank, counted.get(line, (rank, 0))[1] + 1)
+
+
+def _listed(counted: dict[str, tuple[int, int]]) -> str:
+    ordered = sorted(counted.items(), key=lambda item: (item[1][0], item[0]))
+    lines = [f"{line} (servers: {servers})" for line, (_, servers) in ordered]
+    return _bulleted(cut_lines(lines, MOST_LINES))
+
+
+def _bulleted(lines: list[str]) -> str:
+    return "\n".join(f"- {line}" for line in lines)
 
 
 def _finding(finding: Finding) -> str:
     if finding.malicious:
         return f"{finding.advisory_id} {finding.ecosystem}/{finding.package}: malicious package"
-    if finding.fix is FixStatus.AVAILABLE and finding.fixed_version:
-        fix = f"fixed in {finding.fixed_version}"
+    if finding.fix is FixStatus.AVAILABLE:
+        fix = f"fixed in {finding.fixed_version}" if finding.fixed_version else "fix available"
     elif finding.fix is FixStatus.UBUNTU_PRO_ONLY:
         fix = "fixed in Ubuntu Pro only"
-    elif finding.fix is FixStatus.UPSTREAM and finding.fixed_version:
-        fix = f"fixed upstream in {finding.fixed_version}, maybe not in the repository yet"
+    elif finding.fix is FixStatus.UPSTREAM:
+        version = f" in {finding.fixed_version}" if finding.fixed_version else ""
+        fix = f"fixed upstream{version}, maybe not in the repository yet"
     elif finding.fix is FixStatus.NO_RANGE:
         fix = "no fix known: NVD gives no version range"
     else:

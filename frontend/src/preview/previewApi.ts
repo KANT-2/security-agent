@@ -437,11 +437,11 @@ function firstTurn(): Event[] {
     ...words('telnet 포트가 열려 있으면 취약으로 판정하는 점검을 고치겠습니다. 먼저 사실 목록을 확인합니다.'),
     ...tool('list_facts'),
     ...words(
-      '사실 목록에 `port.23.open`과 `port.2323.open`이 있습니다. 1판은 23번만 보았으니, 2323번도 보도록 고치고 예시로 검증합니다.',
+      '사실 목록에 `port.23.open`과 `port.2323.open`이 있습니다. 1버전은 23번만 보았으니, 2323번도 보도록 고치고 예시로 검증합니다.',
     ),
     ...tool('write_check'),
     ...words(
-      '\n\n2판을 초안으로 저장했습니다. 예시의 판정은 이렇습니다.\n\n| 예시 | 판정 |\n|---|---|\n| 2323번 포트만 열림 | **취약** |\n| 둘 다 닫힘 | 양호 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
+      '\n\n2버전을 초안으로 저장했습니다. 예시의 판정은 이렇습니다.\n\n| 예시 | 판정 |\n|---|---|\n| 2323번 포트만 열림 | **취약** |\n| 둘 다 닫힘 | 양호 |\n\n정기 판정에 넣으려면 활성화가 필요합니다. 그리고 다시 수집할 서버를 골라 주세요.',
     ),
     ['tool_start', { tool: 'request_activation' }, 400],
     [
@@ -509,7 +509,7 @@ function secondTurn(answers: Record<string, string[]> = {}): Event[] {
   const chosen = Object.values(answers).flat()
   const servers = chosen.length ? chosen.join(', ') : '고른 서버가 없어 web1'
   return [
-    ...words(`telnet_open 2판은 ${decided}. ${servers}을(를) 다시 수집합니다.`),
+    ...words(`telnet_open 2버전은 ${decided}. ${servers}을(를) 다시 수집합니다.`),
     ...tool('scan_server'),
     ...words('\n\n수집을 마쳤습니다. 새 스냅숏에서도 web1의 2323번 포트가 열려 있어 **취약**입니다. 확인할 수 없었던 항목은 없습니다.'),
     ['end', { reports: [report('web1', [['telnet_open', 2, 'vulnerable']])], stop_reason: '' }],

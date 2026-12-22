@@ -2332,6 +2332,31 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* How many of each a server has, before any list. */
+.result-counts {
+  margin-top: 0.2rem;
+  color: var(--ink-soft);
+}
+
+/* Opens a list too long for the chat. */
+.result-fold {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.result-fold:hover {
+  text-decoration: underline;
+}
+
 .result-where {
   color: var(--ink-soft);
 }

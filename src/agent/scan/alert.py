@@ -1,7 +1,19 @@
 from collections.abc import Iterable, Sequence
 
 from agent.notify import Notification
-from agent.results import Finding, FixStatus, ServerReport, Status, Unknown, one_line
+from agent.results import (
+    FINDING_UNIT,
+    Finding,
+    FixStatus,
+    ServerReport,
+    Status,
+    Unknown,
+    cut_lines,
+    finding_rank,
+    finding_totals,
+    fixable_groups,
+    one_line,
+)
 
 # The most lines one part of an alert lists. The rest is counted, so the first scan of many
 # servers still makes a message that mail and Slack show whole.
@@ -14,6 +26,9 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     """Summarize new results in one notification, or return None if there are none.
 
     Malicious packages come first (VUL-05). Mention servers that could not be checked (OPS-01).
+    The findings are counted first, before any list is cut, and fixable ones are grouped by
+    package and fixed version; vulnerabilities are listed most urgent first, then by text, so a
+    cut list never hides what can be fixed (finding_counts, 2026-12-22).
     The reports hold only what is new (ReportStore.only_new). A check that is now OK is not told:
     what was fixed leaves the list (VUL-06). Everything comes from code, never from a model
     (AGT-03), and no address is in it: servers are named by their registered names (SEC-04). Each
@@ -21,8 +36,15 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     """
     reports = sorted(new_reports, key=lambda report: report.server)
     findings = [finding for report in reports for finding in report.findings]
-    malicious = [_finding(finding) for finding in findings if finding.malicious]
-    vulnerable = [_finding(finding) for finding in findings if not finding.malicious]
+    malicious = sorted(_finding(finding) for finding in findings if finding.malicious)
+    vulnerable = [
+        line
+        for _, line in sorted(
+            (finding_rank(finding), _finding(finding))
+            for finding in findings
+            if not finding.malicious
+        )
+    ]
     checks = [
         f"{result.server}: {result.check}@{result.version} vulnerable"
         + (f" ({result.detail})" if result.detail else "")
@@ -38,13 +60,21 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
         for result in report.check_results
         if result.status is Status.UNKNOWN and result.unknown is not None
     ]
+    # The groups are told when they are shorter than the fixable findings they count.
+    groups = fixable_groups(findings)
+    fixable = sum(1 for f in findings if not f.malicious and f.fix is FixStatus.AVAILABLE)
     parts = [
-        ("Malicious packages", malicious),
-        ("New vulnerabilities", vulnerable),
-        ("Checks", checks),
-        ("Could not check", unchecked),
+        (f"Malicious packages ({len(malicious)})", malicious, ""),
+        (
+            "Fix available, by package and fixed version, most first",
+            groups if len(groups) < fixable else [],
+            "groups",
+        ),
+        (f"New vulnerabilities ({len(vulnerable)}), most urgent first", vulnerable, ""),
+        (f"Checks ({len(checks)})", checks, ""),
+        (f"Could not check ({len(unchecked)})", unchecked, ""),
     ]
-    told = [(heading, lines) for heading, lines in parts if lines]
+    told = [(heading, lines, what) for heading, lines, what in parts if lines]
     if not told:
         return None
     servers = {
@@ -61,7 +91,10 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
         title = f"New vulnerabilities: {count}"
     else:
         title = f"Could not check: {count}"
-    body = "\n\n".join(f"{heading}:\n{_listed(lines)}" for heading, lines in told)
+    body = "\n\n".join(f"{heading}:\n{_listed(lines, what)}" for heading, lines, what in told)
+    if findings:
+        totals = ", ".join(f"{kind}: {count}" for kind, count in finding_totals(findings))
+        body = f"Findings: {len(findings)}, {FINDING_UNIT} ({totals})\n\n{body}"
     return Notification(title, body)
 
 
@@ -93,12 +126,14 @@ def _finding(finding: Finding) -> str:
     )
     if finding.malicious:
         return line
-    if finding.fix is FixStatus.AVAILABLE and finding.fixed_version:
-        return f"{line}, fixed in {finding.fixed_version}"
+    if finding.fix is FixStatus.AVAILABLE:
+        fixed = f" in {finding.fixed_version}" if finding.fixed_version else ", version not given"
+        return f"{line}, fixed{fixed}"
     if finding.fix is FixStatus.UBUNTU_PRO_ONLY:
         return f"{line}, fixed in Ubuntu Pro only"
-    if finding.fix is FixStatus.UPSTREAM and finding.fixed_version:
-        return f"{line}, fixed upstream in {finding.fixed_version}"
+    if finding.fix is FixStatus.UPSTREAM:
+        version = f" in {finding.fixed_version}" if finding.fixed_version else ""
+        return f"{line}, fixed upstream{version}"
     if finding.fix is FixStatus.NO_RANGE:
         return f"{line}, no fix known: NVD gives no version range"
     return f"{line}, no fix yet"
@@ -111,8 +146,7 @@ def _unknown(server: str, unknown: Unknown, what: str = "") -> str:
     return f"{line} ({unknown.detail})" if unknown.detail else line
 
 
-def _listed(lines: Sequence[str]) -> str:
-    shown = [f"- {one_line(line, LONGEST_LINE)}" for line in lines[:MOST_LINES]]
-    if len(lines) > MOST_LINES:
-        shown.append(f"- and {len(lines) - MOST_LINES} more")
-    return "\n".join(shown)
+def _listed(lines: Sequence[str], what: str = "") -> str:
+    return "\n".join(
+        f"- {one_line(line, LONGEST_LINE)}" for line in cut_lines(lines, MOST_LINES, what)
+    )
