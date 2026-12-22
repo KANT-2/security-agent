@@ -13,6 +13,7 @@ from agent.application import Application
 from agent.checks import CheckError
 from agent.models import ModelAvailability
 from agent.probes import FactError
+from agent.remediation import RemediationError
 from agent.results import UnknownError
 from agent.servers import ServerError
 from agent.storage import DatabaseError
@@ -33,6 +34,7 @@ from agent.web.server_routes import server_router
 from agent.web.settings_routes import settings_router
 from agent.web.suppression_routes import suppression_router
 from agent.web.user_routes import user_router
+from agent.web.work_routes import work_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
@@ -61,7 +63,7 @@ def create_app(
     in front that gives HTTPS.
 
     In `production` every API but signing in needs a signed-in user, and the administrator's APIs
-    an administrator: servers, check activation, reading as root, users and suppressions. Each
+    an administrator: servers, running approved commands, check activation, reading as root, users and suppressions. Each
     user sees only their own conversations and settings. Without it, for developing on this
     computer, nobody signs in and the page stands for the first administrator
     (VULN_AGENT_PRODUCTION=false).
@@ -82,7 +84,7 @@ def create_app(
     local_only = not production and set(hosts) <= set(LOCAL_HOSTS)
     app.add_middleware(RequestGuard, hosts=hosts, local_only=local_only)
     app.add_middleware(ContentSecurityPolicy)
-    for error in (ServerError, CheckError, FactError, ValueError):
+    for error in (ServerError, CheckError, FactError, RemediationError, ValueError):
         app.add_exception_handler(error, _rejected)
     app.add_exception_handler(SignInError, _refused_sign_in)
     app.add_exception_handler(PageError, _page_error)
@@ -116,6 +118,7 @@ def create_app(
     app.include_router(user_router(application, access), dependencies=admin)
     app.include_router(classification_router(application, access), dependencies=admin)
     app.include_router(suppression_router(application, access), dependencies=admin)
+    app.include_router(work_router(application, access), dependencies=admin)
     if frontend is not None and frontend.is_dir():
         page = frontend / "index.html"
 

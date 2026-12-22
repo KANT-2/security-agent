@@ -1,10 +1,10 @@
-// What the agent writes: a scan account checked at registration, and the public line of a key it
+// What the agent writes: a scan or work account checked at registration, and the public line of a key it
 // made. Anything else is never put in a command, because the administrator pastes it as root.
 const ACCOUNT = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,31}$/
-const LINE = /^restrict ssh-ed25519 [A-Za-z0-9+/]+={0,2} vuln-agent$/
+const LINE = /^restrict ssh-ed25519 [A-Za-z0-9+/]+={0,2} vuln-agent(-work)?$/
 
 /**
- * The command that adds the public line of the agent's key to the scan account's authorized_keys
+ * The command that adds the public line of the agent's key to the account's authorized_keys
  * (#115). It runs on the server as the account itself, so the file and folder are its own and
  * only it can read them, as sshd requires. Null if the account or the line is not one the agent
  * wrote: then only the line is shown.

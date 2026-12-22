@@ -5,6 +5,7 @@ import type { ConnectionTest, RootDecision, ServerSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
 import { type RootUse, SudoRules } from './SudoRules'
+import { WorkAccount } from './WorkAccount'
 
 export type TestState =
   | { state: 'running' }
@@ -59,6 +60,7 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
         settings={server.sshd_settings ?? null}
         onDecide={onDecideRoot}
       />
+      <WorkAccount server={server.name} />
       {test && test.state !== 'running' && <TestResult test={test} />}
     </li>
   )

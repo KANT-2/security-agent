@@ -6,6 +6,7 @@ import asyncssh
 
 # Names the key in the scan account's authorized_keys, so whoever reads the file knows whose it is.
 COMMENT = "vuln-agent"
+WORK_COMMENT = "vuln-agent-work"
 
 
 class KeyFolder:
@@ -25,13 +26,23 @@ class KeyFolder:
         Each key gets a new file, so a key left over from an earlier registration of the same name
         is never reused or replaced.
         """
+        return self._make(server, server, COMMENT, None)
+
+    def create_locked(self, server: str, passphrase: str) -> Path:
+        """Make a key for the work account of `server`, its file locked with `passphrase` (REM-01).
+
+        Neither the passphrase nor the unlocked key is written anywhere.
+        """
+        return self._make(server, f"{server}-work", WORK_COMMENT, passphrase)
+
+    def _make(self, server: str, file: str, comment: str, passphrase: str | None) -> Path:
         if not server or Path(server).name != server or server.startswith("."):
             raise ValueError("A server name cannot name a key file")
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path.chmod(0o700)
-        key = asyncssh.generate_private_key("ssh-ed25519", comment=COMMENT)
-        path = self.path / f"{server}-{secrets.token_hex(4)}"
-        _write_new(path, key.export_private_key("openssh"))
+        key = asyncssh.generate_private_key("ssh-ed25519", comment=comment)
+        path = self.path / f"{file}-{secrets.token_hex(4)}"
+        _write_new(path, key.export_private_key("openssh", passphrase))
         try:
             _write_new(_public(path), key.export_public_key("openssh"))
         except BaseException:
@@ -44,7 +55,7 @@ class KeyFolder:
         return key_path.resolve().parent == self.path.resolve()
 
     def authorized_key(self, key_path: Path) -> str | None:
-        """The line to put in the scan account's authorized_keys, for a key the agent made.
+        """The line to put in the account's authorized_keys, for a key the agent made.
 
         None for a key given by path, or if its public half cannot be read. `restrict` turns off
         forwarding and terminals, as the server setup asks (SRV-01).

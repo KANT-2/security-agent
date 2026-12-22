@@ -6,7 +6,7 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession
+from agent.access import KeyFolder, OperatingSystem, RootGrantStore, SshSession, UnlockedKeys
 from agent.advisories import (
     AdvisoryMatcher,
     AdvisoryStore,
@@ -66,6 +66,8 @@ from agent.remediation import (
     RunbookWriter,
     UpgradeAnalyzer,
     UpgradeTestStore,
+    WorkCommandStore,
+    WorkRunner,
     upgrade_tester,
 )
 from agent.scan import (
@@ -78,7 +80,14 @@ from agent.scan import (
     ScheduledScan,
     SuppressionStore,
 )
-from agent.servers import Server, ServerError, ServerStore, check_key_file
+from agent.servers import (
+    Server,
+    ServerError,
+    ServerStore,
+    WorkAccount,
+    WorkAccountStore,
+    check_key_file,
+)
 from agent.settings import (
     check_limit,
     classify_limit,
@@ -203,6 +212,12 @@ class Application:
                 UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
             ),
         )
+        # Commands administrators approve, run with a work account of their own (REM-01). Only the
+        # administrators' API uses these: they are given to no tool, scan or automatic job.
+        self.work_accounts = WorkAccountStore(database)
+        self.work_keys = UnlockedKeys()
+        self.work_commands = WorkCommandStore(database)
+        self.work = WorkRunner(self.work_commands, self.servers, self.work_accounts, self.work_keys)
 
     def classification_job(self, max_asked: int | None = None) -> ClassificationJob:
         """The job that classifies new vulnerabilities and has checks written (AGT-05), asking
@@ -328,9 +343,11 @@ class Application:
 
         Activations go first: if removing the server then fails, it has only lost activations, and
         a server registered later under the same name never inherits them. A key the agent made
-        for the server goes last; a key given by path stays.
+        for the server goes last; a key given by path stays. Its work account goes with it.
         """
         key_path = self.servers.get(name).key_path
+        if self.work_accounts.find(name) is not None:
+            self.remove_work_account(name, actor=actor)
         self.checks.forget_server(name, actor=actor)
         self.servers.remove(name, actor=actor)
         try:
@@ -339,6 +356,39 @@ class Application:
             reason = error.strerror or type(error).__name__
             raise ServerError(
                 f"Removed {name}, but could not delete the key made for it: {reason}",
+                code="key_left",
+            ) from None
+
+    def add_work_account(self, server: str, user: str, passphrase: str, *, actor: int) -> None:
+        """Register the account that runs approved commands on a server, with a new key (REM-01).
+
+        The key's file is locked with the passphrase, which is kept nowhere. A refused
+        registration leaves no key behind.
+        """
+        name = self.servers.get(server).name
+        try:
+            key_path = self.keys.create_locked(name, passphrase)
+        except OSError as error:
+            reason = error.strerror or type(error).__name__
+            raise ServerError(
+                f"Could not make a key for {name}: {reason}", code="key_not_made"
+            ) from None
+        try:
+            self.work_accounts.add(WorkAccount(name, user, key_path), actor=actor)
+        except BaseException:
+            self.keys.remove(key_path)
+            raise
+
+    def remove_work_account(self, server: str, *, actor: int | None) -> None:
+        """Forget a server's work account, lock its key for everyone and delete the key."""
+        account = self.work_accounts.remove(server, actor=actor)
+        self.work_keys.forget(server)
+        try:
+            self.keys.remove(account.key_path)
+        except OSError as error:
+            reason = error.strerror or type(error).__name__
+            raise ServerError(
+                f"Removed the work account, but could not delete its key: {reason}",
                 code="key_left",
             ) from None
 

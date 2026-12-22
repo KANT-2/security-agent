@@ -1,9 +1,12 @@
-"""Read-only access to registered servers over SSH (SRV-02, SEC-01).
+"""Access to registered servers over SSH (SRV-02): read-only for checking (SEC-01).
 
 Every command that may run on a server is defined in commands.py. Do not build commands elsewhere.
 Only the collector in `snapshots` opens sessions; probes and package collectors read through the
 Target it gives them (CHK-06). Nothing is installed on servers (SRV-03). Reading as root needs sudo
 rules that name each command, which the administrator puts on a server if they choose (SRV-05).
+
+WorkSession is apart from all that: it runs a command an administrator approved, as the server's
+work account (REM-01). Only WorkRunner in `remediation` opens one.
 """
 
 from agent.access import commands
@@ -25,6 +28,9 @@ from agent.access.sshd_logins import SshdLogins
 from agent.access.sshd_settings import SshdSettings
 from agent.access.sudo_rules import SUDO_FILE, render_sudo_rules, sudo_rules
 from agent.access.target import Target
+from agent.access.unlocked_keys import UnlockedKeys
+from agent.access.work_output import WorkOutput
+from agent.access.work_session import WorkSession
 
 __all__ = [
     "KERNEL_SETTING",
@@ -48,6 +54,9 @@ __all__ = [
     "SshdLogins",
     "SshdSettings",
     "Target",
+    "UnlockedKeys",
+    "WorkOutput",
+    "WorkSession",
     "commands",
     "render_sudo_rules",
     "sudo_rules",
