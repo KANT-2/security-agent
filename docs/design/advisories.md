@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. Java, Go, Rust, 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
+| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. 2026-12-22에 Go와 Rust 프로그램을 더했다. Java, 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [VUL-04](../requirements/VUL-04-library-matching.md), [VUL-05](../requirements/VUL-05-malicious-packages.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [SEC-03](../requirements/SEC-03-no-attacks-or-load.md) |
 
 ## 흐름
@@ -104,14 +104,14 @@ OSV에 없는 소프트웨어를 대조하려고 NVD의 기록도 데이터 폴�
 
 ## 언어별 라이브러리
 
-Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.library_roots`, 기본은 `/opt`, `/srv`, `/var/www`, `/home`, `/usr/local`, `/usr/lib`)에서 찾는다. pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet은 실행하지 않는다 (VUL-03). Ruby, PHP, .NET은 2026-12-20에 더했다.
+Python, npm, Ruby, PHP, .NET 라이브러리와 Go, Rust 프로그램은 서버의 탐색 위치(`Server.library_roots`, 기본은 `/opt`, `/srv`, `/var/www`, `/home`, `/usr/local`, `/usr/lib`)에서 찾는다. pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo, rustc와 찾은 프로그램은 실행하지 않는다 (VUL-03). Ruby, PHP, .NET은 2026-12-20에, Go와 Rust는 2026-12-22에 더했다.
 
 ### 탐색
 
 - 생태계마다 탐색 위치에서 `find`를 한 번씩 돌린다. 위치 아래에 따로 마운트된 로컬 파일 시스템도 찾는다.
 - 네트워크 드라이브(nfs, cifs, sshfs 등)는 `/proc/mounts`의 파일 시스템 종류로 가려 건너뛴다. 이는 `find -fstype`을 쓰지 않으려는 것이다. busybox의 find에는 그 옵션이 없다. 건너뛴 드라이브는 "점검하지 않은 것"에 나온다.
-- `nice -n 19`, `ionice -c 3`으로 낮은 우선순위로 돌리고, `timeout`으로 끊는다. Python과 npm은 각각 5분이다 (2026-12-17 정함). Ruby, PHP, .NET도 각각 5분으로 두었다 **(제안)**. 위치마다 끝나면 표시를 출력한다. 그래서 시간이 다 되었을 때 어느 위치를 다 못 봤는지 알고, 찾은 것은 그대로 쓴다.
-- 다섯 탐색은 차례로 돈다. 탐색 위치를 다섯 번 훑고, 모두 시간을 다 쓰면 25분이 걸린다. 한 번 훑으며 다섯 생태계를 함께 찾으면 디스크를 덜 읽지만, 생태계마다 명령과 시간 제한을 나눈 지금 구조를 바꿔야 한다 (정하지 않음).
+- `nice -n 19`, `ionice -c 3`으로 낮은 우선순위로 돌리고, `timeout`으로 끊는다. Python과 npm은 각각 5분이다 (2026-12-17 정함). Ruby, PHP, .NET도 각각 5분으로 두었다 **(제안)**. Go와 Rust는 함께 5분이다 (2026-12-22 정함). 위치마다 끝나면 표시를 출력한다. 그래서 시간이 다 되었을 때 어느 위치를 다 못 봤는지 알고, 찾은 것은 그대로 쓴다.
+- 여섯 탐색은 차례로 돈다. 탐색 위치를 여섯 번 훑고, 모두 시간을 다 쓰면 30분이 걸린다. 한 번 훑으며 모든 생태계를 함께 찾으면 디스크를 덜 읽지만, 생태계마다 명령과 시간 제한을 나눈 지금 구조를 바꿔야 한다 (정하지 않음).
 - 읽을 수 없는 디렉터리(다른 사용자의 홈 등)는 `확인 불가 (permission denied)`다. 디렉터리 이름(10개까지, 나머지는 개수)과 함께 "the scan account may not read …, so libraries there are not checked"라는 이유를 보인다. 그 안에 라이브러리가 있을 수 있어서 "점검하지 않은 것"으로 옮기지 않았다 (2026-12-17 정함). 탐색 중에 지워진 파일은 문제로 보지 않는다.
 - 탐색 위치는 서버 등록에서만 오고, 스크립트의 인자로 넘어간다. 절대 경로가 아니면 명령을 만들지 않는다. `-delete` 같은 값을 `find`가 동작으로 받지 않게 하기 위해서다.
 - 폴더 이름은 서버에 계정이 있는 사람이면 누구나 정할 수 있다. 줄바꿈이나 구분 문자가 든 이름은 탐색 출력의 다른 줄로 보일 수 있으므로, `find`가 이름에 제어 문자가 있는 폴더에 들어가지 않고 이름 없이 `#skipped`만 내보낸다. 찾는 이름의 파일도 같다. 마운트 지점의 이름도 같다. 몇 개를 건너뛰었는지 `확인 불가`로 보인다 (SEC-06).
@@ -140,27 +140,48 @@ Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.
 - Debian 12에서 `vendor/composer/installed.json`을 싣는 패키지(mediawiki, zabbix-frontend-php, dokuwiki, icingaweb2 등)는 모두 `/usr/share` 아래에 둔다. 배포판의 `php-*` 라이브러리는 Composer 없이 `/usr/share/php`에 설치되어 `installed.json`이 없다. `/usr/share`는 기본 탐색 위치가 아니다.
 - Ubuntu 24.04의 `dotnet8` 패키지들은 `deps.json`을 모두 `/usr/lib/dotnet` 아래에 둔다.
 
+### Go와 Rust 프로그램 (2026-12-22 정함)
+
+Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, 라이브러리의 설치 기록이 서버에 따로 남지 않는다. 그래서 실행 파일에 적힌 목록을 읽는다. 두 언어를 `commands.find_programs` 하나로 찾아 탐색 위치를 한 번만 훑는다.
+
+| 무엇 | 정한 것 |
+|---|---|
+| 읽을 파일 | 탐색 위치 아래에서 누구든 실행할 수 있고 64KiB보다 큰 ELF 파일. 32비트와 64비트, 두 바이트 순서를 모두 읽는다. `/opt`나 `/usr/local/bin`만 보지 않고 다른 언어처럼 탐색 위치 전부를 본다 |
+| 읽는 곳 | 파일 전체를 읽지 않는다. ELF의 구역 표를 `od`로 읽고, `.go.buildinfo`, `.dep-v0`, `.comment` 구역만 1MiB까지 읽는다. 그래서 제안에 있던 파일 크기 상한은 두지 않는다. `/usr/bin`과 `/usr/lib64`를 통째로 훑는 데 약 5초가 걸렸다 (2026-12-22) |
+| Go | Go 1.18부터 `.go.buildinfo`에 Go 버전과 모듈 목록을 그대로 적는다. 다른 모듈로 바꾼 것(`=>`)은 바꾼 쪽을 넣고, 폴더로 바꾼 것과 버전이 `(devel)`인 것은 앱 자신의 코드라서 뺀다 |
+| Go 표준 라이브러리 | 대조한다. 모든 Go 프로그램에 들어 있고 `net/http` 같은 곳의 취약점이 많다. 빌드한 Go의 버전으로 OSV의 `stdlib`과 대조한다. `go1.22rc1`은 `1.22.0-rc.1`로 바꾼다 |
+| Rust | `cargo auditable`로 빌드한 프로그램의 `.dep-v0`에서 `source`가 crates.io인 크레이트를 읽는다. 빌드할 때만 쓴 것(`kind`가 `build`)은 뺀다. `cargo install`이 남기는 `.crates2.json`에서 설치한 도구의 이름과 버전도 읽는다 |
+| `Cargo.lock` | 읽지 않는다. 소스의 기록이라 서버에서 도는 것과 다를 수 있다. 다른 언어의 lock 파일도 읽지 않는다. `~/.cargo/registry`에는 받아 둔 소스마다 하나씩 있어 잘못 찾는 것도 많다 |
+| 서버를 떠나는 것 | 모듈과 크레이트의 이름과 버전, Go 버전, 주 패키지의 경로. Go의 빌드 설정(`build` 줄)은 `-ldflags="-X main.token=…"`처럼 비밀 값이 들 수 있어 서버의 셸에서 버린다. `.dep-v0`는 압축된 채로 나와 수집기에서 이름과 버전만 남기고 버린다. 8MiB보다 크게 풀리면 읽지 않는다 |
+| 배포판이 설치한 것 | dpkg, rpm, apk가 주인을 아는 파일은 뺀다. 배포판 밖 저장소의 패키지는 지금처럼 패키지로 다룬다 |
+| Go 도구 모음 | `pkg/tool` 아래의 컴파일러와 링커는 빼고 `bin/go`로 한 번만 보고한다 |
+| 위치 | 프로그램의 경로. `cargo install`의 기록은 그 폴더 |
+| 버전 비교 | SemVer 2.0. GitHub의 기록에 `0.46`처럼 숫자가 모자란 버전이 있어 빠진 숫자는 0으로 본다. 앞의 `v`는 떼고, `+incompatible`은 비교하지 않는다. 의사 버전은 날짜 순서가 된다 |
+
+목록이 없는 프로그램은 안전하다고 하지 않고 "점검하지 않은 것"에 경로를 보인다 (CHK-07).
+
+- Go 1.18보다 오래된 Go로 빌드한 프로그램. 모듈 목록이 다른 곳에 있어 읽지 않는다.
+- `cargo auditable` 없이 빌드한 Rust 프로그램. 대부분의 Rust 프로그램이 그렇다. `.comment`에 남은 rustc의 이름으로 알아낸다. 이 이름도 지운 프로그램은 알 수 없다.
+- UPX로 압축한 것처럼 구역 표가 없는 프로그램. 무슨 언어인지도 알 수 없다.
+
+실행은 되지만 읽을 수 없는 파일은 `확인 불가 (permission denied)`, 목록이 깨졌거나 정식 버전이 아닌 Go로 빌드한 것은 `확인 불가 (incomplete)`다. 모듈이 취약한 함수를 실제로 부르는지는 판단하지 않는다.
+
+2026-12-22에 진짜 프로그램으로 확인했다. Go 1.26으로 amd64, 386, arm64, s390x, PIE, 심볼을 지운 것을 빌드해 `go version -m`과 같은 모듈이 나왔고, `cargo auditable` 0.7.8로 빌드한 것에서 크레이트를 찾았다. Debian의 dash와 mawk, Alpine의 busybox로 돌려도 결과가 같았다.
+
 ### 대조
 
 - PyPI는 PEP 440(`packaging.version`), npm은 SemVer 2.0으로 비교한다.
 - RubyGems는 `Gem::Version`의 규칙으로 비교한다. 숫자 조각과 글자 조각으로 나눠 앞에서부터 비교하고, 끝에 붙은 0은 세지 않는다(`1.0.0` = `1`). 글자 조각은 숫자보다 작아서 글자가 든 버전은 정식 판보다 이르다(`1.0.a` < `1.0.rc1` < `1.0`). `-`는 `.pre.`로 읽는다.
 - Packagist는 Composer의 규칙으로 비교한다. `VersionParser::normalize`처럼 앞의 `v`를 떼고 숫자 네 개와 안정도로 바꾼 뒤(`v5.4` → `5.4.0.0`, `1.0.0RC1` → `1.0.0.0-RC1`), PHP의 `version_compare`로 비교한다. alpha < beta < RC < 정식 < patch다. dev 버전과 브랜치는 비교하지 않는다(위 참고).
 - NuGet은 NuGet.Versioning의 규칙으로 비교한다. SemVer 2.0에 숫자를 네 개까지 쓰고, 빠진 숫자는 0이다(`1.0` = `1.0.0.0`). 꼬리표(`-rc.1`)는 대소문자를 가리지 않는다.
-- 이름은 `Ecosystem.normalize`로 맞춰서 저장하고 찾는다. PyPI는 PEP 503으로 맞춘다. `PyYAML`과 `pyyaml`은 같은 패키지다. Packagist와 NuGet은 저장소가 대소문자를 가리지 않아서 소문자로 맞춘다. `Newtonsoft.Json`과 `newtonsoft.json`은 같은 패키지다. npm과 RubyGems는 대소문자만 다른 이름을 받은 적이 있어서 그대로 둔다.
+- Go와 crates.io는 SemVer 2.0으로 비교한다([위](#go와-rust-프로그램-2026-12-22-정함) 참고).
+- 이름은 `Ecosystem.normalize`로 맞춰서 저장하고 찾는다. PyPI는 PEP 503으로 맞춘다. `PyYAML`과 `pyyaml`은 같은 패키지다. Packagist와 NuGet은 저장소가 대소문자를 가리지 않아서 소문자로 맞춘다. `Newtonsoft.Json`과 `newtonsoft.json`은 같은 패키지다. npm과 RubyGems는 대소문자만 다른 이름을 받은 적이 있어서 그대로 둔다. Go 모듈과 크레이트의 이름도 그대로 둔다.
 - 악성 패키지 기록(`MAL-`)은 범위나 나열된 버전에 맞는 것만 악성으로 보고한다. 보고서에서 맨 앞에 나온다 (VUL-05). 2026-12-20 기준 OSV에는 RubyGems 4,380건, NuGet 786건, Packagist 1건의 `MAL-` 기록이 있다.
-- 자료는 같은 갱신기로 받는다. 압축본은 npm 224MB(2026-12-16 기준), PyPI 39MB, Packagist 12MB, RubyGems 5.5MB, NuGet 2.9MB(2026-12-20 기준)다.
+- 자료는 같은 갱신기로 받는다. 압축본은 npm 224MB(2026-12-16 기준), PyPI 39MB, Packagist 12MB, RubyGems 5.5MB, NuGet 2.9MB(2026-12-20 기준), Go 13MB, crates.io 4MB(2026-12-22 기준)다.
 
-### Java, Go, Rust (제안)
+### Java (제안)
 
-2026-12-20에 .NET의 방법을 정하면서 남은 세 언어의 방법을 제안한다. 아직 만들지 않았고, 아래의 "정할 것"을 관리자가 정해야 한다 (VUL-03 미정 사항). 세 언어 모두 지금의 원칙을 그대로 따른다.
-
-- 서버에서는 읽기만 하고, 명령은 `access/commands.py`에만 둔다. java, mvn, go, cargo, rustc는 실행하지 않는다. root로 실행하지 않고, 임시 파일도 만들지 않는다 (SEC-01, SRV-05).
-- 탐색 위치, 낮은 우선순위, 네트워크 드라이브 건너뛰기, 위치마다 끝 표시, 읽을 수 없는 디렉터리의 `확인 불가`는 위의 탐색과 같다.
-- 서버를 떠나는 것은 패키지 이름과 버전, 위치뿐이다. 내용을 읽으면 서버의 셸에서 키만 꺼내거나, npm처럼 수집기 안에서 꺼내고 버린다 (CHK-06, SEC-04).
-
-세 언어는 Python이나 Ruby처럼 설치 기록이 파일 이름으로 남지 않는다. 압축 파일이나 실행 파일의 안을 읽어야 한다. 그래서 지금보다 더 많이 읽게 되고, 이것을 허락할지부터 정해야 한다.
-
-#### Java (OSV `Maven`)
+2026-12-20에 제안했다. 아직 만들지 않았고, 아래의 "정할 것"을 정해야 한다 (VUL-03 미정 사항). 지금의 원칙을 그대로 따른다. 서버에서는 읽기만 하고 java와 mvn은 실행하지 않는다. root로 실행하지 않고 임시 파일도 만들지 않는다 (SEC-01, SRV-05). 라이브러리가 압축 파일 안에 있어서 지금보다 더 많이 읽게 된다.
 
 | 항목 | 제안 |
 |---|---|
@@ -175,36 +196,6 @@ Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.
 | 배포판이 설치한 것 | `/usr/share/java`, `/usr/share/maven-repo`(Debian의 `lib*-java`), `/usr/lib/jvm`(JDK)은 뺀다 |
 | 위험 | 이름을 바꿨거나 이름에 버전이 없는 안쪽 jar는 놓친다. 셰이드하면서 `pom.properties`를 지운 라이브러리도 놓친다. artifactId가 같은 다른 groupId는 구분하지 못해 `확인 불가`가 는다. JDK 자체의 취약점은 이 방법으로 찾지 못한다 |
 | 정할 것 | 압축 안의 이름 목록과 `pom.properties`를 읽어도 되는지. `unzip`이 없는 서버를 `확인 불가`로 볼지, "점검하지 않은 것"으로 볼지. 안쪽 jar의 groupId를 OSV 자료로 찾을지. 시간 제한(제안 5분) |
-
-#### Go (OSV `Go`)
-
-| 항목 | 제안 |
-|---|---|
-| 읽을 것 | Go로 빌드한 실행 파일. 모듈로 빌드한 실행 파일에는 모듈 목록(build info)이 들어 있다(Go 1.12부터). 대상은 "패키지 관리자 밖의 프로그램"(CHK-07)으로 찾은 `/opt/*`, `/usr/local/bin/*`, `/usr/local/sbin/*`과, 탐색 위치 아래의 실행 파일 중 ELF인 것 |
-| 명령 | 파일마다 처음 4바이트를 `head -c 4`로 읽어 ELF인지 보고, `LC_ALL=C grep -a`로 build info의 `dep<탭><모듈><탭><버전>`, `=>`(바꾼 모듈), `mod`(주 모듈) 줄만 꺼낸다. Go 버전(`go1.21.3`)은 build info 머리(`\xff Go buildinf:` 뒤)의 문자열을 `tail -c`, `head -c`, `od`로 읽는다. `go version -m`은 Go가 있어야 해서 쓰지 않는다 |
-| 서버를 떠나는 것 | 모듈 경로와 버전, Go 버전. 체크섬(`h1:`)과 빌드 설정(`build` 줄의 경로와 플래그)은 서버의 셸에서 버린다 |
-| 비용 | `grep`은 실행 파일을 끝까지 읽는다. Go 실행 파일은 수십~수백 MB라서 세 언어 중 디스크를 가장 많이 읽는다. 크기 상한(제안 256MiB)과 대상 위치를 좁히는 것이 필요하다. OSV Go 압축본은 13MB(2026-12-20 기준)다 |
-| 서버에 필요한 것 | `grep -a`(GNU와 busybox 모두 있다), `head`, `tail`, `od` |
-| 버전 비교 | Go의 semver. 앞의 `v`, 의사 버전(`v0.0.0-20210101000000-abcdef123456`), `+incompatible`을 다룬다. Go 표준 라이브러리의 취약점은 OSV의 `stdlib` 패키지와 Go 버전으로 대조한다 |
-| 배포판이 설치한 것 | dpkg, rpm, apk가 주인을 아는 파일은 뺀다. 배포판 밖 저장소의 패키지(docker-ce 등)는 지금처럼 "점검하지 않은 것"에 둔다 |
-| 위험 | `garble`로 가렸거나 UPX로 압축한 실행 파일, 모듈 없이 빌드한 옛 실행 파일은 build info가 없어 놓친다. Go인지도 알 수 없다. 모듈이 취약한 함수를 실제로 부르는지는 판단하지 않는다 |
-| 정할 것 | 실행 파일의 안을 읽어도 되는지. 대상 위치(패키지 관리자 밖의 프로그램만인지, 탐색 위치 전부인지). 크기 상한과 시간 제한(제안 5분). `stdlib`을 대조할지 |
-
-#### Rust (OSV `crates.io`)
-
-| 항목 | 제안 |
-|---|---|
-| 읽을 것 | 1) 배포한 소스 폴더의 `Cargo.lock`. 2) `cargo auditable`로 빌드한 실행 파일의 `.dep-v0` 구역(압축한 의존성 목록). 3) `cargo install`이 남기는 `~/.cargo/.crates2.json`(설치한 도구의 이름과 버전) |
-| 명령 | 1)과 3)은 npm처럼 1MiB까지 읽고, 수집기에서 `name`, `version`, `source` 키만 꺼낸다. `source`가 crates.io인 것만 대조한다. 2)는 ELF의 구역 머리를 `od`로 읽어 `.dep-v0`의 위치를 찾고, 그 구역만 `tail -c`, `head -c`로 읽는다. 압축은 에이전트에서 푼다. `readelf`, `objdump`는 binutils라서 없는 서버가 많다 |
-| 서버를 떠나는 것 | 크레이트의 이름과 버전. 2)는 압축된 구역(수 KB)이 서버를 떠나고, 수집기에서 이름과 버전만 남긴다 |
-| 비용 | `Cargo.lock`은 수십 KB다. 2)는 구역만 읽어서 가볍지만, 실행 파일을 고르는 데 Go와 같은 `find`가 든다. OSV crates.io 압축본은 4MB(2026-12-20 기준)다 |
-| 서버에 필요한 것 | `od`, `head`, `tail` |
-| 버전 비교 | SemVer 2.0. npm과 같은 규칙이다 |
-| 배포판이 설치한 것 | `/usr/share/cargo/registry`(Debian의 `librust-*-dev`, 소스)는 뺀다. 패키지 관리자가 주인인 실행 파일은 배포판 자료로 대조한다 |
-| 위험 | Rust 실행 파일은 보통 의존성 목록을 남기지 않는다. `cargo auditable` 없이 빌드한 실행 파일만 있는 서버에서는 찾지 못한다. `Cargo.lock`은 실행 파일이 아니라 소스의 기록이라서, 빌드하지 않았거나 다르게 빌드한 것과 다를 수 있다 |
-| 정할 것 | `Cargo.lock`을 설치 기록으로 볼지. 지금 다른 생태계는 lock 파일을 읽지 않는다. 실행 파일의 ELF 구역을 읽어도 되는지. 의존성 목록이 없는 Rust 실행 파일을 "점검하지 않은 것"으로 보일지. Rust인지 알아내기도 어렵다 |
-
-제안하는 순서는 Java, Go, Rust다. Java는 fat jar 안의 log4j처럼 영향이 큰 사례가 많고 `unzip` 하나로 된다. Go는 실행 파일을 읽는 범위를 먼저 정해야 한다. Rust는 서버에 기록이 남지 않는 경우가 많다. 탐색이 여덟 개로 늘면 차례로 도는 시간도 늘어서, 탐색을 한 번에 훑을지도 함께 정해야 한다.
 
 ## 점검하지 않은 것
 
@@ -227,7 +218,7 @@ Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.
 
 | 대상 | 막힌 점 | 정할 것 |
 |---|---|---|
-| Java 앱 | jar, war 안의 라이브러리(fat jar의 `BOOT-INF/lib`)는 압축 안에 있다. 서버에서 java를 실행할 수 없다 | [Java, Go, Rust](#java-go-rust-제안)에 제안했다. 압축 안을 읽어도 되는지, `unzip`이 없는 서버의 보고 (VUL-03 미정 사항, #13) |
+| Java 앱 | jar, war 안의 라이브러리(fat jar의 `BOOT-INF/lib`)는 압축 안에 있다. 서버에서 java를 실행할 수 없다 | [Java](#java-제안)에 제안했다. 압축 안을 읽어도 되는지, `unzip`이 없는 서버의 보고 (VUL-03 미정 사항, #13) |
 | 컨테이너 안 | 컨테이너 파일은 root만 읽는다 | root로 읽는 sudo 규칙(SRV-05)으로 overlay 안의 dpkg, rpm, apk 기록을 읽는 방법. 규칙이 없는 서버의 보고. [설계안](root-library-reads.md)은 컨테이너 목록만 root로 읽고 안은 점검하지 않기를 제안한다 **(제안)**. #200 |
 | 직접 설치한 프로그램의 버전 | OSV에는 nginx, Tomcat 같은 단독 프로그램 자료가 없다 | 버전을 알아낼 방법, 그리고 NVD/CPE 같은 다른 자료를 쓸지. 오탐이 늘 수 있다. 배포판 밖 저장소의 deb, rpm은 검토한 이름 대응표로 NVD와 대조한다([NVD로 대조하기](nvd-matching.md), #108). `/opt`의 프로그램은 #199 |
 
@@ -235,8 +226,9 @@ Python, npm, Ruby, PHP, .NET 라이브러리는 서버의 탐색 위치(`Server.
 
 - 자료가 얼마나 오래되면 경고할지 (VUL-01). 지금은 갱신이 실패하면 언제나 `확인 불가`다.
 - RHEL 계열, SUSE, Alpine 자료에 없는 수정본 없는 취약점을 다른 자료로 보완할지 (VUL-02).
-- Ruby, PHP, .NET 탐색의 시간 제한. 각각 5분으로 두었다 (제안). 다섯 탐색을 한 번에 훑을지 (VUL-03, SEC-03).
+- Ruby, PHP, .NET 탐색의 시간 제한. 각각 5분으로 두었다 (제안). 여섯 탐색을 한 번에 훑을지 (VUL-03, SEC-03).
 - .NET 자체 포함 앱의 `runtimepack`을 패키지로 넣을지. 넣어 두었다 (제안).
 - Composer `installed.json`의 1MiB 상한. 큰 프로젝트는 넘을 수 있다.
 - Debian, Ubuntu에서 root로 `gem install`한 `/var/lib/gems`를 기본 탐색 위치에 넣을지 (VUL-03).
-- Java, Go, Rust를 분석하는 방법 ([제안](#java-go-rust-제안), VUL-03).
+- Java를 분석하는 방법 ([제안](#java-제안), VUL-03).
+- Go 1.18보다 오래된 Go로 빌드한 프로그램의 모듈을 읽을지.

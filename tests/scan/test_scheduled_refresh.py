@@ -71,6 +71,7 @@ def debian(lab, app):
         str(commands.find_ruby_packages(roots)): (0, searched),
         str(commands.find_php_packages(roots)): (0, searched),
         str(commands.find_dotnet_packages(roots)): (0, searched),
+        str(commands.find_programs(roots)): (0, searched),
         str(commands.login_sessions()): (0, ""),
         str(commands.sudo_allows(commands.sshd_logins().sudo)): (0, f"{commands.JOURNALCTL}\n"),
     }

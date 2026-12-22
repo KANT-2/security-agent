@@ -14,6 +14,7 @@ LIBRARY_SEARCHES = [
     commands.find_ruby_packages,
     commands.find_php_packages,
     commands.find_dotnet_packages,
+    commands.find_programs,
 ]
 
 # Every command, with the program it starts, reviewed to only read. None: not written yet.
@@ -29,6 +30,7 @@ REVIEWED = {
     "find_ruby_packages": "nice",
     "find_php_packages": "nice",
     "find_dotnet_packages": "nice",
+    "find_programs": "nice",
     "server_state": "sh",
     "login_sessions": "sh",
     "sudo_allows": "env",
@@ -160,9 +162,10 @@ def test_library_search_has_low_priority(search):
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)
 def test_library_search_starts_no_language_tools(search):
-    """pip, npm, python, node, ruby, gem, bundle, php, composer and dotnet are never started."""
+    """pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo and rustc are
+    never started, nor is a program that was found."""
     script = search(["/srv"]).arguments[7]
-    tools = r"pip3?|npm|npx|python3?|node|ruby|gem|bundler?|php|composer|dotnet"
+    tools = r"pip3?|npm|npx|python3?|node|ruby|gem|bundler?|php|composer|dotnet|go|cargo|rustc|\"?\$file\"?"
     starts = re.compile(rf"(^|[;|&(]|\bthen|\bdo|\$\()\s*({tools})\b", re.MULTILINE)
     assert not starts.search(script)
 
@@ -175,6 +178,7 @@ def test_library_search_starts_no_language_tools(search):
         (commands.find_ruby_packages, False),
         (commands.find_php_packages, True),
         (commands.find_dotnet_packages, True),
+        (commands.find_programs, True),
     ],
 )
 def test_library_search_reads_files_only_in_part(search, read):

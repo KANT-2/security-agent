@@ -240,7 +240,7 @@ CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CP
 - 시험용 SSH 서버의 `bin`에 둔 `dpkg-query`와 `apt-cache`는 이 컴퓨터의 진짜 프로그램을 `DPKG_ADMINDIR`과 `APT_CONFIG`로 시험 폴더를 읽게 해서 실행한다. 수집기의 명령은 그대로다.
 - `apt-cache policy`는 받은 상태 파일의 경로를 저장소 목록에 적는다. 수집기는 서버의 `/var/lib/dpkg/status`만 저장소가 아니라고 보므로, 대역이 이 경로를 서버의 것으로 바꿔 적는다. 바꾸지 않으면 nginx가 "an unnamed repository"에서 온 것이 된다.
 - nginx는 NVD로 대조되어 발견이 나오고 "Not checked"에서 빠진다. 대응표에 없는 Docker 저장소의 tini는 남는다.
-- Debian 계열 Linux에서만 돈다. `dpkg-query`나 `apt-cache`가 없으면 실패한다.
+- `dpkg-query`나 `apt-cache`가 없으면 Debian 계열 Linux에서는 실패하고, Fedora처럼 원래 없는 배포판에서는 건너뛴다.
 
 ## 분류에 넣기 (AGT-05)
 

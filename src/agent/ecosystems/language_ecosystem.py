@@ -7,6 +7,7 @@ from agent.ecosystems.npm_version import compare_npm
 from agent.ecosystems.nuget_version import compare_nuget
 from agent.ecosystems.pypi_version import compare_pypi
 from agent.ecosystems.rubygems_version import compare_rubygems
+from agent.ecosystems.semantic_version import compare_semantic
 
 _COMPARE: dict[str, Callable[[str, str], int]] = {
     "PyPI": compare_pypi,
@@ -14,6 +15,8 @@ _COMPARE: dict[str, Callable[[str, str], int]] = {
     "RubyGems": compare_rubygems,
     "Packagist": compare_composer,
     "NuGet": compare_nuget,
+    "Go": compare_semantic,
+    "crates.io": compare_semantic,
 }
 # Registries whose names do not tell case apart: Packagist's vendor/name and NuGet's IDs.
 _ANY_CASE = frozenset({"Packagist", "NuGet"})
@@ -33,7 +36,7 @@ class LanguageEcosystem(Ecosystem):
         Packagist and NuGet names are compared in lower case: Newtonsoft.Json is newtonsoft.json.
 
         npm and RubyGems names are kept as they are: the registries took upper case, and OSV keeps
-        it.
+        it. Go module paths and crate names are kept too, as programs record them.
         """
         if self.name == "PyPI":
             return re.sub(r"[-_.]+", "-", package).lower()

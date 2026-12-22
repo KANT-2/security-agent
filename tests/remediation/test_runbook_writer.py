@@ -319,3 +319,20 @@ def test_unsafe_location_is_not_shown():
     assert not any("/srv" in note for note in step.notes)
     [step] = _runbook(_found("PyPI", "django", "4.2.1", "4.2.2", location="/srv/app")).steps
     assert "Installed at /srv/app." in step.notes
+
+
+def test_what_is_compiled_into_a_program_is_rebuilt():
+    """No package manager can upgrade a Go module or a Rust crate on the server (VUL-03)."""
+    place = {"location": "/opt/app/gateway", "restart": Restart.APPLICATION}
+    book = _runbook(
+        _found("Go", "golang.org/x/net", "0.16.0", "0.17.0", **place),
+        _found("Go", "stdlib", "1.21.3", "1.21.8", **place),
+        _found("crates.io", "smallvec", "1.6.0", "1.6.1", **place),
+    )
+    for step in book.steps:
+        assert (step.upgrade, step.rollback) == ((), ())
+        assert step.notes[0] == "Found in /opt/app/gateway."
+    module, standard, crate = (step.notes[1] for step in book.steps)
+    assert "rebuild it with golang.org/x/net 0.17.0 or newer" in module
+    assert "rebuild it with Go 1.21.8 or newer" in standard
+    assert "rebuild it with smallvec 1.6.1 or newer" in crate

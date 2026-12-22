@@ -152,13 +152,15 @@ def test_package_with_shell_characters_is_rejected_untested(package, version):
         ("RubyGems", "aws-sdk-s3", "1.136.0.pre.beta"),
         ("Packagist", "symfony/http-kernel", "v5.4.21"),
         ("NuGet", "Microsoft.NETCore.App.Runtime.linux-x64", "8.0.0-rc.1+build"),
+        ("Go", "github.com/docker/docker", "20.10.24+incompatible"),
+        ("crates.io", "openssl-src", "111.25.0+1.1.1t"),
     ],
 )
 def test_names_of_each_ecosystem_are_accepted(ecosystem, package, version):
     assert is_safe_package(ecosystem, package, version)
 
 
-@pytest.mark.parametrize("ecosystem", ["RubyGems", "Packagist", "NuGet"])
+@pytest.mark.parametrize("ecosystem", ["RubyGems", "Packagist", "NuGet", "Go", "crates.io"])
 def test_ecosystems_without_a_test_image_say_so(ecosystem):
     """Their names pass, so the reason is the missing image, not the characters."""
     package = "guzzlehttp/guzzle" if ecosystem == "Packagist" else "rack"

@@ -48,6 +48,16 @@ NO_RANGE = (
     " Check the vendor's advisory for the fixed version, or look for a mitigation."
 )
 NO_MANAGER = "No commands are known for {ecosystem}: upgrade it to {version} as it was installed."
+# Packages compiled into a program (VUL-03): nothing on the server can upgrade them in place.
+COMPILED = (
+    "It is compiled into a program, so nothing on the server can upgrade it alone: install a newer"
+    " release of the program, or rebuild it with {package} {version} or newer."
+)
+COMPILED_GO = (
+    "It is Go's standard library, compiled into the program: install a newer release of the program,"
+    " or rebuild it with Go {version} or newer."
+)
+_COMPILED = frozenset({"Go", "crates.io"})
 # A malicious package is removed, never upgraded or rolled back to (#136).
 MALICIOUS_NOT_TESTED = "not tested: a malicious package is removed, not upgraded"
 REMOVE_NOTES = (
@@ -154,6 +164,8 @@ class RunbookWriter:
         if found.fix is not FixStatus.AVAILABLE or not found.fixed_version:
             return _with(base, notes=(NO_FIX,))
         manager = package_manager(found.ecosystem)
+        if found.ecosystem in _COMPILED:
+            return _with(base, notes=(*_place(found), _compiled(base)))
         if manager is None:
             note = NO_MANAGER.format(ecosystem=base.ecosystem, version=base.fixed_version)
             return _with(base, notes=(note,))
@@ -171,6 +183,18 @@ def _shown(found: ServerImpact, test: UpgradeTest) -> RunbookStep:
         found.fix,
         test,
     )
+
+
+def _place(found: ServerImpact) -> tuple[str, ...]:
+    if found.location and _PATH.fullmatch(found.location):
+        return (f"Found in {found.location}.",)
+    return ()
+
+
+def _compiled(base: RunbookStep) -> str:
+    standard = (base.ecosystem, base.package) == ("Go", "stdlib")
+    note = COMPILED_GO if standard else COMPILED
+    return note.format(package=base.package, version=base.fixed_version)
 
 
 def _package(found: ServerImpact) -> str:

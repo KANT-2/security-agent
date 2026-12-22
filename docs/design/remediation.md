@@ -176,6 +176,7 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 | PyPI | `python3 -m pip install '<패키지>==<버전>'` | `pip show` | 이전 버전으로 설치 | `pip uninstall` |
 | npm | `npm install '<패키지>@<버전>'` | `npm ls` | 이전 버전으로 설치 | `npm uninstall` |
 
+- Go와 crates.io의 패키지는 프로그램 안에 들어 있어 서버에서 따로 올릴 수 없다. 지시서에는 프로그램의 위치와 함께, 프로그램의 새 버전을 설치하거나 고친 버전으로 다시 빌드하라는 안내를 넣는다 (2026-12-22).
 - RubyGems, Packagist, NuGet(2026-12-20에 대조를 더함)은 아직 명령이 없다. 지시서에는 설치한 방법대로 고친 버전으로 올리라는 안내(`No commands are known for …`)만 들어간다. 모의 실행을 켜도 이미지가 없어 `확인 불가 (no test image for …)`다.
 - 어느 명령도 `-y`를 붙이지 않는다. 관리자가 함께 바뀌는 패키지를 보고 고른다.
 - 소스 이름과 origin은 정규식이 아니라 `awk`의 칸 비교로 찾는다. `libstdc++`의 `+`가 정규식 문자로 읽히지 않게 하기 위해서다.

@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java, Go, Rust 앱과 컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java 앱과 컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
 
 ## 하는 일
 
@@ -15,7 +15,7 @@
 | 구분 | 취약점 대조 대상 |
 |---|---|
 | 리눅스 배포판 | Debian, Ubuntu, RHEL, Rocky Linux, AlmaLinux, SUSE, openSUSE, Alpine |
-| 언어별 패키지 | Python, npm, Ruby(RubyGems), PHP(Composer), .NET(NuGet) |
+| 언어별 패키지 | Python, npm, Ruby(RubyGems), PHP(Composer), .NET(NuGet), Go와 Rust(실행 파일에 적힌 목록) |
 
 ## 안전 원칙
 
@@ -137,7 +137,7 @@ vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 vuln-agent server test web1
 
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
-# 설치된 배포판 패키지와 Python, npm, Ruby, PHP, .NET 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
+# 설치된 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
 # Ubuntu, RHEL, Rocky Linux, AlmaLinux, SLES, openSUSE, Alpine. 배포판 밖 저장소의 패키지,
 # /opt와 /usr/local의 프로그램, 컨테이너는 대조하지 않고 "Not checked"에 보입니다.
 vuln-agent scan web1
