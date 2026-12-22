@@ -9,7 +9,14 @@ from agent.advisories.affected_range import AffectedRange
 from agent.advisories.nvd_matcher import NVD, NvdMatcher
 from agent.ecosystems import Ecosystem, get_ecosystem
 from agent.packages import CONTAINER, PROGRAM, UNMANAGED, Inventory, OutsidePackage, Package
-from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
+from agent.results import (
+    Finding,
+    FixStatus,
+    ServerReport,
+    Unknown,
+    UnknownReason,
+    highest_severity,
+)
 
 # Maven names are groupId:artifactId. A jar known only by its file name is named by its artifactId
 # alone, and its groupId is looked up in the data (JavaCollector, decided 2026-12-22).
@@ -287,6 +294,7 @@ def _findings(
                 fixed,
                 package.location,
                 any(entry.malicious for entry in entries),
+                highest_severity(entry.severity for entry in entries),
             )
         )
     return findings

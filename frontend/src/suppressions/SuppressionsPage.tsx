@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InForceList } from './InForceList'
+import { LoweredList } from './LoweredList'
 import { OpenResultList } from './OpenResultList'
 
 /**
- * Hiding results from the alerts until a date, for administrators (AGT-04). What is hidden now
+ * Hiding results from the alerts until a date, or lowering their severity, for administrators (AGT-04). What is hidden now
  * comes first, with why, until when and by whom, so it is always seen that something is hidden.
  * The decisions go through the administrators' API, and the model has no part in them.
  *
@@ -13,8 +14,8 @@ import { OpenResultList } from './OpenResultList'
  */
 export function SuppressionsPage() {
   const { t } = useTranslation()
-  const [said, setSaid] = useState<{ list: 'inForce' | 'open'; text: string } | null>(null)
-  const notice = (list: 'inForce' | 'open') => (said?.list === list ? said.text : null)
+  const [said, setSaid] = useState<{ list: 'inForce' | 'lowered' | 'open'; text: string } | null>(null)
+  const notice = (list: 'inForce' | 'lowered' | 'open') => (said?.list === list ? said.text : null)
   return (
     <div className="page">
       <div className="page-head">
@@ -22,6 +23,7 @@ export function SuppressionsPage() {
         <p className="page-lead">{t('suppressions.lead')}</p>
       </div>
       <InForceList notice={notice('inForce')} onDecided={(text) => setSaid({ list: 'inForce', text })} />
+      <LoweredList notice={notice('lowered')} onDecided={(text) => setSaid({ list: 'lowered', text })} />
       <OpenResultList notice={notice('open')} onDecided={(text) => setSaid({ list: 'open', text })} />
     </div>
   )

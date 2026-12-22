@@ -164,12 +164,14 @@ class Scanner:
         return self.with_suppressed(report)
 
     def with_suppressed(self, report: ServerReport) -> ServerReport:
-        """Add which of the report's results are suppressed. No verdict changes (AGT-04)."""
+        """Add which of the report's results are suppressed, and lower the severities that
+        administrators lowered. No verdict changes (AGT-04)."""
         if self.suppressions is None or report.status is not Status.VULNERABLE:
             return report
         results = (*report.findings, *report.check_results)
         notes = self.suppressions.notes_for(report.server)
-        return replace(report, suppressed=tuple(n for n in notes if any(map(n.covers, results))))
+        report = replace(report, suppressed=tuple(n for n in notes if any(map(n.covers, results))))
+        return self.suppressions.with_lowered(report)
 
     async def _trusted_or_new(self, server: Server) -> Snapshot:
         latest = self.snapshots.latest(server.name)

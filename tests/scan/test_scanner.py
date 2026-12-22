@@ -153,6 +153,7 @@ def test_reports_people_ask_for_tell_what_is_suppressed(scanner):
     gone = SuppressedResult("advisory", "CVE-2", until, "Accepted risk", "jina")
     scanner.suppressions = create_autospec(SuppressionStore, instance=True)
     scanner.suppressions.notes_for.side_effect = {"web1": [cve, gone, ports], "db1": []}.get
+    scanner.suppressions.with_lowered.side_effect = lambda report: report
     scanner.evaluator.matcher.match.side_effect = lambda server, found: ServerReport(
         server, (Finding(server, "CVE-1", "Debian:12", "openssh", "1", FixStatus.NONE),)
     )

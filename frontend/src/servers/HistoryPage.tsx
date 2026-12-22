@@ -125,12 +125,13 @@ function SuppressionEvent({ event }: { event: HistorySuppression }) {
     <li className="history-item">
       <p className="history-head">
         <time dateTime={event.at}>{formatTime(event.at, i18n.language)}</time>
-        <strong>{t(`history.suppression.${event.event}`)}</strong>
+        <strong>{t(`history.${event.severity ? 'lowering' : 'suppression'}.${event.event}`)}</strong>
         <code>{event.target}</code>
         {event.login && <span>{event.login}</span>}
       </p>
       {event.event === 'made' && (
         <p className="history-note">
+          {event.severity && <>{t('history.lowering.to', { severity: t(`severity.${event.severity}`) })} </>}
           {t('history.suppression.until', { until: formatTime(event.until, i18n.language) })}{' '}
           {t('result.suppressedReason', { reason: event.reason })}
         </p>

@@ -169,6 +169,7 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
                     malicious=impact.malicious,
                     fixable=impact.fixable,
                     suppressed=all(found.suppressed for found in impact.servers),
+                    severity=impact.severity,
                 )
                 for impact in impacts
             ],

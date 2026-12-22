@@ -8,7 +8,7 @@ import { RunbookPage } from './RunbookPage'
 const UPGRADE: RunbookCommandView = { position: 0, kind: 'upgrade', text: 'sudo -n apt-get update', held: null, latest: null }
 const ROLLBACK: RunbookCommandView = { position: 1, kind: 'rollback', text: 'sudo apt-get install BINARY_PACKAGE=1', held: 'fill_in', latest: null }
 const LIST: RunbookList = {
-  vulnerabilities: [{ advisory_id: 'CVE-2026-1', records: ['DSA-1-1'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false }],
+  vulnerabilities: [{ advisory_id: 'CVE-2026-1', records: ['DSA-1-1'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false, severity: 'high' }],
   unsettled: null,
 }
 const EFFECT: RunbookView['steps'][number]['effect'] = {

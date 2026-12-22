@@ -10,6 +10,8 @@ from agent.results import Unknown
 def format_impact(impact: Impact) -> str:
     """Every affected server by its registered name, never its address (SEC-04)."""
     kind = "malicious package" if impact.malicious else "vulnerability"
+    if impact.severity is not None:
+        kind += f", {impact.severity}"
     fixable = "a fixed version is available" if impact.fixable else "no fixed version yet"
     lines = [
         f"{impact.advisory_id} ({kind}): {impact.server_count} server(s), {fixable}",

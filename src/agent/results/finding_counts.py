@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 
 from agent.results.finding import Finding
 from agent.results.fix_status import FixStatus
+from agent.results.severity import Severity, severity_rank
 
 MALICIOUS = "malicious packages"
 FIX_KINDS = {
@@ -35,8 +36,9 @@ CUT_NOTE = "not shown; the totals above count them"
 
 
 def finding_rank(finding: Finding) -> int:
-    """Where a finding goes in a list: malicious packages first, then by how it can be fixed."""
-    return 0 if finding.malicious else RANKS[finding.fix]
+    """Where a finding goes in a list: malicious packages first, then by how it can be fixed, then
+    by severity (#39)."""
+    return 0 if finding.malicious else RANKS[finding.fix] * 10 + severity_rank(finding.severity)
 
 
 def finding_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
@@ -49,6 +51,19 @@ def finding_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
         for kind in (MALICIOUS, *FIX_KINDS.values())
         if counted[kind] or kind in ALWAYS
     ]
+
+
+def severity_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
+    """How many vulnerabilities of each severity, critical first, and how many are not rated.
+
+    Empty when none is rated. Malicious packages have no severity and are not counted.
+    """
+    counted = Counter(f.severity for f in findings if not f.malicious)
+    if not any(counted[severity] for severity in Severity):
+        return []
+    totals = [(str(severity), counted[severity]) for severity in reversed(Severity)]
+    totals.append(("not rated", counted[None]))
+    return [(name, count) for name, count in totals if count]
 
 
 def fixable_groups(findings: Iterable[Finding]) -> list[str]:

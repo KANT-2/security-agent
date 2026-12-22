@@ -1,29 +1,32 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { postEmpty, type SuppressionSummary } from '../api/client'
+import { type LoweringSummary, postEmpty, type SuppressionSummary } from '../api/client'
+import { SeverityTag } from '../chat/SeverityTag'
 import { formatDate, SUPPRESSION_LISTS } from './suppressionLists'
 
 interface Props {
-  suppression: SuppressionSummary
+  suppression: SuppressionSummary | LoweringSummary
   onDecided: (notice: string) => void
 }
 
-/** One hidden result: where, why, until when and by whom, and ending it before its date. */
+/** One hidden result or lowered severity: where, why, until when and by whom, and ending it before its date. */
 export function InForceRow({ suppression, onDecided }: Props) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { id, kind, target, servers } = suppression
+  const lowered = 'severity' in suppression ? suppression : null
+  const words = lowered ? 'suppressions.lowered' : 'suppressions.inForce'
 
   async function revoke() {
-    if (!window.confirm(t('suppressions.inForce.confirmRevoke', { target, servers: servers.join(', ') }))) return
+    if (!window.confirm(t(`${words}.confirmRevoke`, { target, servers: servers.join(', ') }))) return
     setSaving(true)
     setError(null)
     try {
       await postEmpty(`/api/suppressions/${id}/revoke`)
-      onDecided(t('suppressions.inForce.revoked', { target }))
+      onDecided(t(`${words}.revoked`, { target }))
       await client.invalidateQueries({ queryKey: SUPPRESSION_LISTS })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -43,13 +46,21 @@ export function InForceRow({ suppression, onDecided }: Props) {
           type="button"
           className="button"
           disabled={saving}
-          aria-label={t('suppressions.inForce.revokeOf', { target })}
+          aria-label={t(`${words}.revokeOf`, { target })}
           onClick={() => void revoke()}
         >
-          {t('suppressions.inForce.revoke')}
+          {t(`${words}.revoke`)}
         </button>
       </div>
       <dl className="classification-facts">
+        {lowered && (
+          <div>
+            <dt>{t('severity.title')}</dt>
+            <dd>
+              <SeverityTag severity={lowered.severity} loweredFrom={lowered.lowered_from} />
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{t('suppressions.servers')}</dt>
           <dd>{servers.join(', ')}</dd>
@@ -63,13 +74,13 @@ export function InForceRow({ suppression, onDecided }: Props) {
           <dd>{formatDate(suppression.expires_at, i18n.language)}</dd>
         </div>
         <div>
-          <dt>{t('suppressions.inForce.by')}</dt>
+          <dt>{t(`${words}.by`)}</dt>
           <dd>{t('suppressions.inForce.byAt', { login: suppression.created_by, at: formatDate(suppression.created_at, i18n.language) })}</dd>
         </div>
       </dl>
       {error && (
         <p role="alert" className="page-error">
-          {t('suppressions.inForce.revokeFailed', { reason: error })}
+          {t(`${words}.revokeFailed`, { reason: error })}
         </p>
       )}
     </li>

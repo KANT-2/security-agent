@@ -1,13 +1,13 @@
 ---
 name: scan-results
-description: Where scheduled scan results and new-vulnerability classifications arrive, what alerts carry, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, how an administrator hides one result from the alerts until a date, and how an administrator sets up email, Slack and webhook channels.
+description: Where scheduled scan results and new-vulnerability classifications arrive, what alerts carry, how a user turns receiving them on or off on the settings page, why scheduled scans stop when nobody receives them, how an administrator hides one result from the alerts or lowers its severity until a date, and how an administrator sets up email, Slack and webhook channels.
 ---
 
 # Receiving scan results and alerts
 
 This guide says where the results of scheduled scans go and who decides it. You cannot turn
-receiving results on or off, hide a result, change channels or run a scan for the schedule, and this guide
-gives you no way to. Each user changes their own choice on the web screen, and an administrator
+receiving results on or off, hide a result, lower a severity, change channels or run a scan for the
+schedule, and this guide gives you no way to. Each user changes their own choice on the web screen, and an administrator
 sets the channels in the agent's settings file. Never ask for or repeat a webhook address, an
 email password or any other secret in the conversation: the administrator types them into the
 settings file only. If someone pastes one here, tell them not to, and to replace it, since it may
@@ -135,6 +135,22 @@ results posted and the alerts for up to 90 days. Other users do not see the page
   **무시 취소** ends it early.
 - Once it ended, the next scheduled scan tells the result once more if the problem is still there.
 - Say what is wrong and how to fix it first. Hiding a result does not make the server safer.
+
+## Lower the severity of a vulnerability (administrators)
+
+Severities come from the vulnerability data: code reads them, and you never decide one. A
+vulnerability the data does not rate has none, which does not mean it is low.
+
+1. Open **결과 무시** in the sidebar and find the vulnerability under **무시할 수 있는 결과**.
+2. Open **심각도 낮추기**, pick the servers and **낮출 심각도**, and give the **사유** and the
+   **기간(일)**, up to 90 days.
+3. Press **낮추기**.
+
+- It is still told and still listed, only later in the list, and the report says what it was
+  lowered from. No verdict changes.
+- **심각도를 낮춘 취약점** shows what is lowered now. **되돌리기** ends it early. It also stops
+  applying when the data rates the vulnerability higher than the administrator saw.
+- Malicious packages, checks and what is not rated cannot be lowered.
 
 ## Alert channels (administrators)
 

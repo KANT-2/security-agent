@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { OpenResultSummary, SuppressionSummary } from '../api/client'
+import type { LoweringSummary, OpenResultSummary, SuppressionSummary } from '../api/client'
 import { ChatApp } from '../chat/ChatApp'
 import { RESULT_PAGE } from './OpenResultList'
 import { SuppressionsPage } from './SuppressionsPage'
@@ -18,9 +18,9 @@ const HIDDEN: SuppressionSummary = {
   created_at: '2026-12-20T05:00:00Z',
   expires_at: '2027-01-19T05:00:00Z',
 }
-const OPEN: OpenResultSummary = { kind: 'advisory', target: 'CVE-2026-2', malicious: false, packages: ['openssl'], servers: ['db1', 'web1'] }
-const EVIL: OpenResultSummary = { ...OPEN, target: 'MAL-2026-1', malicious: true, packages: ['evil'], servers: ['web1'] }
-const CHECK: OpenResultSummary = { ...OPEN, kind: 'check', target: 'telnet', packages: [], servers: ['db1'] }
+const OPEN: OpenResultSummary = { kind: 'advisory', target: 'CVE-2026-2', malicious: false, packages: ['openssl'], servers: ['db1', 'web1'], severity: 'high', lowerable: ['db1', 'web1'] }
+const EVIL: OpenResultSummary = { ...OPEN, target: 'MAL-2026-1', malicious: true, packages: ['evil'], servers: ['web1'], severity: null, lowerable: [] }
+const CHECK: OpenResultSummary = { ...OPEN, kind: 'check', target: 'telnet', packages: [], servers: ['db1'], severity: null, lowerable: [] }
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status })
@@ -30,10 +30,23 @@ function json(data: unknown, status = 200) {
 function serve({ hidden = [HIDDEN], open = [EVIL, OPEN, CHECK], refuse }: { hidden?: SuppressionSummary[]; open?: OpenResultSummary[]; refuse?: Response } = {}) {
   let made = hidden
   let left = open
+  let lowered: LoweringSummary[] = []
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (path === '/api/suppressions/open-results') return json(left)
     if (path === '/api/suppressions' && method === 'GET') return json(made)
+    if (path === '/api/suppressions/lowered' && method === 'GET') return json(lowered)
+    if (path === '/api/suppressions/lowered') {
+      if (refuse) return refuse
+      const { target, servers, reason, severity, lowered_from } = JSON.parse(String(init?.body))
+      const added = { ...HIDDEN, id: 9, target, servers, reason, severity, lowered_from }
+      lowered = [added]
+      return json(added, 201)
+    }
+    if (path === '/api/suppressions/9/revoke') {
+      lowered = []
+      return new Response(null, { status: 204 })
+    }
     if (path === '/api/suppressions') {
       if (refuse) return refuse
       const { kind, target, servers, reason } = JSON.parse(String(init?.body))
@@ -196,4 +209,39 @@ it('opens from the sidebar for administrators only', async () => {
   await userEvent.click(await screen.findByRole('button', { name: '결과 무시' }))
   expect(await screen.findByRole('heading', { name: '결과 무시', level: 1 })).toBeInTheDocument()
   expect(window.location.hash).toBe('#/suppressions')
+})
+
+it('lowers a severity only downwards, on the servers picked, and gives it back', async () => {
+  const fetch = serve()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  show(<SuppressionsPage />)
+  const user = userEvent.setup()
+  const result = await open('CVE-2026-2')
+  expect(result).toHaveTextContent('높음')
+  await user.click(within(result).getByText('심각도 낮추기'))
+  const to = within(result).getByLabelText('낮출 심각도')
+  expect(within(to).getAllByRole('option').map((each) => each.textContent)).toEqual(['보통', '낮음'])
+  await user.selectOptions(to, '낮음')
+  await user.type(within(result).getByLabelText('사유'), 'Not reachable')
+  const submit = within(result).getByRole('button', { name: '낮추기' })
+  expect(submit).toBeDisabled()
+  await user.click(within(result).getByLabelText('web1'))
+  await user.click(submit)
+  const lowered = await row('심각도를 낮춘 취약점', 'CVE-2026-2')
+  expect(lowered).toHaveTextContent('낮음 (관리자가 높음에서 낮춤)')
+  expect(sent(fetch)).toEqual([
+    [
+      '/api/suppressions/lowered',
+      { severity: 'low', lowered_from: 'high', target: 'CVE-2026-2', servers: ['web1'], reason: 'Not reachable', days: 30 },
+    ],
+  ])
+  await user.click(within(lowered).getByRole('button', { name: 'CVE-2026-2 심각도 되돌리기' }))
+  expect(await screen.findByText('CVE-2026-2 심각도를 원래대로 되돌렸습니다.')).toBeInTheDocument()
+})
+
+it('does not offer to lower what is not rated, malicious or a check', async () => {
+  serve()
+  show(<SuppressionsPage />)
+  expect(await open('MAL-2026-1')).not.toHaveTextContent('심각도')
+  expect(await open('telnet')).not.toHaveTextContent('심각도')
 })

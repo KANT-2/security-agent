@@ -11,7 +11,7 @@ from agent.packages import Inventory, Package
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.remediation import Impact, ImpactAnalyzer, Restart, ServiceState
 from agent.remediation.kernel_release import newer_kernels
-from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
+from agent.results import Finding, FixStatus, ServerReport, Severity, Unknown, UnknownReason
 from agent.scan import ReportStore, Suppression, SuppressionStore, SuppressionTarget
 from agent.servers import Server, ServerStore
 from agent.snapshots import Snapshot, SnapshotStore
@@ -246,6 +246,20 @@ def test_order_counts_servers_not_findings(stores):
     assert [(i.advisory_id, i.server_count) for i in impacts] == [(SSH_CVE, 3), ("CVE-K", 1)]
 
 
+def test_the_more_severe_comes_before_the_more_widespread(stores):
+    """#39: the highest severity on any server counts. Fixable ones still come first."""
+    rare = Finding("web1", "CVE-R", DEBIAN, "xz", "1", FixStatus.AVAILABLE, "2")
+    worst = replace(rare, advisory_id="CVE-W", fix=FixStatus.NONE, severity=Severity.CRITICAL)
+    _scan(stores, "web1", replace(rare, severity=Severity.HIGH), worst, _openssh("web1", "1:9"))
+    _scan(stores, "web2", _openssh("web2", "1:9"))
+    impacts = ImpactAnalyzer(*stores).analyze()
+    assert [(i.advisory_id, i.severity) for i in impacts] == [
+        ("CVE-R", Severity.HIGH),
+        (SSH_CVE, None),
+        ("CVE-W", Severity.CRITICAL),
+    ]
+
+
 def test_malicious_packages_come_first(stores):
     """They have no fixed version, yet come before any fixable vulnerability (VUL-05)."""
     bad = Finding("web1", "MAL-2024-1", "npm", "evil", "1.0.0", FixStatus.NONE, None, "/srv")
@@ -312,6 +326,7 @@ def test_suppressed_vulnerabilities_stay_and_are_marked(stores):
     )
     suppressions = create_autospec(SuppressionStore, instance=True)
     suppressions.active_for.side_effect = lambda s: [suppression] if s == "web1" else []
+    suppressions.with_lowered.side_effect = lambda report: report
     [impact] = _analyze(stores, suppressions).values()
     assert [(s.server, s.suppressed) for s in impact.servers] == [("web1", True), ("web2", False)]
 

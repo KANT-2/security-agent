@@ -14,6 +14,7 @@ from agent.results import (
     finding_totals,
     fixable_groups,
     one_line,
+    severity_totals,
 )
 
 # The most lines one part of an alert lists. The rest is counted, so the first scan of many
@@ -96,7 +97,9 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
     body = "\n\n".join(f"{heading}:\n{_listed(lines, what)}" for heading, lines, what in told)
     if findings:
         totals = ", ".join(f"{kind}: {count}" for kind, count in finding_totals(findings))
-        body = f"Findings: {len(findings)}, {FINDING_UNIT} ({totals})\n\n{body}"
+        rated = ", ".join(f"{name}: {count}" for name, count in severity_totals(findings))
+        severity = f"\nSeverity: {rated}" if rated else ""
+        body = f"Findings: {len(findings)}, {FINDING_UNIT} ({totals}){severity}\n\n{body}"
     return Notification(title, body)
 
 
@@ -122,9 +125,10 @@ def told_reports(new_reports: Iterable[ServerReport]) -> list[ServerReport]:
 
 def _finding(finding: Finding) -> str:
     place = f" in {finding.location}" if finding.location else ""
+    severity = f", {finding.severity_text}" if finding.severity else ""
     line = (
         f"{finding.server}: {finding.ecosystem}/{finding.package} {finding.version}"
-        f"{place} ({finding.advisory_id})"
+        f"{place} ({finding.advisory_id}{severity})"
     )
     if finding.malicious:
         return line

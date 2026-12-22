@@ -12,11 +12,13 @@ from agent.advisories.nvd_feed import read_records
 from agent.advisories.nvd_feed_file import NvdFeedFile
 from agent.advisories.nvd_node import NvdNode
 from agent.advisories.nvd_record import NvdRecord
+from agent.results import Severity
 
 # How long a write waits for another process that is writing.
 LOCK_TIMEOUT_SECONDS = 120.0
-# What the kept records hold. Data kept in another format is downloaded in full again.
-FORMAT = 1
+# What the kept records hold. 2: their severity (#39). Data kept in another format is downloaded
+# in full again.
+FORMAT = 2
 
 _SCHEMA = (
     (
@@ -182,6 +184,7 @@ def _data(record: NvdRecord) -> str:
         {
             "published": record.published,
             "description": record.description,
+            "severity": record.severity,
             "configurations": [
                 [
                     c.operator,
@@ -235,6 +238,8 @@ def _record(record: str, last_modified: str, data: str) -> NvdRecord:
             )
             for operator, negate, nodes in fields["configurations"]
         ),
+        # Data kept in the earlier format has none until it is downloaded again.
+        severity=Severity(fields["severity"]) if fields.get("severity") else None,
     )
 
 

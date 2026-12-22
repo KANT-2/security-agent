@@ -158,3 +158,18 @@ it('leads from a vulnerability to its runbook only where results are stored (#20
   show({ findings }, true)
   expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#/fix/web1/CVE-2', '#/fix/web1/CVE-1'])
 })
+
+it('puts the more severe first and says what an administrator lowered (#39)', () => {
+  show({
+    findings: [
+      { ...finding(1, 'aaa', 'none'), severity: 'low', lowered_from: 'high' },
+      { ...finding(2, 'bbb', 'none'), severity: 'critical' },
+      finding(3, 'ccc', 'none'),
+    ],
+  })
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Debian:13/bbb 1 CVE-2 · 매우 높음 · 아직 고친 버전 없음',
+    'Debian:13/ccc 1 CVE-3 · 아직 고친 버전 없음',
+    'Debian:13/aaa 1 CVE-1 · 낮음 (관리자가 높음에서 낮춤) · 아직 고친 버전 없음',
+  ])
+})

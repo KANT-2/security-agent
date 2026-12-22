@@ -11,7 +11,7 @@ from agent.remediation.package_services import is_kernel, is_library, services_o
 from agent.remediation.restart import Restart
 from agent.remediation.server_impact import ServerImpact
 from agent.remediation.service_state import ServiceState
-from agent.results import Finding, Unknown, UnknownReason
+from agent.results import Finding, ServerReport, Unknown, UnknownReason, severity_rank
 from agent.scan import OpenFinding, ReportStore, SuppressionStore, SuppressionTarget
 from agent.snapshots import Snapshot, SnapshotStore
 
@@ -59,10 +59,10 @@ class ImpactAnalyzer:
     def analyze(self, server: str | None = None) -> list[Impact]:
         """The impact of every unresolved finding, of one server or all of them.
 
-        Malicious packages come first (VUL-05), then fixable vulnerabilities, then those on more
-        servers.
+        Malicious packages come first (VUL-05), then fixable vulnerabilities, then the most
+        severe, then those on more servers.
         """
-        found = self.reports.open_findings(server)
+        found = self._lowered(self.reports.open_findings(server))
         servers = sorted({f.finding.server for f in found})
         snapshots = {name: self.snapshots.latest(name) for name in servers}
         suppressed = {name: self._suppressed(name) for name in servers}
@@ -97,7 +97,13 @@ class ImpactAnalyzer:
         ]
         return sorted(
             impacts,
-            key=lambda i: (not i.malicious, not i.fixable, -i.server_count, i.advisory_id),
+            key=lambda i: (
+                not i.malicious,
+                not i.fixable,
+                severity_rank(i.severity),
+                -i.server_count,
+                i.advisory_id,
+            ),
         )
 
     def _vulnerability(self, finding: Finding) -> str:
@@ -114,6 +120,19 @@ class ImpactAnalyzer:
                 cves = {a for a in advisory.aliases if a.startswith("CVE-")}
                 return cves.pop() if len(cves) == 1 else finding.advisory_id
         return finding.advisory_id
+
+    def _lowered(self, found: list[OpenFinding]) -> list[OpenFinding]:
+        """The findings with the severities administrators lowered on their servers (AGT-04)."""
+        if self.suppressions is None:
+            return found
+        by_server: dict[str, list[Finding]] = defaultdict(list)
+        for item in found:
+            by_server[item.finding.server].append(item.finding)
+        lowered = {
+            name: iter(self.suppressions.with_lowered(ServerReport(name, tuple(findings))).findings)
+            for name, findings in by_server.items()
+        }
+        return [replace(item, finding=next(lowered[item.finding.server])) for item in found]
 
     def _suppressed(self, server: str) -> set[str]:
         if self.suppressions is None:
@@ -154,6 +173,7 @@ def _server_impact(
         advisory_id=finding.advisory_id,
         found_at=item.collected_at,
         suppressed=suppressed,
+        severity=finding.severity,
     )
     if snapshot is None:
         unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED, "no snapshot since registered")

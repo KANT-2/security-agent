@@ -110,6 +110,8 @@ class ScheduledScan:
     async def _posted(self, reports: Sequence[ServerReport]) -> list[ServerReport]:
         """What is new in the reports, once it is posted in the chat."""
         new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]
+        if self.suppressions is not None:
+            new = [self.suppressions.with_lowered(report) for report in new]
         if build_alert(new) is not None and self.chat is not None:
             await self.chat.deliver(told_reports(new))
         return new
