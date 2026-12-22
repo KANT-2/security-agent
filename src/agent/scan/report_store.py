@@ -6,6 +6,8 @@ import psycopg
 
 from agent.results import (
     CheckResult,
+    Exposure,
+    ExposureKind,
     Finding,
     FixStatus,
     ServerReport,
@@ -119,7 +121,8 @@ class ReportStore:
         with self.database.transaction() as connection:
             rows = connection.execute(
                 "SELECT f.server, f.advisory_id, f.ecosystem, f.package, f.version, f.fix,"
-                " f.fixed_version, f.location, f.malicious, f.severity, f.collected_at"
+                " f.fixed_version, f.location, f.malicious, f.severity, f.exposure,"
+                " f.exposure_names, f.collected_at"
                 " FROM findings f JOIN servers v ON v.name = f.server"
                 " WHERE f.resolved_at IS NULL AND f.last_seen >= v.registered_at"
                 " AND (%s::text IS NULL OR f.server = %s)"
@@ -135,10 +138,11 @@ class ReportStore:
                     location or None,
                     malicious,
                     Severity(severity) if severity else None,
+                    exposure=Exposure(ExposureKind(exposure), tuple(names)) if exposure else None,
                 ),
                 at,
             )
-            for *head, fix, fixed, location, malicious, severity, at in rows
+            for *head, fix, fixed, location, malicious, severity, exposure, names, at in rows
         ]
 
     def open_report(self, server: str) -> tuple[ServerReport, datetime] | None:
@@ -318,12 +322,14 @@ def _save_finding(connection: psycopg.Connection, finding: Finding, report: Serv
         finding.malicious,
         # As the data rates it: lowering ends, and is applied when results are shown (AGT-04).
         finding.lowered_from or finding.severity,
+        finding.exposure.kind if finding.exposure else None,
+        list(finding.exposure.names) if finding.exposure else None,
         report.collected_at,
     )
     key = (report.server, *_finding_key(finding))
     updated = connection.execute(
         "UPDATE findings SET version = %s, fix = %s, fixed_version = %s, malicious = %s,"
-        " severity = %s, collected_at = %s, last_seen = clock_timestamp()"
+        " severity = %s, exposure = %s, exposure_names = %s, collected_at = %s, last_seen = clock_timestamp()"
         " WHERE server = %s AND advisory_id = %s AND ecosystem = %s AND package = %s"
         " AND location = %s AND resolved_at IS NULL",
         (*values, *key),
@@ -331,8 +337,8 @@ def _save_finding(connection: psycopg.Connection, finding: Finding, report: Serv
     if updated.rowcount == 0:
         connection.execute(
             "INSERT INTO findings (version, fix, fixed_version, malicious, severity,"
-            " collected_at, server, advisory_id, ecosystem, package, location)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " exposure, exposure_names, collected_at, server, advisory_id, ecosystem, package, location)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (*values, *key),
         )
 

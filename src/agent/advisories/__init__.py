@@ -11,6 +11,10 @@ from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.advisory_updater import AdvisoryUpdater
 from agent.advisories.affected_range import AffectedRange
 from agent.advisories.cpe import Cpe
+from agent.advisories.kernel_cve_client import KernelCveClient
+from agent.advisories.kernel_cve_store import KernelCveStore
+from agent.advisories.kernel_cve_updater import KernelCveUpdater
+from agent.advisories.kernel_modules import modules_of
 from agent.advisories.kev_client import KevClient
 from agent.advisories.kev_store import KevStore
 from agent.advisories.nvd_advisory import nvd_advisory
@@ -37,6 +41,9 @@ __all__ = [
     "AdvisoryUpdater",
     "AffectedRange",
     "Cpe",
+    "KernelCveClient",
+    "KernelCveStore",
+    "KernelCveUpdater",
     "KevClient",
     "KevStore",
     "NvdClient",
@@ -50,6 +57,7 @@ __all__ = [
     "NvdStore",
     "NvdUpdater",
     "OsvClient",
+    "modules_of",
     "nvd_advisory",
     "nvd_product",
 ]

@@ -1,4 +1,4 @@
-from agent.access import Target, commands
+from agent.access import CommandResult, Target, commands
 from agent.access.commands import SERVICE_NAME
 from agent.probes.fact_spec import FactSpec, Value
 from agent.probes.fact_type import FactType
@@ -7,6 +7,9 @@ from agent.results import UnknownError, UnknownReason
 
 # What the service probe reads, and the shape of each.
 SERVICE_STATES = {"exists": FactType.BOOLEAN, "running": FactType.BOOLEAN}
+
+# The key that lists every service that runs, for no service in particular.
+ALL_RUNNING = "all_running"
 
 # How `systemctl is-active` says a service runs, or does not. Starting and stopping count as
 # running: the service's processes are there.
@@ -32,8 +35,11 @@ class ServiceProbe(Probe):
     async def read(self, target: Target, spec: FactSpec) -> Value:
         """Read the service named in `spec.subject`. `spec.key` is exists or running.
 
-        For systemd and OpenRC. A service that is not there does not run.
+        For systemd and OpenRC. A service that is not there does not run. The key all_running names
+        no service: it lists those that are active, for systemd alone.
         """
+        if spec.key == ALL_RUNNING:
+            return _running(await target.session.run(commands.running_services()), spec)
         if spec.key not in SERVICE_STATES:
             raise UnknownError(spec.name, UnknownReason.COLLECTION_FAILED, "not a service state")
         if not SERVICE_NAME.fullmatch(spec.subject):
@@ -45,6 +51,27 @@ class ServiceProbe(Probe):
             )
         exists, running = _state(result.stdout, spec)
         return exists if spec.key == "exists" else running
+
+
+def _running(result: CommandResult, spec: FactSpec) -> tuple[str, ...]:
+    """The names without their kind and without what follows @, as a package names its service: the
+    postgresql of postgresql@15-main.service. A socket counts, as it starts its service."""
+    if result.exit_code != 0:
+        raise UnknownError(
+            spec.name, UnknownReason.COLLECTION_FAILED, "systemd did not list its services"
+        )
+    names = set()
+    for line in result.stdout.splitlines():
+        name = line.split()[0].rpartition(".")[0].partition("@")[0] if line.strip() else ""
+        # Names of devices are written with escapes: no program of a package has one.
+        if "\\" in name or not line.strip():
+            continue
+        if not SERVICE_NAME.fullmatch(name):
+            raise UnknownError(
+                spec.name, UnknownReason.COLLECTION_FAILED, "a service has an unusual name"
+            )
+        names.add(name)
+    return tuple(sorted(names))
 
 
 def _state(output: str, spec: FactSpec) -> tuple[bool, bool]:

@@ -1926,11 +1926,32 @@ export interface components {
             octal: string[];
         };
         /**
+         * Exposure
+         * @description Whether what a vulnerability is in runs on the server, and the modules or services it is in.
+         *
+         *     Made by code from the snapshot alone (AGT-03). It says where to look first and changes no
+         *     verdict: the kernel can load a module that is not loaded, and a stopped service can be started
+         *     (#99).
+         */
+        Exposure: {
+            kind: components["schemas"]["ExposureKind"];
+            /** Names */
+            names: string[];
+        };
+        /**
+         * ExposureKind
+         * @description Whether what a vulnerability is in runs on the server, by the snapshot (#99).
+         * @enum {string}
+         */
+        ExposureKind: "module loaded" | "module not loaded" | "module blocked" | "service running" | "service stopped";
+        /**
          * Finding
          * @description One known vulnerability, or malicious package, on one server.
          *
          *     `severity` is how the data rates it, or None if it does not (#39). When an administrator
          *     lowered it on the server, it is the lowered one and `lowered_from` the data's (AGT-04).
+         *
+         *     `exposure` is whether what it is in runs on the server, or None if that is not known (#99).
          */
         Finding: {
             /** Server */
@@ -1955,6 +1976,7 @@ export interface components {
             malicious: boolean;
             severity?: components["schemas"]["Severity"] | null;
             lowered_from?: components["schemas"]["Severity"] | null;
+            exposure?: components["schemas"]["Exposure"] | null;
         };
         /**
          * FixStatus
@@ -2573,6 +2595,7 @@ export interface components {
             /** Suppressed */
             suppressed: boolean;
             severity: components["schemas"]["Severity"] | null;
+            exposure: components["schemas"]["Exposure"] | null;
         };
         /**
          * RunbookView

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from agent.remediation.restart import Restart
 from agent.remediation.service_state import ServiceState
-from agent.results import FixStatus, Severity, Unknown
+from agent.results import Exposure, FixStatus, Severity, Unknown
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ class ServerImpact:
     - `suppressed`: an administrator suppressed the advisory on this server (AGT-04). It still
       counts; screens show it apart.
     - `severity`: how bad the data says it is, or what an administrator lowered it to here (#39).
+    - `exposure`: whether what it is in runs there, when it was last judged (#99).
     """
 
     server: str
@@ -42,3 +43,4 @@ class ServerImpact:
     reboot_pending: bool | None = None
     suppressed: bool = False
     severity: Severity | None = None
+    exposure: Exposure | None = None

@@ -152,6 +152,13 @@ vulnerability the data does not rate has none, which does not mean it is low.
   applying when the data rates the vulnerability higher than the administrator saw.
 - Malicious packages, checks and what is not rated cannot be lowered.
 
+## Whether what a vulnerability is in runs
+
+A result says, where code can tell, whether the kernel module or the service a vulnerability is in
+runs on the server. It is there to look at what runs first. Never call a server safe for it: a
+module that is not loaded can still be loaded by the kernel, and a stopped service can be started.
+Where nothing is said, it is not known.
+
 ## Alert channels (administrators)
 
 Email, Slack and webhook alerts are set by an administrator on the computer the agent runs on, in

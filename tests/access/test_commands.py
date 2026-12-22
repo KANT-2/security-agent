@@ -54,6 +54,7 @@ REVIEWED = {
     "tomcat_files": "sh",
     "nginx_files": "sh",
     "service_status": "sh",
+    "running_services": "systemctl",
     "kernel_setting": "env",
     "user_namespaces": "sh",
     "kernel_modules": "sh",
@@ -61,14 +62,14 @@ REVIEWED = {
 }
 
 # Programs and shell words that change something. Service managers may only be asked for a state:
-# systemctl show or is-active, and rc-service --exists or status. modprobe may only show its
+# systemctl show, is-active or list-units, and rc-service --exists or status. modprobe may only show its
 # configuration, and sysctl is not used. The scripts' own redirections to
 # /dev/null, and `command -v`, which only looks a program up, are taken out first.
 WRITES = re.compile(
     r"(^|[\s;|&(])(rm|mv|cp|dd|tee|chmod|chown|touch|mkdir|ln|install|kill|apt-get|yum|dnf|"
     r"zypper|apk add|reboot|shutdown|sed -i|sysctl|insmod|rmmod)\b"
     r"|(^|[\s;|&(])modprobe\b(?!\s+--showconfig[\s)])"
-    r"|(^|[\s;|&(])systemctl\b(?!\s+(show|is-active)\s)"
+    r"|(^|[\s;|&(])systemctl\b(?!\s+(show|is-active|list-units)\s)"
     r"|(^|[\s;|&(])rc-service\b(?!\s+(--exists\s+\S+|\S+\s+status)(\s|$))"
     r"|>>?\s*[^&\s=]"
 )
@@ -281,7 +282,11 @@ def test_file_and_service_names_are_one_plain_argument(value):
 def test_service_managers_may_only_be_asked_for_a_state(text):
     """SEC-01: the guard above still catches a service manager told to change something."""
     assert WRITES.search(text)
-    for allowed in ('systemctl show -p LoadState -- "$1"', 'rc-service "$1" status ;'):
+    for allowed in (
+        'systemctl show -p LoadState -- "$1"',
+        "systemctl list-units --type=service",
+        'rc-service "$1" status ;',
+    ):
         assert not WRITES.search(allowed)
 
 

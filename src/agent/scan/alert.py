@@ -10,6 +10,7 @@ from agent.results import (
     Status,
     Unknown,
     cut_lines,
+    exposure_totals,
     finding_rank,
     finding_totals,
     fixable_groups,
@@ -99,6 +100,8 @@ def build_alert(new_reports: Iterable[ServerReport]) -> Notification | None:
         totals = ", ".join(f"{kind}: {count}" for kind, count in finding_totals(findings))
         rated = ", ".join(f"{name}: {count}" for name, count in severity_totals(findings))
         severity = f"\nSeverity: {rated}" if rated else ""
+        used = ", ".join(f"{name}: {count}" for name, count in exposure_totals(findings))
+        severity += f"\nModules and services they are in: {used}" if used else ""
         body = f"Findings: {len(findings)}, {FINDING_UNIT} ({totals}){severity}\n\n{body}"
     return Notification(title, body)
 
@@ -126,9 +129,10 @@ def told_reports(new_reports: Iterable[ServerReport]) -> list[ServerReport]:
 def _finding(finding: Finding) -> str:
     place = f" in {finding.location}" if finding.location else ""
     severity = f", {finding.severity_text}" if finding.severity else ""
+    exposure = f", {finding.exposure.text}" if finding.exposure else ""
     line = (
         f"{finding.server}: {finding.ecosystem}/{finding.package} {finding.version}"
-        f"{place} ({finding.advisory_id}{severity})"
+        f"{place} ({finding.advisory_id}{severity}{exposure})"
     )
     if finding.malicious:
         return line

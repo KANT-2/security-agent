@@ -12,6 +12,9 @@ from agent.advisories import (
     AdvisoryMatcher,
     AdvisoryStore,
     AdvisoryUpdater,
+    KernelCveClient,
+    KernelCveStore,
+    KernelCveUpdater,
     KevClient,
     KevStore,
     NvdClient,
@@ -80,6 +83,7 @@ from agent.remediation import (
 from agent.scan import (
     AdvisoryEventStore,
     Evaluator,
+    ExposureReader,
     ReportStore,
     Scanner,
     ScanRunLog,
@@ -170,6 +174,8 @@ class Application:
         # when a server has a package the reviewed table maps.
         self.nvd = NvdStore(data / "nvd.db")
         self.nvd_updater = NvdUpdater(NvdClient(), self.nvd)
+        # Which source files the kernel's CVEs are in, to tell whether their module runs (#99).
+        kernel = KernelCveStore(data / "kernel-cves.json")
         # What scheduled scans did with each server, for its history (#209).
         looks = ServerLookLog(database)
         self.server_history = ServerHistoryStore(database)
@@ -177,11 +183,17 @@ class Application:
             self.servers,
             Collector(self.facts, self.grants),
             self.snapshots,
-            AdvisoryUpdater(OsvClient(), advisories, self.nvd_updater),
+            AdvisoryUpdater(
+                OsvClient(),
+                advisories,
+                self.nvd_updater,
+                KernelCveUpdater(KernelCveClient(), kernel),
+            ),
             Evaluator(
-                AdvisoryMatcher(advisories, NvdMatcher(self.nvd)),
+                matcher := AdvisoryMatcher(advisories, NvdMatcher(self.nvd)),
                 self.checks,
                 language or InterpretedLanguage(Interpreter(), self.facts),
+                ExposureReader(matcher, kernel),
             ),
             self.suppressions,
             looks,

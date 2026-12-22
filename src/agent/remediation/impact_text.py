@@ -38,6 +38,8 @@ def _server(found: ServerImpact) -> str:
         ),
         f"restart: {found.restart}",
     ]
+    if found.exposure is not None:
+        parts.append(found.exposure.text)
     if found.location:
         parts.append(f"at {found.location}")
     if found.services:

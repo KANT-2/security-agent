@@ -290,6 +290,7 @@ const conversations = new Map<string, PreviewConversation>([
                   malicious: false,
                   severity: 'high',
                   lowered_from: null,
+                  exposure: { kind: 'service running', names: ['ssh'] },
                 },
               ],
               suppressed: [
@@ -446,8 +447,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   const book = /^\/api\/servers\/([^/]+)\/(runbooks|runbook\/commands)$/.exec(path)
   if (book?.[2] === 'runbooks') {
     return json({ unsettled: 'incomplete', vulnerabilities: [
-      { advisory_id: 'CVE-2024-13176', records: ['DEBIAN-CVE-2024-13176'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false, severity: 'medium' },
-      { advisory_id: 'CVE-2024-2511', records: ['CVE-2024-2511'], packages: ['openssl'], malicious: false, fixable: false, suppressed: true, severity: null },
+      { advisory_id: 'CVE-2024-13176', records: ['DEBIAN-CVE-2024-13176'], packages: ['openssl'], malicious: false, fixable: true, suppressed: false, severity: 'medium', exposure: null },
+      { advisory_id: 'CVE-2024-2511', records: ['CVE-2024-2511'], packages: ['openssl'], malicious: false, fixable: false, suppressed: true, severity: null, exposure: null },
     ] })
   }
   if (/^\/api\/servers\/[^/]+\/runbook\/explanation$/.test(path)) {

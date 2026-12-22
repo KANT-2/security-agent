@@ -1365,6 +1365,23 @@ def service_status(name: str) -> ReadCommand:
     return ReadCommand(("sh", "-c", script, "sh", name), STATUS_TIMEOUT_SECONDS)
 
 
+def running_services() -> ReadCommand:
+    """List the systemd services and sockets that are active, one a line with its name first."""
+    return ReadCommand(
+        (
+            "systemctl",
+            "list-units",
+            "--type=service,socket",
+            "--state=active,activating,reloading,deactivating",
+            "--plain",
+            "--no-legend",
+            "--no-pager",
+            "--full",
+        ),
+        STATUS_TIMEOUT_SECONDS,
+    )
+
+
 def kernel_setting(name: str) -> ReadCommand:
     """Read a kernel setting, such as net.ipv4.tcp_sack, from /proc/sys.
 

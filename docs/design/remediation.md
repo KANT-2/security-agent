@@ -52,7 +52,7 @@
 | `APPLICATION` | 언어별 패키지. 그 위치의 애플리케이션 |
 | `UNKNOWN` | 표에 없는 패키지 |
 
-표는 `remediation/package_services.py`에 있다. 라이브러리를 쓰는 프로세스를 정확히 찾으려면 `/proc/*/maps`를 읽는 사실이 필요해서, 사실 목록을 늘릴 때 다시 정한다.
+표는 `packages/package_services.py`에 있다. 서비스마다 사실이 따로 없으면 `services.running`(실행 중인 systemd 서비스의 목록)으로 실행 여부를 안다. 라이브러리를 쓰는 프로세스를 정확히 찾으려면 `/proc/*/maps`를 읽는 사실이 필요해서, 사실 목록을 늘릴 때 다시 정한다.
 
 ### 확인 불가
 

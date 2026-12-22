@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from agent.results.exposure import Exposure
 from agent.results.fix_status import FixStatus
 from agent.results.severity import Severity
 
@@ -10,6 +11,8 @@ class Finding:
 
     `severity` is how the data rates it, or None if it does not (#39). When an administrator
     lowered it on the server, it is the lowered one and `lowered_from` the data's (AGT-04).
+
+    `exposure` is whether what it is in runs on the server, or None if that is not known (#99).
     """
 
     server: str
@@ -23,6 +26,7 @@ class Finding:
     malicious: bool = False
     severity: Severity | None = None
     lowered_from: Severity | None = None
+    exposure: Exposure | None = None
 
     @property
     def severity_text(self) -> str:

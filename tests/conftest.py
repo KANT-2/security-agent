@@ -78,9 +78,12 @@ def empty_nvd(request: httpx.Request) -> httpx.Response:
 def no_nvd_downloads(monkeypatch):
     """The app's NVD client answers from empty feeds. A test that needs records builds its own."""
     from agent import application
-    from agent.advisories import NvdClient
+    from agent.advisories import KernelCveClient, NvdClient
 
     monkeypatch.setattr(application, "NvdClient", lambda: NvdClient(httpx.MockTransport(empty_nvd)))
+    # Nor the kernel's CVE records, which only tell whether a vulnerable module runs (#99).
+    missing = httpx.MockTransport(lambda request: httpx.Response(404))
+    monkeypatch.setattr(application, "KernelCveClient", lambda: KernelCveClient(missing))
 
 
 @pytest.fixture(autouse=True)

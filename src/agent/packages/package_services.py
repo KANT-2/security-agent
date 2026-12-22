@@ -1,7 +1,7 @@
 """Which packages are kernels, server programs or shared libraries, by name (#59).
 
-A fixed table to start with (#34): a package that is not in it gets Restart.UNKNOWN. Finding the
-processes that loaded a library would need new facts read from /proc, which is not done yet.
+A fixed table to start with (#34). A package that is not in it is not known: nothing says then what
+to restart, or whether it runs (#59, #99).
 """
 
 from fnmatch import fnmatchcase
@@ -52,8 +52,8 @@ SERVICES: dict[str, tuple[str, ...]] = {
     "haproxy": ("haproxy",),
     "postgresql": ("postgresql",),
     "postgresql-*": ("postgresql",),
-    "mysql-server": ("mysql",),
-    "mysql-server-*": ("mysql",),
+    "mysql-server": ("mysql", "mysqld"),
+    "mysql-server-*": ("mysql", "mysqld"),
     "mariadb": ("mariadb",),
     "mariadb-server": ("mariadb",),
     "redis": ("redis", "redis-server"),
@@ -62,8 +62,8 @@ SERVICES: dict[str, tuple[str, ...]] = {
     "docker-ce": ("docker",),
     "containerd": ("containerd",),
     "containerd.io": ("containerd",),
-    "bind9": ("named",),
-    "bind": ("named",),
+    "bind9": ("named", "bind9"),
+    "bind": ("named", "named-chroot"),
     "postfix": ("postfix",),
     "exim4": ("exim4",),
     "cron": ("cron",),

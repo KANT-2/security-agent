@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import UTC
 
 from agent.results.check_result import CheckResult
+from agent.results.exposure import exposure_rank
 from agent.results.finding import Finding
 from agent.results.fix_status import FixStatus
 from agent.results.plain_text import one_line
@@ -17,6 +18,12 @@ NOT_IN_REPOSITORY = "which the repository may not have yet"
 NO_RANGE = "NVD gives no version range, so every version is taken as affected"
 # In place of a status, when a check was run by itself.
 ONLY_CHECKS = "only this check was run, so this is not a verdict on the server"
+# After the fix, by exposure_rank.
+IN_USE = (
+    ", in a module or service that runs",
+    "",
+    ", in a module or service that does not run now",
+)
 SUPPRESSED = "Suppressed by an administrator, still vulnerable:"
 
 
@@ -110,6 +117,15 @@ def _by_package(findings: list[Finding]) -> list[list[Finding]]:
 
 
 def _by_fix(findings: list[Finding]) -> list[tuple[str, list[Finding]]]:
+    """Those with the same fix, and of these those in what runs on the server first (#99)."""
+    return [
+        (f"{fix}{IN_USE[rank]}", [f for f in group if exposure_rank(f.exposure) == rank])
+        for fix, group in _by_fix_alone(findings)
+        for rank in sorted({exposure_rank(f.exposure) for f in group})
+    ]
+
+
+def _by_fix_alone(findings: list[Finding]) -> list[tuple[str, list[Finding]]]:
     """Fixed versions first, then fixes only Ubuntu Pro has, then fixes only upstream has, then
     what has no fix."""
     groups: dict[tuple[int, str], list[Finding]] = defaultdict(list)

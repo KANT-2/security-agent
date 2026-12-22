@@ -22,7 +22,7 @@ from agent.remediation import (
     runbook_commands,
     unusual_characters,
 )
-from agent.results import FixStatus
+from agent.results import FixStatus, exposure_rank
 from agent.users import User
 from agent.web.affected_server import AffectedServer
 from agent.web.page_access import PageAccess
@@ -170,6 +170,11 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
                     fixable=impact.fixable,
                     suppressed=all(found.suppressed for found in impact.servers),
                     severity=impact.severity,
+                    exposure=min(
+                        (found.exposure for found in impact.servers),
+                        key=exposure_rank,
+                        default=None,
+                    ),
                 )
                 for impact in impacts
             ],
