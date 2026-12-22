@@ -17,7 +17,10 @@ from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
 from agent.probes.tcp_probe import PORT, TCP_STATES
 from agent.storage import Database
 
-COLUMNS = "name, probe, subject, type, key, parser, choices, many, reason, root"
+COLUMNS = "name, probe, subject, type, key, choices, many, reason, root"
+# Entries written with a parser, before settings had probes of their programs, are never read:
+# they asked for the contents of a file. Their names stay taken (migration 0031).
+READABLE = "parser = ''"
 
 
 class FactCatalog:
@@ -42,7 +45,8 @@ class FactCatalog:
         """Return an accepted fact. Raises FactError if there is none by that name."""
         with self.database.transaction() as connection:
             row = connection.execute(
-                f"SELECT {COLUMNS} FROM facts WHERE name = %s AND state = 'accepted'", (name,)
+                f"SELECT {COLUMNS} FROM facts WHERE name = %s AND state = 'accepted' AND {READABLE}",
+                (name,),
             ).fetchone()
         if row is None:
             raise FactError(f"There is no fact {name!r} in the catalog", code="fact_missing")
@@ -51,8 +55,8 @@ class FactCatalog:
     def add(self, spec: FactSpec, *, actor: int | None = None) -> None:
         """Add a fact written by an administrator. Raises FactError if it is invalid or taken.
 
-        Invalid means: an unknown probe, TEXT without a reason, CHOICE without choices, a parser or
-        a key other than an attribute on a secret file (`FactSpec.secret`), a name that was ever
+        Invalid means: an unknown probe, TEXT without a reason, CHOICE without choices, a key
+        other than an attribute on a secret file (`FactSpec.secret`), a name that was ever
         used, an attribute of a file or a state of a service of another shape than the probe
         reads, or an entry not read as root that only root can read.
         """
@@ -96,7 +100,8 @@ class FactCatalog:
     def _with_state(self, state: str) -> list[FactSpec]:
         with self.database.transaction() as connection:
             rows = connection.execute(
-                f"SELECT {COLUMNS} FROM facts WHERE state = %s ORDER BY name", (state,)
+                f"SELECT {COLUMNS} FROM facts WHERE state = %s AND {READABLE} ORDER BY name",
+                (state,),
             ).fetchall()
         return [_spec(row) for row in rows]
 
@@ -106,7 +111,7 @@ class FactCatalog:
             try:
                 connection.execute(
                     f"INSERT INTO facts ({COLUMNS}, state, created_by, decided_at, decided_by)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
                     " CASE WHEN %s THEN now() END, %s)",
                     (
                         spec.name,
@@ -114,7 +119,6 @@ class FactCatalog:
                         spec.subject,
                         spec.type.value,
                         spec.key,
-                        spec.parser,
                         list(spec.choices),
                         spec.many,
                         spec.reason,
@@ -137,7 +141,7 @@ class FactCatalog:
         with self.database.transaction() as connection:
             row = connection.execute(
                 "UPDATE facts SET state = %s, root = %s, decided_at = now(), decided_by = %s"
-                " WHERE name = %s AND state = 'proposed' RETURNING name",
+                f" WHERE name = %s AND state = 'proposed' AND {READABLE} RETURNING name",
                 (state, root, actor, name),
             ).fetchone()
         if row is None:
@@ -153,11 +157,11 @@ def _validate(spec: FactSpec) -> None:
         raise FactError("A TEXT fact needs a reason: prefer a type checks can compare")
     if spec.type is FactType.CHOICE and not spec.choices:
         raise FactError("A CHOICE fact needs its choices")
-    if spec.secret and (spec.parser or spec.key not in FILE_ATTRIBUTES):
+    if spec.secret and spec.key not in FILE_ATTRIBUTES:
         raise FactError(
             f"{spec.subject} may hold secrets: only its {', '.join(FILE_ATTRIBUTES)} can be read"
         )
-    if spec.probe == "file" and not spec.parser:
+    if spec.probe == "file":
         _validate_shape(spec, FILE_ATTRIBUTES, "a file attribute")
         if not spec.subject.startswith("/"):
             raise FactError("A file is named by its absolute path")
@@ -214,7 +218,7 @@ def _validate_http(spec: FactSpec) -> None:
 
 def _validate_sshd(spec: FactSpec) -> None:
     """A setting as sshd -T names it, read from no file: sshd itself says where (CHK-01)."""
-    if spec.subject or spec.parser:
+    if spec.subject:
         raise FactError("An sshd fact names its setting in the key alone, such as permitrootlogin")
     if not SSHD_KEY.fullmatch(spec.key):
         raise FactError(
@@ -239,7 +243,7 @@ def _validate_kernel(spec: FactSpec) -> None:
 
 def _validate_program(spec: FactSpec, shapes: dict[str, FactType], what: str) -> None:
     """A setting of a program, read from places the probe fixes: an entry names no file."""
-    if spec.subject or spec.parser:
+    if spec.subject:
         raise FactError(f"The fact of {what} names it in the key alone")
     _validate_shape(spec, shapes, what)
 
@@ -253,7 +257,5 @@ def _validate_shape(spec: FactSpec, shapes: dict[str, FactType], what: str) -> N
 
 
 def _spec(row: tuple) -> FactSpec:
-    name, probe, subject, kind, key, parser, choices, many, reason, root = row
-    return FactSpec(
-        name, probe, subject, FactType(kind), key, parser, tuple(choices), many, reason, root
-    )
+    name, probe, subject, kind, key, choices, many, reason, root = row
+    return FactSpec(name, probe, subject, FactType(kind), key, tuple(choices), many, reason, root)

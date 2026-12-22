@@ -190,7 +190,7 @@ class Collector:
     ) -> tuple[dict[str, Value], dict[str, Unknown]]:
         """Read each fact on its own: one that fails is missing, and the others are still read.
 
-        Values of another shape than the catalog promises are dropped, so text a parser should have
+        Values of another shape than the catalog promises are dropped, so text a probe should have
         reduced never reaches the snapshot (CHK-06). So is text that is not one printable line of a
         limited length (SEC-06). Details name the error type, never a value.
         """

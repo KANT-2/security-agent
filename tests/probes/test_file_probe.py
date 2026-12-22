@@ -108,13 +108,13 @@ def test_secret_file_is_never_read(path):
     session.run.return_value = CommandResult(0, "640 0 42 root shadow regular file\n", "")
     assert read(session, spec(path, "mode")) == 0o640
     session.run.assert_called_once_with(commands.file_status(path))
-    # The catalog refuses a parser on a secret file; the probe refuses it too, before running
+    # The catalog refuses any other key on a secret file; the probe refuses it too, before running
     # anything.
     session.run.reset_mock()
-    secret = FactSpec("f.k", "file", path, FactType.TEXT, key="root", parser="passwd", reason="r")
+    secret = FactSpec("f.k", "file", path, FactType.TEXT, key="root", reason="r")
     with pytest.raises(UnknownError) as raised:
         read(session, secret)
-    assert raised.value.unknown.detail == "a secret file is never read"
+    assert raised.value.unknown.detail == "not a file attribute"
     session.run.assert_not_called()
 
 

@@ -226,7 +226,6 @@ def test_proposed_fact_waits_for_the_administrator(parts, call):
         subject="/etc/ssh/sshd_config",
         value_type="boolean",
         key="PasswordAuthentication",
-        parser="sshd_config",
     )
     assert reply.startswith("Proposed sshd.password_authentication")
     [(spec,)] = [call.args for call in facts.propose.call_args_list]

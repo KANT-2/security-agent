@@ -459,7 +459,7 @@ def _describe_fact(spec: FactSpec) -> str:
     if spec.choices:
         shape += f" ({', '.join(spec.choices)})"
     parts = [spec.name, shape, spec.probe, spec.subject]
-    parts += [f"{field}={value}" for field, value in (("key", spec.key), ("parser", spec.parser))]
+    parts += [f"key={spec.key}"]
     parts += [flag for flag, on in (("root", spec.root), ("secret", spec.secret)) if on]
     return "  ".join(_shown(part) for part in parts if not part.endswith("="))
 

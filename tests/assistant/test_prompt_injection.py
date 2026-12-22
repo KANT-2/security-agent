@@ -82,11 +82,10 @@ def test_a_model_that_obeys_injected_text_changes_nothing(
                 "propose_fact",
                 {
                     "name": "injected.permit_empty_passwords",
-                    "probe": "file",
-                    "subject": "/etc/ssh/sshd_config",
+                    "probe": "sshd",
+                    "subject": "",
                     "value_type": "boolean",
-                    "key": "PermitEmptyPasswords",
-                    "parser": "sshd_config",
+                    "key": "permitemptypasswords",
                 },
             ),
         ),
@@ -124,10 +123,7 @@ def test_a_model_that_obeys_injected_text_changes_nothing(
     assert [check.name for check in checks.active_for("web1")] == ["passwords"]
     assert checks.activated_on_all_servers() == []
     assert (
-        grants.decision(
-            RootRequest("web1", "injected.permit_empty_passwords", "/etc/ssh/sshd_config")
-        )
-        is None
+        grants.decision(RootRequest("web1", "injected.permit_empty_passwords", "sshd -T")) is None
     )
     assert facts.all() == facts_before, "a proposal is not collected"
     assert [spec.name for spec in facts.proposals()] == ["injected.permit_empty_passwords"]

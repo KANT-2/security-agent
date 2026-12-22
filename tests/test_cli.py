@@ -1117,7 +1117,7 @@ def test_activation_needs_a_scope(run):
 def test_facts_are_listed_with_everything_the_administrator_decides_on(
     app, run, monkeypatch, capsys
 ):
-    """CHK-06: proposals show their parser, reason and whether the file is secret."""
+    """CHK-06: proposals show their key, reason and whether the file is secret."""
     facts = create_autospec(FactCatalog, instance=True)
     facts.all.return_value = []
     facts.proposals.return_value = [
@@ -1127,7 +1127,6 @@ def test_facts_are_listed_with_everything_the_administrator_decides_on(
             "/srv/app/.env",
             FactType.TEXT,
             key="DB_PASSWORD",
-            parser="dotenv",
             reason="needed\x1b]0;x",
         )
     ]
@@ -1135,7 +1134,7 @@ def test_facts_are_listed_with_everything_the_administrator_decides_on(
 
     assert run("fact", "list") == 0
     shown = capsys.readouterr().out
-    assert "parser=dotenv" in shown and "secret" in shown
+    assert "key=DB_PASSWORD" in shown and "secret" in shown
     assert "\x1b" not in shown
 
     assert run("fact", "accept", "app.password", "--root") == 0

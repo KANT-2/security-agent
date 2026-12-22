@@ -142,18 +142,15 @@ def build_tools(
         subject: str,
         value_type: str,
         key: str = "",
-        parser: str = "",
         choices: list[str] | None = None,
         reason: str = "",
     ) -> str:
         """Propose a fact to collect from every server, for an administrator to accept or reject.
 
-        It is not collected until accepted. Contents of files that may hold secrets cannot be
-        proposed.
+        It is not collected until accepted. Nothing inside a file can be proposed: only what a
+        probe reads, such as a file's mode or a setting of sshd.
         """
-        return await answered(
-            _propose(name, probe, subject, value_type, key, parser, choices, reason)
-        )
+        return await answered(_propose(name, probe, subject, value_type, key, choices, reason))
 
     def _checks() -> list[dict[str, Any]]:
         every = checks.all()
@@ -230,19 +227,11 @@ def build_tools(
         subject: str,
         value_type: str,
         key: str,
-        parser: str,
         choices: list[str] | None,
         reason: str,
     ) -> str:
         spec = FactSpec(
-            name,
-            probe,
-            subject,
-            fact_type(value_type),
-            key,
-            parser,
-            tuple(choices or ()),
-            reason=reason,
+            name, probe, subject, fact_type(value_type), key, tuple(choices or ()), reason=reason
         )
         facts.propose(spec)
         return f"Proposed {name}. An administrator will decide on it."
