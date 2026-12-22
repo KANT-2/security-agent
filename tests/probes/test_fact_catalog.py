@@ -1,6 +1,7 @@
 import importlib.util
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -477,3 +478,25 @@ def test_entries_that_asked_for_the_contents_of_a_file_are_never_read(
         catalog.add(FactSpec("app.port", "file", "/srv/app/settings.ini", FactType.NUMBER, "mode"))
     catalog.add(FactSpec("app.mode", "file", "/srv/app/settings.ini", FactType.NUMBER, "mode"))
     assert [entry.name for entry in catalog.all()] == ["app.mode"]
+
+
+def test_the_running_services_are_accepted_as_one_list(
+    database, empty_database, postgres, monkeypatch
+):
+    """#99: one entry that names no service, not read as root."""
+    module = migration("0040_exposure")
+    statements = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    settings = SimpleNamespace(attributes={"app_role": "app"})
+    monkeypatch.setattr(module, "context", SimpleNamespace(config=settings))
+    module.upgrade()
+    added = [statement for statement in statements if statement.startswith("INSERT")]
+    with psycopg.connect(postgres.owner_url, autocommit=True) as owner:
+        for statement in added * 2:
+            owner.execute(statement)
+    [entry] = FactCatalog(database).all()
+    _validate(entry)
+    assert (entry.name, entry.root, entry.many) == ("services.running", False, True)
+    for wrong in ({"subject": "ssh"}, {"many": False}, {"type": FactType.BOOLEAN}):
+        with pytest.raises(FactError):
+            _validate(replace(entry, **wrong))

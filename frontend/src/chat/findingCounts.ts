@@ -45,12 +45,25 @@ export function fixableGroups(findings: Finding[]): FixableGroup[] {
   )
 }
 
-/** Most urgent first, then by severity, package and advisory. A copy: the report is not changed. */
+/** In use first, then not known, then not in use, as exposure_rank. */
+function exposureRank({ exposure }: Finding): number {
+  if (!exposure) return 1
+  return exposure.kind === 'module loaded' || exposure.kind === 'service running' ? 0 : 2
+}
+
+/** How many vulnerabilities are in what runs, not known, and in what does not. Null if it is known of none. */
+export function exposureCounts(findings: Finding[]): [inUse: number, unknown: number, notInUse: number] | null {
+  const counts: [number, number, number] = [0, 0, 0]
+  for (const finding of findings) if (!finding.malicious) counts[exposureRank(finding)] += 1
+  return counts[0] + counts[2] > 0 ? counts : null
+}
+
+/** Most urgent first, then by severity, use, package and advisory. A copy: the report is not changed. */
 export function byUrgency(findings: Finding[]): Finding[] {
   // No fix and no known range share the last place.
   const rank = (finding: Finding) => Math.min(KINDS.indexOf(kindOf(finding)), KINDS.indexOf('none'))
   return [...findings].sort(
-    (a, b) => rank(a) - rank(b) || severityRank(a.severity) - severityRank(b.severity) || compare(a.package, b.package) || compare(a.advisory_id, b.advisory_id),
+    (a, b) => rank(a) - rank(b) || severityRank(a.severity) - severityRank(b.severity) || exposureRank(a) - exposureRank(b) || compare(a.package, b.package) || compare(a.advisory_id, b.advisory_id),
   )
 }
 

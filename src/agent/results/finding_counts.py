@@ -9,6 +9,7 @@ grouped by package and fixed version, and lists put the most urgent first.
 from collections import Counter
 from collections.abc import Iterable, Sequence
 
+from agent.results.exposure import exposure_rank
 from agent.results.finding import Finding
 from agent.results.fix_status import FixStatus
 from agent.results.severity import Severity, severity_rank
@@ -37,8 +38,11 @@ CUT_NOTE = "not shown; the totals above count them"
 
 def finding_rank(finding: Finding) -> int:
     """Where a finding goes in a list: malicious packages first, then by how it can be fixed, then
-    by severity (#39)."""
-    return 0 if finding.malicious else RANKS[finding.fix] * 10 + severity_rank(finding.severity)
+    by severity (#39), then by whether what it is in runs on the server (#99)."""
+    if finding.malicious:
+        return 0
+    place = RANKS[finding.fix] * 10 + severity_rank(finding.severity)
+    return place * 10 + exposure_rank(finding.exposure)
 
 
 def finding_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
@@ -64,6 +68,20 @@ def severity_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
     totals = [(str(severity), counted[severity]) for severity in reversed(Severity)]
     totals.append(("not rated", counted[None]))
     return [(name, count) for name, count in totals if count]
+
+
+def exposure_totals(findings: Iterable[Finding]) -> list[tuple[str, int]]:
+    """How many vulnerabilities are in what runs on their server, in what does not, and not known.
+
+    Empty when it is known of none (#99).
+    """
+    counted = Counter(
+        None if f.exposure is None else f.exposure.kind.in_use for f in findings if not f.malicious
+    )
+    if not counted[True] and not counted[False]:
+        return []
+    names = {True: "in use", False: "not in use now", None: "not known"}
+    return [(names[key], counted[key]) for key in names if counted[key]]
 
 
 def fixable_groups(findings: Iterable[Finding]) -> list[str]:

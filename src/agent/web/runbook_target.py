@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from agent.results import Severity
+from agent.results import Exposure, Severity
 
 
 class RunbookTarget(BaseModel):
@@ -17,3 +17,5 @@ class RunbookTarget(BaseModel):
     suppressed: bool
     # None if the vulnerability data does not rate it.
     severity: Severity | None
+    # Whether what it is in runs on the server, or None if that is not known.
+    exposure: Exposure | None

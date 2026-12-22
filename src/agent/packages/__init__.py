@@ -9,6 +9,7 @@ from agent.packages.inventory import Inventory
 from agent.packages.outside_package import PROGRAM, OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
+from agent.packages.package_services import is_kernel, is_library, services_of
 from agent.packages.registry import COLLECTORS, collectors_for
 from agent.packages.root_library_names import library_names_request
 from agent.packages.unmanaged_collector import UNMANAGED
@@ -23,5 +24,8 @@ __all__ = [
     "Package",
     "PackageCollector",
     "collectors_for",
+    "is_kernel",
+    "is_library",
     "library_names_request",
+    "services_of",
 ]

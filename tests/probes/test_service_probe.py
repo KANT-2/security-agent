@@ -131,3 +131,42 @@ def test_the_test_ssh_server_answers_as_a_systemd_server(lab):
             return await ServiceProbe().read(target, fact)
 
     assert lab.run(running) is True
+
+
+RUNNING = FactSpec("services.running", "service", "", FactType.TEXT, "all_running", many=True)
+UNITS = """\
+dev-sda\\x2d1@x.service     loaded active running A device
+docker.socket             loaded active running Docker Socket
+postgresql.service        loaded active exited  PostgreSQL RDBMS
+postgresql@15-main.service loaded active running PostgreSQL Cluster 15-main
+
+ssh.service               loaded active running OpenBSD Secure Shell server
+"""
+
+
+def read_running(result):
+    session = create_autospec(SshSession, instance=True)
+    session.run.return_value = result
+    target = Target(SERVER, session, create_autospec(RootReader, instance=True))
+    value = asyncio.run(ServiceProbe().read(target, RUNNING))
+    session.run.assert_called_once_with(commands.running_services())
+    return value
+
+
+def test_the_services_that_run_are_listed_as_packages_name_them():
+    """#99: an instance by its service, and a socket as the service it starts."""
+    assert read_running(CommandResult(0, UNITS, "")) == ("docker", "postgresql", "ssh")
+    assert RUNNING.accepts(read_running(CommandResult(0, "", "")))
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        CommandResult(127, "", "systemctl: not found"),
+        CommandResult(1, UNITS, "Failed to connect to bus"),
+        CommandResult(0, "ssh;id.service loaded active running x\n", ""),
+    ],
+)
+def test_a_list_of_services_that_is_not_whole_is_unknown(result):
+    with pytest.raises(UnknownError):
+        read_running(result)

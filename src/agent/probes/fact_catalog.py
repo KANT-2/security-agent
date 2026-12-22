@@ -13,7 +13,7 @@ from agent.probes.kernel_probe import KERNEL_KEYS
 from agent.probes.nginx_probe import NGINX_KEYS
 from agent.probes.registry import get_probe
 from agent.probes.samba_probe import SAMBA_KEYS, SCHANNEL
-from agent.probes.service_probe import SERVICE_STATES
+from agent.probes.service_probe import ALL_RUNNING, SERVICE_STATES
 from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
 from agent.probes.tcp_probe import PORT, TCP_STATES
 from agent.probes.tomcat_probe import TOMCAT_KEYS
@@ -172,7 +172,10 @@ def _validate(spec: FactSpec) -> None:
             raise FactError("A file path is letters, digits and . _ + - / only")
         if not set(spec.choices) <= set(FILE_KINDS):
             raise FactError(f"The kinds of file are {', '.join(FILE_KINDS)}")
-    if spec.probe == "service":
+    if spec.probe == "service" and spec.key == ALL_RUNNING:
+        if spec.subject or spec.type is not FactType.TEXT or not spec.many:
+            raise FactError("The services that run are many texts, and name no service")
+    elif spec.probe == "service":
         _validate_shape(spec, SERVICE_STATES, "a service state")
         if not SERVICE_NAME.fullmatch(spec.subject):
             raise FactError(f"{spec.subject!r} is not a service name")

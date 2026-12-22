@@ -154,6 +154,24 @@ class AdvisoryMatcher:
                     names.update(advisory.aliases)
         return frozenset(names)
 
+    def cves(self, findings: Iterable[Finding]) -> dict[Finding, tuple[str, ...]]:
+        """The CVE ids the record of each finding is about, as `names` tells them together (#99)."""
+        by_package: dict[tuple[str, str], list[Finding]] = defaultdict(list)
+        for finding in findings:
+            by_package[finding.ecosystem, finding.package].append(finding)
+        found: dict[Finding, tuple[str, ...]] = {}
+        for (ecosystem, package), group in by_package.items():
+            ids = {finding.advisory_id: {finding.advisory_id} for finding in group}
+            if ecosystem != NVD:
+                name = get_ecosystem(ecosystem).normalize(package)
+                for advisory in self.store.find(ecosystem, name):
+                    if advisory.id in ids:
+                        ids[advisory.id].update(advisory.aliases)
+            for finding in group:
+                cves = (each for each in ids[finding.advisory_id] if each.startswith("CVE-"))
+                found[finding] = tuple(sorted(cves))
+        return found
+
     def not_named(self, ids: Iterable[str]) -> tuple[str, ...]:
         """Those of the ids that no vulnerability data on disk names, so nothing could ever be
         found by them (CHK-03). It reads all of the data, so not for every scan."""

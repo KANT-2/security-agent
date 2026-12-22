@@ -17,6 +17,7 @@ from agent.results import (
     ServerReport,
     Status,
     cut_lines,
+    exposure_totals,
     finding_rank,
     finding_totals,
     fixable_groups,
@@ -125,6 +126,12 @@ def summary_input(reports: Sequence[ServerReport]) -> str:
         if rated := severity_totals(all_findings):
             told = ", ".join(f"{name}: {count}" for name, count in rated)
             parts.append(f"Severity, as the vulnerability data rates them: {told}")
+        if used := exposure_totals(all_findings):
+            told = ", ".join(f"{name}: {count}" for name, count in used)
+            parts.append(
+                "Whether the kernel module or service a vulnerability is in runs on the server;"
+                f" one that does not can still be started, so it is not safe: {told}"
+            )
         if groups := fixable_groups(all_findings):
             parts.append(
                 "Fix available, by package and fixed version, most first:\n"

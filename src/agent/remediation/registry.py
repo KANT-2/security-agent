@@ -3,11 +3,11 @@ and the package managers of runbooks (#61), by ecosystem."""
 
 from dataclasses import replace
 
+from agent.packages import is_kernel
 from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
 from agent.remediation.no_upgrade_tester import NoUpgradeTester
 from agent.remediation.package_manager import PackageManager
-from agent.remediation.package_services import is_kernel
 from agent.remediation.upgrade_tester import UpgradeTester
 
 RUNTIMES = ("docker", "podman")

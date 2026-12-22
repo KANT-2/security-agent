@@ -4,15 +4,21 @@ from dataclasses import replace
 
 from agent.advisories import AdvisoryStore
 from agent.ecosystems import get_ecosystem
+from agent.packages import is_kernel, is_library, services_of
 from agent.probes import FactCatalog
 from agent.remediation.impact import Impact
 from agent.remediation.kernel_release import newer_kernels
-from agent.remediation.package_services import is_kernel, is_library, services_of
 from agent.remediation.restart import Restart
 from agent.remediation.server_impact import ServerImpact
 from agent.remediation.service_state import ServiceState
 from agent.results import Finding, ServerReport, Unknown, UnknownReason, severity_rank
-from agent.scan import OpenFinding, ReportStore, SuppressionStore, SuppressionTarget
+from agent.scan import (
+    RUNNING_SERVICES,
+    OpenFinding,
+    ReportStore,
+    SuppressionStore,
+    SuppressionTarget,
+)
 from agent.snapshots import Snapshot, SnapshotStore
 
 # What each kind of restart leaves unknown, as nothing here reads which processes run what.
@@ -174,6 +180,7 @@ def _server_impact(
         found_at=item.collected_at,
         suppressed=suppressed,
         severity=finding.severity,
+        exposure=finding.exposure,
     )
     if snapshot is None:
         unknown = Unknown("snapshot", UnknownReason.NOT_COLLECTED, "no snapshot since registered")
@@ -216,7 +223,13 @@ def _read_services(
 ) -> None:
     """Read the state of each service from the snapshot. A service the catalog has no fact for is
     unknown, even when another name of it was read: on Red Hat sshd runs and ssh does not exist.
+    The list of what runs tells of such a service: those of its names that run, or that none does.
     """
+    listed = snapshot.facts.get(RUNNING_SERVICES)
+    if isinstance(listed, tuple) and not any(name in running for name in names):
+        active = [name for name in names if name in listed]
+        services += [ServiceState(name, name in active) for name in active or names]
+        return
     for name in names:
         fact = running.get(name)
         if fact is None:

@@ -2,7 +2,8 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ServerReport } from '../api/client'
-import { byUrgency, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
+import { ExposureTag } from './ExposureTag'
+import { byUrgency, exposureCounts, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
 import { Fold } from './Fold'
 import { SeverityTag } from './SeverityTag'
 import { formatTime, reportStatus } from './resultText'
@@ -52,6 +53,7 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
         )}
       </h4>
       <Counts report={shown} suppressed={suppressed.length} />
+      <ExposureCounts findings={shown.findings} />
       {malicious.length > 0 && (
         <List title={t('result.malicious')}>
           {malicious.map((finding) => (
@@ -95,6 +97,12 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
               <>
                 {' '}
                 · <SeverityTag severity={finding.severity} loweredFrom={finding.lowered_from} />
+              </>
+            )}
+            {finding.exposure && (
+              <>
+                {' '}
+                · <ExposureTag exposure={finding.exposure} />
               </>
             )}{' '}
             · {fix(finding, t)}
@@ -177,6 +185,23 @@ function Counts({ report, suppressed }: { report: ServerReport; suppressed: numb
   ]
   if (parts.length === 0) return null
   return <p className="result-counts">{parts.join(' · ')}</p>
+}
+
+/** How much is in what runs on the server (#99). Left out when that is known of nothing. */
+function ExposureCounts({ findings }: { findings: ServerReport['findings'] }) {
+  const { t, i18n } = useTranslation()
+  const counts = exposureCounts(findings)
+  if (!counts) return null
+  const parts = (['inUse', 'unknown', 'notInUse'] as const)
+    .map((key, n) => ({ key, count: counts[n] }))
+    .filter(({ count }) => count > 0)
+    .map(({ key, count }) => t(`exposure.${key}`, { n: number(count, i18n.language) }))
+  return (
+    <>
+      <p className="result-counts">{parts.join(' · ')}</p>
+      {counts[2] > 0 && <p className="result-note">{t('exposure.note')}</p>}
+    </>
+  )
 }
 
 function Advisory({ finding, fixes }: { finding: ServerReport['findings'][number]; fixes: boolean }) {

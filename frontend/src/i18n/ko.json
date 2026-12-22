@@ -1104,6 +1104,18 @@
     "unrated": "심각도 모름",
     "lowered": "{{severity}} (관리자가 {{from}}에서 낮춤)"
   },
+  "exposure": {
+    "module loaded": "커널 모듈 {{names}} 올라와 있음",
+    "module not loaded": "커널 모듈 {{names}} 올라와 있지 않음",
+    "module blocked": "커널 모듈 {{names}} 올라오지 못하게 막힘",
+    "service running": "서비스 {{names}} 실행 중",
+    "service stopped": "서비스 {{names}} 실행 중이 아님",
+    "more": "{{names}} 외 {{n}}개",
+    "inUse": "쓰는 중인 모듈·서비스에 있음 {{n}}",
+    "notInUse": "지금 쓰지 않는 모듈·서비스에 있음 {{n}}",
+    "unknown": "알 수 없음 {{n}}",
+    "note": "지금 쓰지 않는 것도 나중에 켜질 수 있어서, 안전하다는 뜻은 아닙니다."
+  },
   "suppressions": {
     "title": "결과 무시",
     "lead": "지금 고칠 수 없거나 받아들이기로 한 결과를 정한 날까지 무시하거나 심각도를 낮춥니다. 무시한 결과는 알리지 않습니다. 둘 다 판정과 기록은 바꾸지 않습니다. 이 결정은 관리자만 하고, 에이전트(모델)는 하지 못합니다.",

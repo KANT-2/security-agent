@@ -5,6 +5,7 @@ from agent.checks import Check, CheckError, CheckLanguage, CheckStore
 from agent.ecosystems import distro_ecosystem
 from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownError, UnknownReason
+from agent.scan.exposure_reader import ExposureReader
 from agent.snapshots import Snapshot
 
 
@@ -13,6 +14,7 @@ class Evaluator:
 
     Snapshots do not expire with time: a scheduled scan collects a server again when it shows it
     may have changed since its snapshot (CHK-06).
+    With `exposures`, each finding also tells whether what it is in runs on the server (#99).
     Suppressions do not change verdicts: they only keep results out of alerts (AGT-04).
     """
 
@@ -21,10 +23,12 @@ class Evaluator:
         matcher: AdvisoryMatcher,
         checks: CheckStore,
         language: CheckLanguage | None = None,
+        exposures: ExposureReader | None = None,
     ) -> None:
         self.matcher = matcher
         self.checks = checks
         self._language = language
+        self.exposures = exposures
 
     @property
     def language(self) -> CheckLanguage:
@@ -40,6 +44,8 @@ class Evaluator:
         reason already (CHK-03, CHK-04).
         """
         report = self.matcher.match(snapshot.server, self._inventory(snapshot))
+        if self.exposures is not None:
+            report = self.exposures.read(report, snapshot)
         active = self.checks.active_for(snapshot.server)
         if any(check.advisories for check in active):
             found = self.matcher.names(report.findings)

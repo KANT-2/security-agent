@@ -11,6 +11,7 @@ from agent.scan.affected_package import AffectedPackage
 from agent.scan.alert import build_alert, told_reports
 from agent.scan.chat_delivery import ChatDelivery
 from agent.scan.evaluator import Evaluator
+from agent.scan.exposure_reader import RUNNING_SERVICES, ExposureReader
 from agent.scan.history_change import HistoryChange
 from agent.scan.history_change_kind import HistoryChangeKind
 from agent.scan.history_scan import HistoryScan
@@ -39,12 +40,14 @@ from agent.scan.suppression_target import SuppressionTarget
 
 __all__ = [
     "MAX_SUPPRESSION",
+    "RUNNING_SERVICES",
     "AdvisoryEvent",
     "AdvisoryEventKind",
     "AdvisoryEventStore",
     "AffectedPackage",
     "ChatDelivery",
     "Evaluator",
+    "ExposureReader",
     "HistoryChange",
     "HistoryChangeKind",
     "HistoryScan",

@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type RunbookList } from '../api/client'
+import { ExposureTag } from '../chat/ExposureTag'
 import { SeverityTag } from '../chat/SeverityTag'
 import { WorkBar } from '../chat/WorkBar'
 import { RunbookDetails } from './RunbookDetails'
@@ -100,6 +101,7 @@ export function RunbookPage({ server, advisory = null, onShell }: Props) {
                 <strong>{v.advisory_id}</strong>
                 <span>{v.packages.join(', ')}</span>
                 {!v.malicious && <SeverityTag severity={v.severity} />}
+                {v.exposure && <ExposureTag exposure={v.exposure} />}
                 {v.malicious && <span className="runbook-tag runbook-tag-alarm">{t('runbook.malicious')}</span>}
                 {!v.malicious && !v.fixable && <span className="runbook-tag">{t('runbook.noFix')}</span>}
                 {v.suppressed && <span className="runbook-tag">{t('runbook.suppressed')}</span>}

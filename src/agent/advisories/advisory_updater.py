@@ -6,9 +6,11 @@ from datetime import UTC, datetime, timedelta
 from agent.advisories.advisory import Advisory
 from agent.advisories.advisory_error import AdvisoryError
 from agent.advisories.advisory_store import AdvisoryStore
+from agent.advisories.kernel_cve_updater import KernelCveUpdater
 from agent.advisories.nvd_matcher import NVD
 from agent.advisories.nvd_updater import NvdUpdater
 from agent.advisories.osv_client import OsvClient
+from agent.ecosystems import DistroEcosystem, get_ecosystem
 
 # Download everything again when at least this share of an ecosystem's records changed. Past it,
 # fetching the records one by one downloads about as much as the archive (VUL-01, 2026-12-16).
@@ -21,12 +23,18 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 class AdvisoryUpdater:
     def __init__(
-        self, client: OsvClient, store: AdvisoryStore, nvd: NvdUpdater | None = None
+        self,
+        client: OsvClient,
+        store: AdvisoryStore,
+        nvd: NvdUpdater | None = None,
+        kernel: KernelCveUpdater | None = None,
     ) -> None:
-        """`nvd` downloads NVD's records when NVD is among the ecosystems asked for (#108)."""
+        """`nvd` downloads NVD's records when NVD is among the ecosystems asked for (#108).
+        `kernel` keeps which files the kernel's CVEs are in, and never makes an update fail (#99)."""
         self.client = client
         self.store = store
         self.nvd = nvd
+        self.kernel = kernel
         self._running = asyncio.Lock()
 
     async def update(self, ecosystems: Iterable[str]) -> None:
@@ -63,6 +71,9 @@ class AdvisoryUpdater:
                 await self._update(ecosystem, sorted(releases[ecosystem]))
             except AdvisoryError as error:
                 failures.append(str(error))
+        # Only for servers' own kernels, so not when there is nothing of a distribution.
+        if self.kernel is not None and any(map(_is_distro, releases)):
+            await self.kernel.update()
         if failures:
             raise AdvisoryError("; ".join(failures))
 
@@ -82,6 +93,13 @@ class AdvisoryUpdater:
                 )
                 return
         await self.store.replace_releases(releases, self.client.fetch_all(ecosystem), started)
+
+
+def _is_distro(ecosystem: str) -> bool:
+    try:
+        return isinstance(get_ecosystem(ecosystem), DistroEcosystem)
+    except ValueError:
+        return False
 
 
 async def _nothing() -> AsyncIterator[Advisory]:
