@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from agent.access import (
     SUDO_FILE,
+    ContainerLists,
     HostKey,
     RootDecision,
     RootRequest,
@@ -71,6 +72,7 @@ def server_router(
             authorized_key=application.keys.authorized_key(server.key_path),
             sshd_logins=application.grants.decision(SshdLogins.request(server.name)),
             sshd_settings=application.grants.decision(SshdSettings.request(server.name)),
+            containers=application.grants.decision(ContainerLists.request(server.name)),
         )
 
     @router.get("")
@@ -277,6 +279,21 @@ def server_router(
         if choice.decision == RootDecision.ONCE:
             raise ValueError("Every scan reads sshd's settings, so they need always or deny")
         request = SshdSettings.request(application.servers.get(name).name)
+        application.grants.decide(request, choice.decision, actor=admin)
+        return RootGrantSummary(
+            server=request.server, fact=request.fact, path=request.path, decision=choice.decision
+        )
+
+    @router.post("/{name}/containers")
+    def decide_containers(name: str, choice: RootChoice, admin: Actor) -> RootGrantSummary:
+        """Save whether scans may read the package lists of running containers as root.
+
+        One decision covers every container of the server and their names (CHK-07, SRV-05). Every
+        scan reads them, scheduled ones too, so the choice is always or deny.
+        """
+        if choice.decision == RootDecision.ONCE:
+            raise ValueError("Every scan reads the containers, so they need always or deny")
+        request = ContainerLists.request(application.servers.get(name).name)
         application.grants.decide(request, choice.decision, actor=admin)
         return RootGrantSummary(
             server=request.server, fact=request.fact, path=request.path, decision=choice.decision

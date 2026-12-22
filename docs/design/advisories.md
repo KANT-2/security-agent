@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. 2026-12-22에 Go와 Rust 프로그램, Java 라이브러리를 더했다(#13). 컨테이너 안, 직접 설치한 프로그램의 버전은 아직 없다 |
+| 상태 | 2026-12-16에 OSV 자료 받기, 8개 배포판의 패키지 수집과 대조를 만들었다. 2026-12-17에 Python과 npm 라이브러리(VUL-03, VUL-04), 악성 패키지(VUL-05), 점검하지 않은 소프트웨어 보고(CHK-07)를 더했다. 2026-12-20에 Ruby, PHP, .NET 라이브러리를 더하고, Java, Go, Rust를 분석하는 방법을 제안했다. 2026-12-22에 Go와 Rust 프로그램, Java 라이브러리를 더했다(#13). 실행 중인 컨테이너의 dpkg와 apk 패키지를 더했다(#200). 직접 설치한 프로그램의 버전은 아직 없다 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [VUL-02](../requirements/VUL-02-distro-package-matching.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [VUL-04](../requirements/VUL-04-library-matching.md), [VUL-05](../requirements/VUL-05-malicious-packages.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [SEC-03](../requirements/SEC-03-no-attacks-or-load.md) |
 
 ## 흐름
@@ -221,7 +221,7 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 | 배포판 밖 저장소의 deb | 설치된 버전을 준 저장소의 Release 파일 Origin이 Debian, Ubuntu, UbuntuESM, UbuntuESMApps가 아니다. 저장소에서 사라진 버전(보안 수정으로 바뀐 옛 버전)은 같은 패키지의 다른 버전을 준 저장소로 판단한다. 어느 저장소에도 없으면 파일로 설치한 것이다. Debian Backports는 보안 추적에서 빠져 있어 점검하지 않는다 | `apt-cache policy`, 60초 |
 | 배포판 밖 vendor의 rpm | Vendor가 배포판의 것이 아니다. EPEL의 "Fedora Project", Docker, 직접 빌드한 "(none)" 등이다. 실행 중인 커널이 ELRepo 같은 다른 vendor의 것이어도 여기에 나온다 | rpm 목록에 `%{VENDOR}`, 60초 |
 | 패키지 관리자 밖의 프로그램 | `/opt/*`, `/usr/local/bin/*`, `/usr/local/sbin/*` 중 `dpkg-query --search`, `rpm --query --file`, `apk info --who-owns`가 주인을 모르는 것. NVD로 대조한 [직접 설치한 프로그램](nvd-matching.md#직접-설치한-프로그램)은 빠진다 | 30초 (2026-12-17 정함) |
-| 컨테이너 | `/var/lib/docker`, `/var/lib/containers`, containerd 소켓이 있다. 컨테이너 목록은 root나 docker 그룹이 있어야 볼 수 있어 만들지 않는다 | 위와 같은 명령 |
+| 컨테이너 | `/var/lib/docker`, `/var/lib/containers`, containerd 소켓과 overlay 마운트가 있다. sudo 규칙과 허락이 있으면 실행 중인 컨테이너의 패키지를 [대조하고](#컨테이너-안의-패키지), 찾지 못하는 것만 이 목록에 남는다 | 런타임과 마운트 목록, 10초. 저장소마다 root로 60초 |
 | snap, flatpak | `/var/lib/snapd/snaps/*.snap`, `/var/lib/flatpak/app/*`의 이름 | 위와 같은 명령 |
 | 네트워크 드라이브 | 라이브러리 탐색이 건너뛴 마운트 지점 | 라이브러리 탐색 |
 
@@ -230,12 +230,22 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 - apk는 설치 기록에 저장소가 없어 구분하지 않는다.
 - `unzip`이 없어 읽지 못한 Java 압축은 이 목록이 아니라 `확인 불가`다. 압축 안에 대조할 수 있는 라이브러리가 있기 때문이다 (2026-12-22 정함).
 
+### 컨테이너 안의 패키지
+
+2026-12-22에 만들었다(#200). 무엇을 root로 읽는지와 그 이유는 [root로 읽기 설계](root-library-reads.md#라-컨테이너-안의-패키지-목록을-읽는다-2026-12-22-정함-만듦)에 있다.
+
+- 컨테이너의 `os-release`로 배포판을 정하고, 서버의 패키지와 같은 OSV 자료와 대조한다. 위치는 `container web (nginx:1.25)`처럼 컨테이너의 이름과 이미지다.
+- 커널 패키지(`linux-libc-dev` 등)는 뺀다. 컨테이너는 서버의 커널을 쓴다.
+- 다른 저장소의 패키지는 버전에 든 표시(`~bookworm`, `pgdg`, `+maria~`, `~bpo` 등)로 가린다. 컨테이너에서는 저장소 목록을 물을 수 없어서다. nginx, PostgreSQL, MariaDB는 NVD와 대조하고, 나머지는 "점검하지 않은 것"에 보인다 **(제안)**. 표시가 없는 다른 저장소의 패키지는 배포판 것으로 대조된다.
+- 취약점을 조건으로 하는 점검(CHK-03)은 컨테이너의 취약점으로 돌지 않는다. 그 점검은 서버의 설정을 보는데 컨테이너의 설정은 읽지 않기 때문이다.
+- 작업 지시서는 서버에서 실행할 명령을 만들지 않는다. 고친 버전이 든 이미지를 받거나 만들어 컨테이너를 다시 만들라고 알린다.
+
 ### 앞으로 설계할 것
 
 | 대상 | 막힌 점 | 정할 것 |
 |---|---|---|
 | Java 앱의 남은 것 | 2026-12-22에 [Java](#java)를 만들었다. ear 안의 war 안에 든 jar처럼 두 겹 안쪽, 이름에 버전이 없는 jar, JDK 자체는 찾지 못한다 | 안쪽 압축을 풀지 않고 읽을 방법이 있는지. JDK의 버전을 무엇으로 대조할지 (VUL-03 미정 사항) |
-| 컨테이너 안 | 컨테이너 파일은 root만 읽는다 | root로 읽는 sudo 규칙(SRV-05)으로 overlay 안의 dpkg, rpm, apk 기록을 읽는 방법. 규칙이 없는 서버의 보고. [설계안](root-library-reads.md)은 컨테이너 목록만 root로 읽고 안은 점검하지 않기를 제안한다 **(제안)**. #200 |
+| 컨테이너 안의 남은 것 | rpm 이미지는 목록이 DB라 줄로 읽을 수 없다. 언어 라이브러리는 내용을 더 읽어야 한다 | root로 어디까지 읽을지 |
 
 ## 정하지 않은 것
 

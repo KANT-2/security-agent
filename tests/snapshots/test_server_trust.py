@@ -3,14 +3,24 @@
 These run against the test SSH server, never a real one.
 """
 
+import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
 
-from agent.access import RootGrantStore, RootRequest, ServerState, commands
+from agent.access import (
+    ContainerLists,
+    RootDecision,
+    RootGrantStore,
+    RootRequest,
+    ServerState,
+    commands,
+)
 from agent.probes import FactCatalog, FactSpec, FactType
 from agent.results import Unknown, UnknownReason
+from agent.servers import Server
 from agent.snapshots import Collector, ServerChange, ServerChangeKind, Snapshot
 
 # The server's clock when the snapshot was taken, its boot and its package database then.
@@ -83,6 +93,16 @@ def test_a_server_with_no_sign_of_change_keeps_its_snapshot(unchanged, collector
     ]
     # Only a permanent grant serves a scheduled scan.
     grants.use.assert_called_once_with(SSHD_LOGINS, scheduled=True)
+
+
+def test_a_server_whose_containers_are_read_is_always_collected_again(collector, grants):
+    """#200: a container is replaced without a login or a package installed on the server."""
+    grants.decision.return_value = RootDecision.ALWAYS
+    server = Server("web1", "web1.internal", "scan", Path("/k"), "x")
+    snapshot = Snapshot("web1", NOW, state=STATE)
+    change = asyncio.run(collector.changed_since(server, snapshot))
+    assert change.kind == "not confirmed"
+    grants.decision.assert_called_once_with(ContainerLists.request("web1"))
 
 
 @pytest.mark.parametrize(

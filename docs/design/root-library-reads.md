@@ -2,23 +2,23 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 설계안 **(제안)**. 2026-12-20에 썼다. 코드는 없다 |
-| 관련 이슈 | #5, #13, #108 |
+| 상태 | 컨테이너 안(라)은 2026-12-22에 정하고 만들었다(#200). 라이브러리(가, 나, 다)는 2026-12-20의 설계안 **(제안)**이고 코드는 없다 |
+| 관련 이슈 | #5, #13, #108, #200 |
 | 관련 요구사항 | [SRV-05](../requirements/SRV-05-root-access-request.md), [VUL-03](../requirements/VUL-03-library-discovery.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [SEC-01](../requirements/SEC-01-read-only.md) |
 
 ## 남은 것
 
 - **읽을 수 없는 라이브러리 폴더:** 라이브러리 탐색은 점검 계정으로 돈다. 다른 사용자의 홈처럼 읽을 수 없는 디렉터리는 `확인 불가 (permission denied)`로 이름과 함께 보고하고, 그 서버는 취약점이 없어도 `확인 불가`가 된다 ([라이브러리 탐색](advisories.md#탐색)).
-- **컨테이너:** 런타임(Docker, Podman, containerd)이 있다는 것만 "점검하지 않은 것"으로 보고한다. 컨테이너와 이미지의 파일은 root만 읽을 수 있고(`/var/lib/docker`, `/var/lib/containers/storage`, `/var/lib/containerd`), 컨테이너 목록도 root나 docker 그룹이 있어야 볼 수 있다 ([점검하지 않은 것](advisories.md#점검하지-않은-것)).
+- **컨테이너:** 2026-12-22에 만들었다([라](#라-컨테이너-안의-패키지-목록을-읽는다-2026-12-22-정함-만듦)). 컨테이너와 이미지의 파일은 root만 읽을 수 있고(`/var/lib/docker`, `/var/lib/containers/storage`, `/var/lib/containerd`), 컨테이너 목록도 root나 docker 그룹이 있어야 볼 수 있다 ([점검하지 않은 것](advisories.md#점검하지-않은-것)).
 
 ## 지켜야 할 결정 (2026-12-19)
 
 1. 서버에는 프로그램을 두지 않고 sudo 규칙만 둔다.
 2. 규칙마다 프로그램 하나를 절대 경로로, 인자를 모두 적는다. 와일드카드를 쓰지 않는다.
-3. root로는 파일 내용을 읽지 않는다. 지금 root로 하는 것은 파일 속성(`stat`), sshd 인증 기록(점검 계정의 awk를 거친다), sshd 설정(`sshd -T`)뿐이다.
+3. root로는 파일 내용을 읽지 않는다. 지금 root로 하는 것은 파일 속성(`stat`), sshd 인증 기록(점검 계정의 awk를 거친다), sshd 설정(`sshd -T`)뿐이다. **2026-12-22에 컨테이너 안의 패키지 이름과 버전 줄만 예외로 두었다(라).**
 4. root로 읽은 것도 수집기가 사실 목록의 키만 남기고 버린다.
 
-이 설계는 1, 2를 그대로 지킨다. 3을 바꾸는 안(다)도 비교를 위해 적었지만 추천하지 않는다.
+가와 나는 셋을 모두 지킨다. 서버의 라이브러리에서 3을 바꾸는 안(다)도 비교를 위해 적었지만 추천하지 않는다.
 
 ## 생태계마다 필요한 것
 
@@ -30,9 +30,9 @@
 | Packagist | `vendor/composer/installed.json`의 내용 | 내용 |
 | NuGet | `*.deps.json`의 내용 | 내용 |
 | Maven | jar, war, ear의 이름 목록과 그 안의 `pom.properties`, 안쪽 jar에 든 `pom.properties`의 이름(2026-12-22 정함) | 내용 |
-| 컨테이너 안의 배포판 패키지 | dpkg의 `status`, rpm DB, apk의 `installed`의 내용. 위치는 이미지 레이어와 컨테이너마다 다르다 | 내용. 경로를 미리 알 수 없다 |
+| 컨테이너 안의 배포판 패키지 | dpkg의 `status`, rpm DB, apk의 `installed`의 내용. 위치는 이미지 레이어와 컨테이너마다 다르다 | 내용. 라로 읽는다 |
 
-결정 3을 지키면 root로 읽을 수 있는 것은 PyPI와 RubyGems뿐이다.
+서버의 라이브러리에서 결정 3을 지키면 root로 읽을 수 있는 것은 PyPI와 RubyGems뿐이다.
 
 ## 안
 
@@ -71,35 +71,43 @@ scan ALL=(root) NOPASSWD: /usr/bin/find /home -xdev -type f -name package.json -
 - 인자는 고정이지만, 그 위치에 쓸 수 있는 사용자는 누구나 `node_modules/x/package.json`을 만들 수 있다. `find`가 일반 파일인지 본 뒤 `head`가 열기 전에 그 파일을 `/etc/shadow`로 가는 링크로 바꾸면 root가 그 내용을 읽어 수집기로 보낸다. JSON이 아니라서 버려지지만 내용은 이미 서버를 떠났다. `dd iflag=nofollow`는 마지막 이름만 막고, 중간 디렉터리를 바꿔치는 것은 막지 못한다.
 - 결정 3은 바로 이런 일을 막으려고 정했다. 그래서 추천하지 않는다.
 
-### 라. 컨테이너 목록을 root로 읽는다 (추천)
+### 라. 컨테이너 안의 패키지 목록을 읽는다 (2026-12-22 정함, 만듦)
+
+컨테이너 안도 점검하기로 정했다(#200). 처음 안은 목록만 보이고 안은 점검하지 않는 것이었다. 결정 1, 2는 그대로 두고 결정 3만 좁게 바꾼다: **root는 정해진 컨테이너 저장소에서, 정해진 이름의 파일에 있는, 정해진 말로 시작하는 줄만 읽는다.**
+
+규칙은 저장소마다 `grep` 하나다. 인자가 모두 고정되어 있다.
 
 ```
-scan ALL=(root) NOPASSWD: /usr/bin/docker ps --all --no-trunc --format\={{.ID}}|{{.Image}}|{{.Names}}|{{.State}}
-scan ALL=(root) NOPASSWD: /usr/bin/podman ps --all --no-trunc --format\={{.ID}}|{{.Image}}|{{.Names}}|{{.State}}
+scan ALL=(root) NOPASSWD: /usr/bin/grep -r -a -s -H -Z --include\=status --include\=installed --include\=os-release --exclude-dir\=diff … -e ^Package\: -e ^Status\: … /var/lib/docker/overlay2
 ```
 
-- "점검하지 않은 것"에 런타임의 흔적 대신 컨테이너마다 이름, 이미지, 상태를 보인다. 무엇을 따로 점검해야 하는지 알 수 있다.
-- `--format`으로 이 네 값만 받는다. 명령줄과 환경 변수에는 비밀번호가 있을 수 있어서 받지 않는다. 위 줄은 `visudo -cf -`가 받아들인다(2026-12-20 확인). `=`는 sudoers 규칙대로 `\=`로 적는다.
-- containerd만 있는 서버(Kubernetes 노드)는 `ctr`의 출력에 명령줄이 섞이지 않는지 먼저 확인해야 해서 넣지 않았다 **(제안)**.
-- 목록은 서버 상태를 바꾸지 않는다(CHK-07).
+| 저장소 | 언제 | 컨테이너의 루트 |
+|---|---|---|
+| `/var/lib/docker/overlay2` | Docker의 overlay2 | `<번호>/merged` |
+| `/var/lib/docker/rootfs/overlayfs` | containerd 이미지 저장소를 쓰는 Docker | `<컨테이너 번호>` |
+| `/run/containerd/io.containerd.runtime.v2.task` | containerd만 있는 서버(Kubernetes 노드) | `<이름공간>/<번호>/rootfs` |
+| `/var/lib/containers/storage/overlay` | root로 실행한 Podman | `<번호>/merged` |
 
-### 컨테이너 안은 점검하지 않는다 (추천)
+- **왜 경로를 미리 몰라도 되나:** 실행 중인 컨테이너의 루트는 저장소 아래에 통째로 마운트되어 있다. 저장소의 경로는 고정이고 그 아래는 `grep -r`이 찾는다. 이미지 레이어(`diff`)와 패키지 목록이 있을 수 없는 폴더(`proc`, `home`, `share` 등)는 건너뛴다.
+- **링크 바꿔치기:** GNU `grep -r`은 명령줄에 적힌 경로가 아니면 링크를 따라가지 않고, 이미 연 폴더를 기준으로 `O_NOFOLLOW`로 파일을 연다. 도는 동안 컨테이너 안의 사용자가 파일이나 폴더를 링크로 바꿔도 서버의 파일을 읽지 않는다. 다의 `find … -exec`와 다른 점이다.
+- **나가는 줄:** 패키지 이름, 버전, 상태, 원본 패키지와 배포판 번호의 줄뿐이다. 관리자(Maintainer), 설명, 다른 파일의 내용은 `grep`에서 걸러져 서버를 떠나지 않는다.
+- **남의 이름으로 속이기:** 파일 이름에는 줄바꿈이 들 수 있다. `-Z`로 경로 뒤에 NUL을 두고 차례로 읽어, 이름에 넣은 글이 다른 컨테이너의 줄로 보이지 않는다. 경로가 정해진 자리와 다른 파일은 버린다.
+- **이름과 이미지:** `docker ps`와 `podman ps`를 `--format {{.ID}}%{{.Names}}%{{.Image}}`로 실행한다. 명령줄과 환경 변수에는 비밀번호가 있을 수 있어 받지 않는다. 이미지의 레지스트리 주소는 뺀다. 이름을 읽지 못하면 번호 앞 12자로 부른다. Kubernetes 노드는 늘 번호로 부른다.
+- **컨테이너 안에서 아무것도 실행하지 않는다.** `docker exec`, `docker export`는 쓰지 않는다.
+- **허락:** sshd 설정처럼 서버마다 **계속**과 **거부** 중에서 고른다. 서버 화면의 **sudo 규칙**에서 정한다. 규칙이나 허락이 없으면 런타임이 있다는 것과 이유를 "점검하지 않은 것"에 보인다. 허락했는데 읽지 못하면 `확인 불가`다.
+- **다시 수집:** 컨테이너는 셸 접속이나 패키지 설치 없이 바뀐다. 허락한 서버는 정기 점검마다 다시 수집한다.
+- **시험:** 규칙은 `visudo -cf`로 확인했다. 읽는 것은 만든 폴더에 같은 `grep`을 root 없이 돌려 확인했다. 실제 Docker와 Podman으로는 아직 확인하지 않았다.
 
-컨테이너 안의 패키지 목록은 이미지 레이어의 파일 내용이다. 경로가 레이어와 컨테이너마다 달라 와일드카드 없이 규칙에 적을 수 없고(결정 2), 내용을 root로 읽어야 한다(결정 3). 다른 길도 막혀 있다.
+찾지 못하는 것은 "점검하지 않은 것"에 보인다.
 
-| 길 | 막히는 이유 |
-|---|---|
-| `docker exec <컨테이너> cat /var/lib/dpkg/status` | 컨테이너 안에서 프로그램을 실행한다. 인자가 컨테이너마다 달라 규칙에 적을 수 없다 |
-| `docker image save`, `docker export` | 이미지 전체를 꺼낸다. 비밀이 든 파일도 함께 나온다 |
-| `docker sbom`, `docker scout` 같은 플러그인 | 서버에 설치해야 한다 (SEC-01, SRV-03) |
-| 레이어의 `status` 파일을 `find … -exec`로 읽기 | 다와 같은 링크 바꿔치기. 컨테이너 안의 사용자도 레이어에 링크를 만들 수 있다 |
-
-그래서 컨테이너 안은 "점검하지 않은 것"으로 두고, 이미지는 레지스트리나 CI의 이미지 점검으로 확인하라고 보고서에서 안내한다 **(제안)**.
+- rpm으로 만든 이미지. 목록이 글이 아니라 DB다.
+- 패키지 목록이 없는 이미지와 목록을 다른 곳(`status.d`)에 두는 distroless 이미지
+- 컨테이너 안의 언어 라이브러리와 패키지 관리자 밖의 프로그램
+- 멈춘 컨테이너와 실행하지 않은 이미지
+- 저장 위치를 바꾼 런타임. 마운트의 수만 보인다. root 없이 실행한 Podman은 다른 사용자의 마운트 공간에 있어 보이지 않는다.
 
 ## 정할 것
 
-1. 가(root로 이름만 찾기)를 받을지. 받으면 PyPI와 RubyGems만 읽을 수 없는 폴더 안까지 찾는다.
+1. 가(root로 이름만 찾기)를 받을지. 받으면 PyPI와 RubyGems만 읽을 수 없는 폴더 안까지 찾는다. #5
 2. 읽을 수 없는 폴더 안의 npm, PHP, .NET, Java를 `확인 불가`로 둘지, 나(ACL 안내)를 함께 둘지.
-3. 라(컨테이너 목록)를 받을지, 어느 런타임까지 넣을지(Docker, Podman, containerd).
-4. 컨테이너 안은 점검하지 않는 것으로 정할지.
-5. 가와 라의 허락을 **계속**과 **거부**로만 받을지(sshd 설정과 같게).
+3. 가의 허락을 **계속**과 **거부**로만 받을지(sshd 설정과 같게).

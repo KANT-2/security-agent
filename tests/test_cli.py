@@ -201,8 +201,9 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     lab.answers[str(commands.list_apt_origins())] = (0, APT_POLICY)
     lab.answers[str(commands.list_unmanaged_software())] = (
         0,
-        "unmanaged\t/opt/app\ncontainers\t/var/lib/docker\n",
+        "unmanaged\t/opt/app\n",
     )
+    lab.answers[str(commands.list_containers())] = (0, "runtime\t/var/lib/docker\n")
     site = "/opt/app/venv/lib/python3.11/site-packages"
     # The search roots every server starts with.
     roots = Server("x", "x", "x", Path("/x"), "x").library_roots
@@ -315,6 +316,7 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         str(commands.find_programs(roots)),
         str(commands.find_java_packages(roots)),
         str(commands.find_known_programs(roots)),
+        str(commands.list_containers()),
         str(commands.list_unmanaged_software()),
     ]
     # Nothing about the server went to OSV (VUL-01).
@@ -418,6 +420,7 @@ def _vulnerable_openssh(app, lab, osv):
     )
     lab.answers[str(commands.list_apt_origins())] = (0, APT_POLICY)
     lab.answers[str(commands.list_unmanaged_software())] = (0, "")
+    lab.answers[str(commands.list_containers())] = (0, "")
     roots = Server("x", "x", "x", Path("/x"), "x").library_roots
     searched = "".join(f"#searched\t{root}\n" for root in roots)
     for search in (

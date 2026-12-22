@@ -2,6 +2,7 @@
 
 from agent.access import OperatingSystem
 from agent.packages.apk_collector import ApkCollector
+from agent.packages.container_collector import ContainerCollector
 from agent.packages.dotnet_collector import DotnetCollector
 from agent.packages.dpkg_collector import DpkgCollector
 from agent.packages.hand_installed_collector import HandInstalledCollector
@@ -29,6 +30,7 @@ COLLECTORS: dict[str, PackageCollector] = {
         ProgramCollector(),
         JavaCollector(),
         HandInstalledCollector(),
+        ContainerCollector(),
         UnmanagedCollector(),
     )
 }

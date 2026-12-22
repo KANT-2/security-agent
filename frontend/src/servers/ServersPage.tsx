@@ -59,7 +59,7 @@ export function ServersPage() {
 
   async function decideRoot(name: string, use: RootUse, decision: RootDecision) {
     // The administrator's decision is saved through the server API, never by the model (SEC-06).
-    const path = use === 'sshd' ? 'sshd-logins' : 'sshd-settings'
+    const path = { sshd: 'sshd-logins', settings: 'sshd-settings', containers: 'containers' }[use]
     await postJson<RootGrantSummary>(`/api/servers/${encodeURIComponent(name)}/${path}`, { decision })
     await client.invalidateQueries({ queryKey: ['servers'] })
   }

@@ -13,6 +13,7 @@ WorkTerminals in `remediation` open one.
 from agent.access import commands
 from agent.access.command_result import CommandResult
 from agent.access.commands import KERNEL_SETTING, SERVICE_NAME
+from agent.access.container_lists import ContainerLists
 from agent.access.host_key import HostKey
 from agent.access.key_folder import KeyFolder
 from agent.access.login_history import LoginHistory
@@ -42,6 +43,7 @@ __all__ = [
     "SERVICE_NAME",
     "SUDO_FILE",
     "CommandResult",
+    "ContainerLists",
     "HostKey",
     "KeyFolder",
     "LoginHistory",

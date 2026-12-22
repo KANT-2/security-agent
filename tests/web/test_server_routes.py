@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.access import SUDO_FILE, RootRequest, render_sudo_rules
+from agent.access import SUDO_FILE, ContainerLists, RootRequest, render_sudo_rules
 from agent.application import Application
 from agent.probes import FactSpec, FactType
 from agent.web import create_app
@@ -84,6 +84,7 @@ def test_server_is_listed_and_tested_after_its_host_key_is_compared(
             "authorized_key": line,
             "sshd_logins": None,
             "sshd_settings": None,
+            "containers": None,
         }
         assert saved.json() == listed
         assert client.get("/api/servers").json() == [listed]
@@ -368,7 +369,22 @@ def test_sshd_settings_are_allowed_for_every_scan_with_one_decision(client, appl
     assert client.get("/api/servers").json()[0]["sshd_settings"] == "deny"
 
 
-@pytest.mark.parametrize("path", ["sudo-rules", "sshd-logins", "sshd-settings"])
+def test_containers_are_allowed_for_every_scan_with_one_decision(client, application, lab):
+    """CHK-07, SRV-05: one decision lets scans, scheduled ones too, read every container."""
+    with lab.serving() as server:
+        client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
+    once = client.post("/api/servers/web1/containers", json={"decision": "once"})
+    assert once.status_code == 400
+    saved = client.post("/api/servers/web1/containers", json={"decision": "always"})
+    assert saved.json()["fact"] == "containers"
+    listed = client.get("/api/servers").json()[0]
+    assert (listed["containers"], listed["sshd_settings"]) == ("always", None)
+    assert application.grants.use(ContainerLists.request("web1"), scheduled=True)
+    client.post("/api/servers/web1/containers", json={"decision": "deny"})
+    assert client.get("/api/servers").json()[0]["containers"] == "deny"
+
+
+@pytest.mark.parametrize("path", ["sudo-rules", "sshd-logins", "sshd-settings", "containers"])
 def test_reading_as_root_names_only_a_registered_server(client, path):
     if path == "sudo-rules":
         response = client.get(f"/api/servers/10.0.0.9/{path}")
@@ -384,7 +400,7 @@ def test_sshd_records_are_allowed_only_with_the_header(application, lab, client)
     with lab.serving() as server:
         client.post("/api/servers", json={**_form(server), "fingerprint": _fingerprint(lab)})
     bare = TestClient(create_app(application, hosts=["testserver"], production=False))
-    for path in ("sshd-logins", "sshd-settings"):
+    for path in ("sshd-logins", "sshd-settings", "containers"):
         response = bare.post(f"/api/servers/web1/{path}", json={"decision": "always"})
         assert response.status_code == 403
     listed = client.get("/api/servers").json()[0]

@@ -19,3 +19,6 @@ class ServerSummary(BaseModel):
     # Whether scans may read the settings sshd uses as root (CHK-01, SRV-05).
     # None until decided.
     sshd_settings: RootDecision | None = None
+    # Whether scans may read the package lists of running containers as root (CHK-07, SRV-05).
+    # None until decided.
+    containers: RootDecision | None = None

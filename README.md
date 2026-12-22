@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 서버 등록, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리의 취약점 대조(`vuln-agent scan`), 웹 화면과 로그인, 대화로 점검 작성, 알림, 관리자가 승인한 명령으로 조치하기까지 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx, BIND, Tomcat)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다. 아직 하지 않는 일은 [요구사항 목록](docs/requirements/README.md#다음에-할-일)에 있습니다.
+> 서버 등록, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리의 취약점 대조(`vuln-agent scan`), 웹 화면과 로그인, 대화로 점검 작성, 알림, 관리자가 승인한 명령으로 조치하기까지 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. 컨테이너 안은 관리자가 sudo 규칙을 넣고 허락한 서버에서, 실행 중인 컨테이너의 Debian, Ubuntu, Alpine 패키지를 점검합니다. 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx, BIND, Tomcat)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다. 아직 하지 않는 일은 [요구사항 목록](docs/requirements/README.md#다음에-할-일)에 있습니다.
 
 ## 하는 일
 
@@ -161,7 +161,8 @@ vuln-agent server test web1
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
 # 설치된 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
 # Ubuntu, RHEL, Rocky Linux, AlmaLinux, SLES, openSUSE, Alpine. 배포판 밖 저장소의 패키지,
-# /opt와 /usr/local의 프로그램, 컨테이너는 대조하지 않고 "Not checked"에 보입니다.
+# /opt와 /usr/local의 프로그램은 버전을 아는 것(nginx, Tomcat, Node.js 등)만 NVD와 대조하고
+# 나머지는 "Not checked"에 보입니다. 컨테이너는 sudo 규칙과 허락이 있어야 대조합니다.
 vuln-agent scan web1
 
 # 취약점이 어느 서버에 영향을 주는지, 서버마다 무엇이 필요한지 봅니다. 저장된 결과만 읽습니다.
@@ -219,7 +220,7 @@ vuln-agent classify --notify email
 
 정기 점검은 수집한 뒤 서버가 바뀌었을 수 있을 때만 다시 수집합니다. 셸 접속(로그인 기록과 sshd 인증 기록), 패키지 데이터베이스 변경, 재부팅이 그 표시입니다. 사실 목록에 새 항목이 생긴 뒤 첫 정기 점검에서도 한 번 다시 수집합니다. sshd 인증 기록은 sudo 규칙으로 journal에서 root로 읽으므로, 규칙이나 journal이 없거나 **계속** 허락하지 않은 서버는 정기 점검마다 다시 수집합니다. 확인하지 못한 것은 바뀌지 않은 것으로 보지 않습니다.
 
-root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡니다. 웹 화면의 **서버**에서 서버마다 **sudo 규칙**을 펼치거나 `vuln-agent sudo-rules NAME`으로 규칙을 받아, 검토한 뒤 서버에서 root로 `visudo -f /etc/sudoers.d/vuln-agent-read`를 실행해 넣습니다. 규칙마다 프로그램(`/usr/sbin/sshd -T`, `/usr/bin/journalctl`, 파일마다 `/usr/bin/stat`)과 인자를 모두 정해 두어, 그 명령 말고는 root로 실행할 수 없습니다. 파일 내용은 root로 읽지 않습니다. 사실 목록의 파일이 바뀌면 규칙도 바뀌므로 다시 넣습니다. 같은 화면에서 정기 점검이 sshd 인증 기록을 읽을지, 점검이 sshd 설정을 읽을지 정합니다. 이전의 읽기 도우미를 설치한 서버는 규칙을 같은 파일에 넣으면 도우미의 sudo 규칙이 사라지고, 남은 `/usr/local/libexec/vuln-agent-read`와 `/etc/vuln-agent/read-allow`는 지워도 됩니다.
+root로 읽을 때는 서버에 프로그램을 두지 않고 sudo 규칙만 둡니다. 웹 화면의 **서버**에서 서버마다 **sudo 규칙**을 펼치거나 `vuln-agent sudo-rules NAME`으로 규칙을 받아, 검토한 뒤 서버에서 root로 `visudo -f /etc/sudoers.d/vuln-agent-read`를 실행해 넣습니다. 규칙마다 프로그램(`/usr/sbin/sshd -T`, `/usr/bin/journalctl`, 컨테이너 저장소마다 `/usr/bin/grep`, `docker ps`, `podman ps`, 파일마다 `/usr/bin/stat`)과 인자를 모두 정해 두어, 그 명령 말고는 root로 실행할 수 없습니다. 서버의 파일 내용은 root로 읽지 않고, 컨테이너 안에서는 패키지 이름과 버전 줄만 읽습니다. 사실 목록의 파일이 바뀌면 규칙도 바뀌므로 다시 넣습니다. 같은 화면에서 정기 점검이 sshd 인증 기록을 읽을지, 점검이 sshd 설정과 컨테이너 안의 패키지를 읽을지 정합니다. 이전의 읽기 도우미를 설치한 서버는 규칙을 같은 파일에 넣으면 도우미의 sudo 규칙이 사라지고, 남은 `/usr/local/libexec/vuln-agent-read`와 `/etc/vuln-agent/read-allow`는 지워도 됩니다.
 
 처음 `vuln-agent db upgrade`를 하면 첫 사실 목록 40개가 들어갑니다. 중요 파일(`/etc/passwd`, `/etc/shadow`, `/etc/sudoers` 등)의 소유자·그룹·권한, telnet·FTP·r 계열·rpcbind·NFS 포트와 SSH 배너, vsftpd·rpcbind·nfs-server·snmpd의 실행 여부, sshd 설정 다섯 가지입니다. 파일 내용은 읽지 않고, sshd 설정만 root로 읽습니다. 알려진 취약점의 점검에 쓸 12개도 함께 들어갑니다. sshd의 `LoginGraceTime`과 암호·MAC 목록, pkexec, cups-browsed, `/etc/hosts.equiv`의 권한, 커널 설정과 모듈이고, 커널은 root 없이 읽습니다. Samba와 nginx의 설정 7개, BIND의 설정 1개, Tomcat의 설정 2개도 들어갑니다. Samba는 `testparm`으로, BIND는 `named-checkconf`로, nginx와 Tomcat은 `/etc/nginx`, `/etc/tomcat*`의 설정 파일과 Tomcat 앱의 `web.xml`로 root 없이 읽고, 파일 내용은 남기지 않습니다. 점검 계정이 읽지 못하는 설정은 확인 불가로 남습니다.
 

@@ -72,6 +72,7 @@ def answers(npm=SEARCHED, state=STATE, system=SYSTEM):
         commands.list_dpkg_packages(): DPKG,
         commands.list_apt_origins(): APT,
         commands.list_unmanaged_software(): "",
+        commands.list_containers(): "",
         commands.find_python_packages(ROOTS): SEARCHED,
         commands.find_npm_packages(ROOTS): npm,
         commands.find_ruby_packages(ROOTS): SEARCHED,

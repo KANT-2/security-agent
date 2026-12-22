@@ -15,9 +15,6 @@ LISTING = """\
 unmanaged\t/opt/app
 unmanaged\t/opt/tomcat
 unmanaged\t/usr/local/bin/node
-containers\t/var/lib/docker
-containers\t/run/containerd/containerd.sock
-containers\t/somewhere/else
 snap\tcore22_1122.snap
 snap\tlxd_29351.snap
 snap\tcore22_1380.snap
@@ -40,7 +37,6 @@ def test_software_outside_package_managers_is_listed_as_not_covered():
     assert sent == [commands.list_unmanaged_software()]
     assert inventory.packages == ()
     assert inventory.unknowns == (
-        Unknown("containers and images", UnknownReason.NOT_COVERED, "Docker, containerd"),
         Unknown("flatpak apps", UnknownReason.NOT_COVERED, "org.mozilla.firefox"),
         Unknown("snap packages", UnknownReason.NOT_COVERED, "core22, lxd"),
         Unknown(

@@ -8,7 +8,7 @@ from agent.advisories.advisory_store import AdvisoryStore
 from agent.advisories.affected_range import AffectedRange
 from agent.advisories.nvd_matcher import NVD, NvdMatcher
 from agent.ecosystems import Ecosystem, get_ecosystem
-from agent.packages import PROGRAM, UNMANAGED, Inventory, OutsidePackage, Package
+from agent.packages import CONTAINER, PROGRAM, UNMANAGED, Inventory, OutsidePackage, Package
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
 
 # Maven names are groupId:artifactId. A jar known only by its file name is named by its artifactId
@@ -127,9 +127,14 @@ class AdvisoryMatcher:
 
     def names(self, findings: Iterable[Finding]) -> frozenset[str]:
         """Every id the vulnerabilities found go by: those of the records that found them, and the
-        aliases of these, such as the CVE ids an Ubuntu or Red Hat record covers (CHK-03)."""
+        aliases of these, such as the CVE ids an Ubuntu or Red Hat record covers (CHK-03).
+
+        Those of packages in containers are left out: checks weigh them against the settings of the
+        server, which say nothing about a container (#200)."""
         by_package: dict[tuple[str, str], set[str]] = defaultdict(set)
         for finding in findings:
+            if (finding.location or "").startswith(CONTAINER):
+                continue
             by_package[finding.ecosystem, finding.package].add(finding.advisory_id)
         names: set[str] = set()
         for (ecosystem, package), records in by_package.items():

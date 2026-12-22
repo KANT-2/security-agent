@@ -6,7 +6,7 @@ import { getJson, type RootDecision, type SudoRulesText } from '../api/client'
 import { CopyText } from './CopyText'
 
 /** What is read as root besides files, each with its own decision on the server. */
-export type RootUse = 'sshd' | 'settings'
+export type RootUse = 'sshd' | 'settings' | 'containers'
 
 interface Props {
   server: string
@@ -14,6 +14,8 @@ interface Props {
   logins: RootDecision | null
   /** Whether scans may read the settings sshd uses; null until decided. */
   settings: RootDecision | null
+  /** Whether scans may read the package lists of running containers; null until decided. */
+  containers: RootDecision | null
   onDecide: (use: RootUse, decision: RootDecision) => Promise<void>
 }
 
@@ -29,12 +31,12 @@ function stateOf(decision: RootDecision | null): State {
 /**
  * The sudo rules of a server, and what may be read as root besides files: sshd's authentication
  * records, for scheduled scans to tell whether a snapshot can still be trusted (CHK-06), and the
- * settings sshd uses (CHK-01). The rules are the agent's, built from the registration and the
+ * settings sshd uses (CHK-01), and the packages in running containers (CHK-07). The rules are the agent's, built from the registration and the
  * catalog, and are fetched only when the panel is opened. Each names one program and all its
  * arguments. The administrator reviews them and puts them on the server with visudo: nothing
  * is installed (SRV-05).
  */
-export function SudoRules({ server, logins, settings, onDecide }: Props) {
+export function SudoRules({ server, logins, settings, containers, onDecide }: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const rules = useQuery({
@@ -50,6 +52,7 @@ export function SudoRules({ server, logins, settings, onDecide }: Props) {
         {t('servers.sudo.title')}
         <span className="server-helper-state">{t(`servers.sudo.state.${stateOf(logins)}`)}</span>
         <span className="server-helper-state">{t(`servers.sudo.settingsState.${stateOf(settings)}`)}</span>
+        <span className="server-helper-state">{t(`servers.sudo.containersState.${stateOf(containers)}`)}</span>
       </summary>
       <p className="server-key-lead">{t('servers.sudo.lead')}</p>
       {rules.isSuccess ? (
@@ -76,6 +79,7 @@ export function SudoRules({ server, logins, settings, onDecide }: Props) {
       )}
       <RootUseDecision server={server} use="sshd" state={stateOf(logins)} onDecide={onDecide} />
       <RootUseDecision server={server} use="settings" state={stateOf(settings)} onDecide={onDecide} />
+      <RootUseDecision server={server} use="containers" state={stateOf(containers)} onDecide={onDecide} />
     </details>
   )
 }
