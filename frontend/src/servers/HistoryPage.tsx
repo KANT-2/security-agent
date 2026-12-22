@@ -51,7 +51,7 @@ export function HistoryPage({ server }: { server: string }) {
         {stored.data?.report && stored.data.judged_at && (
           <>
             <p className="page-note">{t('history.judged', { time: formatTime(stored.data.judged_at, i18n.language) })}</p>
-            <ReportView report={stored.data.report} />
+            <ReportView report={stored.data.report} fixes />
           </>
         )}
       </section>
@@ -62,11 +62,11 @@ export function HistoryPage({ server }: { server: string }) {
         <ol className="history-list">
           {entries.map((entry) =>
             entry.kind === 'scan' ? (
-              <HistoryScanItem key={entry.at} scan={entry.scan} />
+              <HistoryScanItem key={entry.at} server={server} scan={entry.scan} />
             ) : entry.kind === 'suppression' ? (
               <SuppressionEvent key={`${entry.at} ${entry.event.event} ${entry.event.target}`} event={entry.event} />
             ) : (
-              <QuietScans key={entry.at} scans={entry.scans} />
+              <QuietScans key={entry.at} server={server} scans={entry.scans} />
             ),
           )}
         </ol>
@@ -91,7 +91,7 @@ export function HistoryPage({ server }: { server: string }) {
 }
 
 /** Scheduled scans in a row that changed nothing, in one line that opens. */
-function QuietScans({ scans }: { scans: HistoryScan[] }) {
+function QuietScans({ server, scans }: { server: string; scans: HistoryScan[] }) {
   const { t, i18n } = useTranslation()
   return (
     <li className="history-quiet">
@@ -105,7 +105,7 @@ function QuietScans({ scans }: { scans: HistoryScan[] }) {
         {() => (
           <ol className="history-list">
             {scans.map((scan) => (
-              <HistoryScanItem key={scan.at} scan={scan} />
+              <HistoryScanItem key={scan.at} server={server} scan={scan} />
             ))}
           </ol>
         )}

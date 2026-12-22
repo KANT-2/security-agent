@@ -63,7 +63,7 @@ export function ServerScanResult({ server, scan, open, onAgain }: Props) {
             {t('servers.scan.result')}
           </summary>
           <p className="server-key-lead">{t('servers.scan.byCode')}</p>
-          <ReportView report={scan.report} />
+          <ReportView report={scan.report} fixes />
         </details>
       ) : (
         scan.state === 'finished' && <p className="server-scan-note">{t('servers.scan.gone')}</p>

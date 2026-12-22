@@ -1125,6 +1125,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/runbook/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain
+         * @description Have the model for automatic tasks explain a runbook (#209).
+         *
+         *     It changes no command or verdict (AGT-03). It is asked only here, when an administrator
+         *     wants it, and what it wrote is not kept.
+         */
+        post: operations["explain_api_servers__name__runbook_explanation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{name}/runbook/commands": {
         parameters: {
             query?: never;
@@ -1364,6 +1387,23 @@ export interface components {
             server?: string | null;
         };
         /**
+         * AffectedServer
+         * @description Another server that has the same vulnerability unresolved (#209).
+         *
+         *     `packages` are its packages with their versions. One an administrator suppressed stays listed
+         *     (AGT-04).
+         */
+        AffectedServer: {
+            /** Server */
+            server: string;
+            /** Packages */
+            packages: string[];
+            /** Fixable */
+            fixable: boolean;
+            /** Suppressed */
+            suppressed: boolean;
+        };
+        /**
          * AttemptKind
          * @description How one attempt to classify a vulnerability ended (#66).
          *
@@ -1407,6 +1447,20 @@ export interface components {
              */
             caused_by_request: boolean;
         };
+        /**
+         * ChangeKind
+         * @description What changes when a package is upgraded to its fixed version, told from the versions alone
+         *     (#60).
+         *
+         *     - PATCH: only the distribution's revision changes, such as 3.0.2-0ubuntu1.12 to
+         *       3.0.2-0ubuntu1.15. The distribution backported a fix to the same upstream version.
+         *     - UPSTREAM: the upstream version changes within the same major version.
+         *     - MAJOR: the major version changes, or the minor one of a 0.x version. It may not be
+         *       compatible.
+         *     - UNKNOWN: there is no fixed version, or a version could not be read.
+         * @enum {string}
+         */
+        ChangeKind: "patch" | "upstream" | "major" | "unknown";
         /**
          * ChatMessage
          * @description A message for the assistant, and the model the user picked for it (MDL-01).
@@ -2102,6 +2156,12 @@ export interface components {
             servers: string[];
         };
         /**
+         * Restart
+         * @description What has to restart for an upgrade of a package to take effect (#59).
+         * @enum {string}
+         */
+        Restart: "reboot" | "services" | "library users" | "application" | "unknown";
+        /**
          * ResultChoice
          * @description Whether the user receives scheduled scan results in their main conversation (WEB-02).
          */
@@ -2213,6 +2273,58 @@ export interface components {
             latest: components["schemas"]["WorkCommandSummary"] | null;
         };
         /**
+         * RunbookEffect
+         * @description What fixing one package touches on its server, told by code (#209, AGT-03).
+         *
+         *     `installed`, `upgraded` and `removed` are the packages a simulated upgrade changed along with
+         *     it, on a new system of the release and not on the server. When `outcome` is unknown, `untested`
+         *     or else `reason` says why: empty lists then mean nothing (CHK-04). `unknowns` are the services,
+         *     processes and kernels that could not be told.
+         */
+        RunbookEffect: {
+            change: components["schemas"]["ChangeKind"];
+            outcome: components["schemas"]["SimulationOutcome"];
+            /** Untested */
+            untested: ("no_fix" | "not_run") | null;
+            /** Reason */
+            reason: string;
+            /** Installed */
+            installed: string[];
+            /** Upgraded */
+            upgraded: string[];
+            /** Removed */
+            removed: string[];
+            restart: components["schemas"]["Restart"];
+            /** Services */
+            services: components["schemas"]["ServiceState"][];
+            /** Reboot Pending */
+            reboot_pending: boolean | null;
+            /** Unknowns */
+            unknowns: components["schemas"]["Unknown"][];
+        };
+        /**
+         * RunbookExplanation
+         * @description What a model wrote about a runbook, or in `note` why there is nothing (#209, MDL-04).
+         *
+         *     `why` names the reasons the page has its own words for.
+         */
+        RunbookExplanation: {
+            /** Text */
+            text: string;
+            /** Note */
+            note: string;
+            /** Why */
+            why: ("no_model" | "safety_claim") | null;
+        };
+        /**
+         * RunbookExplanationForm
+         * @description Which runbook of a server to have explained (#209).
+         */
+        RunbookExplanationForm: {
+            /** Advisory Id */
+            advisory_id: string;
+        };
+        /**
          * RunbookList
          * @description What there is to fix on a server, as the last stored scans found it (REM-01).
          *
@@ -2240,14 +2352,19 @@ export interface components {
             notes: string[];
             /** Commands */
             commands: components["schemas"]["RunbookCommandView"][];
+            effect: components["schemas"]["RunbookEffect"];
         };
         /**
          * RunbookTarget
          * @description An unresolved vulnerability of a server, to open its runbook (REM-01).
+         *
+         *     `records` are the ids results name it by, such as Debian's own of a CVE.
          */
         RunbookTarget: {
             /** Advisory Id */
             advisory_id: string;
+            /** Records */
+            records: string[];
             /** Packages */
             packages: string[];
             /** Malicious */
@@ -2260,6 +2377,9 @@ export interface components {
         /**
          * RunbookView
          * @description The runbook of one vulnerability on one server, made by code alone (REM-01, AGT-03).
+         *
+         *     `others` are the other servers that have it, and `not_known` those that may: they were not
+         *     judged, or not in full (CHK-04).
          */
         RunbookView: {
             /** Advisory Id */
@@ -2276,6 +2396,10 @@ export interface components {
             restart_notes: string[];
             /** Response */
             response: string[];
+            /** Others */
+            others: components["schemas"]["AffectedServer"][];
+            /** Not Known */
+            not_known: components["schemas"]["Unknown"][];
         };
         /**
          * ScanActivity
@@ -2503,6 +2627,16 @@ export interface components {
             sshd_settings?: components["schemas"]["RootDecision"] | null;
         };
         /**
+         * ServiceState
+         * @description A service related to a package, as the server's snapshot saw it (#59).
+         */
+        ServiceState: {
+            /** Name */
+            name: string;
+            /** Running */
+            running: boolean;
+        };
+        /**
          * SetUpForm
          * @description A one-time setup code from an administrator, with a new password and authenticator app.
          */
@@ -2556,6 +2690,15 @@ export interface components {
             /** Code */
             code: string;
         };
+        /**
+         * SimulationOutcome
+         * @description How a simulated upgrade in a test environment ended (#60).
+         *
+         *     PASSED says only that the package manager would install the fixed version: the server's own
+         *     settings and data are not in the test environment. UNKNOWN is never read as PASSED (CHK-04).
+         * @enum {string}
+         */
+        SimulationOutcome: "passed" | "failed" | "unknown";
         /**
          * Status
          * @enum {string}
@@ -4801,6 +4944,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunbookView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_api_servers__name__runbook_explanation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunbookExplanationForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunbookExplanation"];
                 };
             };
             /** @description Validation Error */

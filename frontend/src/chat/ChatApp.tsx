@@ -219,7 +219,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             {route.page === 'servers' ? (
               <ServersPage />
             ) : route.page === 'fix' ? (
-              <RunbookPage key={route.server} server={route.server} onShell={openShell} />
+              <RunbookPage key={`${route.server} ${route.advisory}`} server={route.server} advisory={route.advisory} onShell={openShell} />
             ) : route.page === 'history' ? (
               <HistoryPage key={route.server} server={route.server} />
             ) : route.page === 'settings' ? (

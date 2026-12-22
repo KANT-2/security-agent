@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from agent.web.runbook_command_view import RunbookCommandView
+from agent.web.runbook_effect import RunbookEffect
 
 
 class RunbookStepView(BaseModel):
@@ -11,3 +12,4 @@ class RunbookStepView(BaseModel):
     fixed_version: str | None
     notes: list[str]
     commands: list[RunbookCommandView]
+    effect: RunbookEffect

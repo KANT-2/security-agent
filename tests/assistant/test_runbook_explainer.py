@@ -1,6 +1,7 @@
 """A model's explanation is added to a runbook apart from its commands (#61)."""
 
 import asyncio
+import json
 from unittest.mock import create_autospec
 
 import pytest
@@ -18,7 +19,7 @@ from agent.remediation import (
     ServiceState,
     UpgradeAnalyzer,
 )
-from agent.results import FixStatus
+from agent.results import FixStatus, Unknown, UnknownReason
 
 ADDRESS = "10.0.0.5"
 REFUSAL = AIMessage(
@@ -135,3 +136,37 @@ def test_explanation_call_is_kept_without_its_body(add_model):
         ModelCallOutcome.ANSWER,
     )
     assert (call.input_tokens, call.output_tokens, call.conversation_id) == (30, 5, None)
+
+
+def test_effects_reach_the_model_as_numbers_and_kinds_only(add_model):
+    """#209, SEC-04: how much the fix touches, but no name of a service."""
+    found = ServerImpact(
+        "web1",
+        "Debian:12",
+        "openssh",
+        "1:9.2p1-2+deb12u2",
+        FixStatus.AVAILABLE,
+        "1:9.2p1-2+deb12u3",
+        None,
+        Restart.SERVICES,
+        services=(ServiceState("payroll-ssh", True), ServiceState("spare-ssh", False)),
+        unknowns=(Unknown("secret-sshd", UnknownReason.NOT_COLLECTED),),
+    )
+    explainer = RunbookExplainer(add_model("a", AIMessage("Explained")))
+    asyncio.run(explainer.explain(_runbook(), "", [found], korean=True))
+    [sent] = add_model.sent
+    data = json.loads(sent[-1].content.removeprefix("<data>\n").removesuffix("\n</data>"))
+    assert data["effects"] == {
+        "packages_also_installed": 0,
+        "packages_also_upgraded": 0,
+        "packages_also_removed": 0,
+        "upgrades_not_tested": 1,
+        "restart_kinds": ["services"],
+        "services_to_restart": 2,
+        "services_running_now": 1,
+        "not_known": 1,
+    }
+    text = "\n".join(str(message.content) for message in sent)
+    for secret in ("payroll-ssh", "spare-ssh", "secret-sshd", "web1"):
+        assert secret not in text
+    assert "Korean" in sent[0].content

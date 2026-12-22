@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 from datetime import date, timedelta
 from pathlib import Path
@@ -43,6 +44,7 @@ from agent.assistant import (
     Redactor,
     ResultDeliveryStore,
     ResultSummarizer,
+    RunbookExplainer,
     TaskAgent,
     TaskBudget,
     ToolCallLog,
@@ -65,6 +67,7 @@ from agent.remediation import (
     ImpactAnalyzer,
     NoUpgradeTester,
     Remediation,
+    Runbook,
     RunbookWriter,
     TerminalLog,
     UpgradeAnalyzer,
@@ -478,6 +481,19 @@ class Application:
             records=self.records,
             role=WORK_ROLE.format(server=name),
         )
+
+    async def explain_runbook(self, advisory_id: str, server: str) -> Runbook:
+        """A runbook with what the model for automatic tasks wrote about it, or a note on why
+        there is nothing (#209, MDL-04). An administrator asks for it on the page.
+
+        The model gets no name, address or service of the server, only how much is touched
+        (SEC-04).
+        """
+        impact, runbook = await asyncio.to_thread(self.remediation.fix, advisory_id, server)
+        summary = await asyncio.to_thread(self.remediation.summary, runbook)
+        found = [each for each in impact.servers if each.server == runbook.server]
+        explainer = RunbookExplainer(task_model(), ModelCallLog(self.database))
+        return await explainer.explain(runbook, summary, found, korean=True)
 
     def start_work_conversation(self, server: str, *, actor: int) -> str:
         """Make an administrator's remediation conversation for a server, and return its thread.

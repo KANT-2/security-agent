@@ -24,7 +24,7 @@ function many(count: number, make: (n: number) => Finding): Finding[] {
   return Array.from({ length: count }, (_, n) => make(n))
 }
 
-function show(report: Partial<ServerReport>) {
+function show(report: Partial<ServerReport>, fixes?: boolean) {
   const full = {
     server: 'web1',
     findings: [],
@@ -37,7 +37,7 @@ function show(report: Partial<ServerReport>) {
     suppressed: [],
     ...report,
   } as ServerReport
-  return render(<ReportView report={full} />)
+  return render(<ReportView report={full} fixes={fixes} />)
 }
 
 /** The first scheduled scan of 2026-12-22, in small. */
@@ -148,4 +148,13 @@ it('folds what is left after the ten packages with the most to fix', async () =>
   await userEvent.click(screen.getByRole('button', { name: '고칠 수 있는 패키지 2개 더' }))
   const lists = screen.getAllByRole('list')
   expect(within(lists[1]).getAllByRole('listitem')).toHaveLength(2)
+})
+
+it('leads from a vulnerability to its runbook only where results are stored (#209)', () => {
+  const findings = [finding(1, 'openssl', 'available', '3.0.2'), { ...finding(2, 'evil', 'none'), malicious: true }]
+  const { unmount } = show({ findings })
+  expect(screen.queryByRole('link')).toBeNull()
+  unmount()
+  show({ findings }, true)
+  expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#/fix/web1/CVE-2', '#/fix/web1/CVE-1'])
 })
