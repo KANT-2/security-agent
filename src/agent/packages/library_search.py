@@ -72,7 +72,8 @@ class LibrarySearch:
             elif line.startswith("#network\t"):
                 network.append(_printable(line.partition("\t")[2]))
             elif found_denied := _DENIED.fullmatch(line):
-                denied.append(_printable(found_denied[1]))
+                # A root is asked for with a slash at its end, to follow a link.
+                denied.append(_printable(found_denied[1]).rstrip("/") or "/")
             elif line.startswith("find: "):
                 if not line.endswith(_HARMLESS):
                     failed.append(_printable(line.removeprefix("find: "))[:120])
