@@ -5,13 +5,16 @@ To add one, implement PackageCollector in a new file and add it to COLLECTORS in
 """
 
 from agent.packages.inventory import Inventory
-from agent.packages.outside_package import OutsidePackage
+from agent.packages.outside_package import PROGRAM, OutsidePackage
 from agent.packages.package import Package
 from agent.packages.package_collector import PackageCollector
 from agent.packages.registry import COLLECTORS, collectors_for
+from agent.packages.unmanaged_collector import UNMANAGED
 
 __all__ = [
     "COLLECTORS",
+    "PROGRAM",
+    "UNMANAGED",
     "Inventory",
     "OutsidePackage",
     "Package",

@@ -11,18 +11,19 @@ class NvdProduct:
     A package matches when its manager is `manager`, its name matches the `package` pattern
     whole, and it came from one of `origins`: repositories that ship the upstream version as it
     is, so NVD's version ranges hold for it. A repository that backports fixes to older versions
-    would give false alarms, so it is not listed. `cpes` are the vendor and product NVD names it
+    would give false alarms, so it is not listed. `origins` is None for a program installed by hand,
+    whose origin is its path: it is taken to be the upstream version its file states (#199). `cpes` are the vendor and product NVD names it
     by, spelled as in its CPEs.
     """
 
     manager: str
     package: str
-    origins: frozenset[str]
+    origins: frozenset[str] | None
     cpes: tuple[tuple[str, str], ...]
 
     def matches(self, package: OutsidePackage) -> bool:
         return (
             package.manager == self.manager
-            and package.origin in self.origins
+            and (self.origins is None or package.origin in self.origins)
             and re.fullmatch(self.package, package.name) is not None
         )

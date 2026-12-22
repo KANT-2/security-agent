@@ -66,6 +66,7 @@ def debian(lab, app):
         str(commands.list_dpkg_packages()): (0, DPKG),
         str(commands.list_apt_origins()): (0, APT_POLICY),
         str(commands.list_unmanaged_software()): (0, ""),
+        str(commands.find_known_programs(roots)): (0, searched),
         str(commands.find_python_packages(roots)): (0, searched),
         str(commands.find_npm_packages(roots)): (0, searched),
         str(commands.find_ruby_packages(roots)): (0, searched),

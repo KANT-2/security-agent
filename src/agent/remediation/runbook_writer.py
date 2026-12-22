@@ -43,6 +43,12 @@ UPSTREAM = (
     " from may not have it yet: upgrade from that repository once it does, as the package was"
     " installed. Until then, look for a mitigation."
 )
+# The same for a program installed by hand (#199), which no repository upgrades.
+BY_HAND = (
+    "NVD gives {version} as the first version fixed upstream. No package manager installed this"
+    " program: install that version or a newer one the way it was installed, and keep its settings"
+    " and data."
+)
 NO_RANGE = (
     "NVD gives no version range for this vulnerability, so every version is taken as affected."
     " Check the vendor's advisory for the fixed version, or look for a mitigation."
@@ -158,6 +164,9 @@ class RunbookWriter:
         base = _shown(found, self.upgrades.test(found))
         if found.fix is FixStatus.UBUNTU_PRO_ONLY:
             return _with(base, notes=(PRO_ONLY,))
+        if found.fix is FixStatus.UPSTREAM and base.fixed_version and found.location:
+            note = BY_HAND.format(version=base.fixed_version)
+            return _with(base, notes=(*_installed_at(found), note))
         if found.fix is FixStatus.UPSTREAM and base.fixed_version:
             return _with(base, notes=(UPSTREAM.format(version=base.fixed_version),))
         if found.fix is FixStatus.NO_RANGE:

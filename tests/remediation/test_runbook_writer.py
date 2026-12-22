@@ -16,6 +16,7 @@ from agent.remediation import (
     UpgradeTester,
 )
 from agent.remediation.runbook_writer import (
+    BY_HAND,
     MALICIOUS_NOT_TESTED,
     NO_FIX,
     NO_RANGE,
@@ -141,6 +142,15 @@ def test_fix_only_upstream_says_the_repository_may_not_have_it_yet():
     assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
     assert step.notes == (UPSTREAM.format(version="1.26.2"),)
     assert "may not have it yet" in step.notes[0]
+
+
+def test_a_program_installed_by_hand_is_upgraded_the_way_it_was_installed():
+    """#199: no repository has it, so the note tells where it is and which version to install."""
+    place = "/opt/nginx/sbin/nginx"
+    found = _found("NVD", "nginx", "1.24.0", "1.26.2", fix=FixStatus.UPSTREAM, location=place)
+    [step] = _runbook(found).steps
+    assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
+    assert step.notes == (f"Installed at {place}.", BY_HAND.format(version="1.26.2"))
 
 
 def test_record_without_a_version_range_says_every_version_is_taken_as_affected():

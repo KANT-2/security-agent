@@ -6,11 +6,11 @@ Rows are reviewed in pull requests, so the same packages always match the same p
 one program gives one finding for each CVE.
 
 Origins are the repositories' own names: for dpkg the Origin of their Release file, for rpm the
-Vendor of their packages, as read on 2026-12-21.
+Vendor of their packages, as read on 2026-12-21. Programs installed by hand have none.
 """
 
 from agent.advisories.nvd_product import NvdProduct
-from agent.packages import OutsidePackage
+from agent.packages import PROGRAM, OutsidePackage
 
 _NGINX = (("f5", "nginx"), ("f5", "nginx_open_source"), ("nginx", "nginx"))
 _POSTGRESQL = (("postgresql", "postgresql"),)
@@ -20,6 +20,11 @@ _REDIS = (("redis", "redis"), ("redislabs", "redis"))
 # NVD names Docker Engine both ways, depending on who wrote the record.
 _DOCKER = (("docker", "docker"), ("mobyproject", "moby"))
 _CONTAINERD = (("linuxfoundation", "containerd"),)
+_HTTPD = (("apache", "http_server"),)
+_TOMCAT = (("apache", "tomcat"),)
+_NODE = (("nodejs", "node.js"),)
+_PHP = (("php", "php"),)
+_OPENSSL = (("openssl", "openssl"),)
 
 PRODUCTS = (
     # nginx.org
@@ -48,6 +53,15 @@ PRODUCTS = (
     NvdProduct("rpm", r"docker-ce", frozenset({"Docker"}), _DOCKER),
     NvdProduct("dpkg", r"containerd\.io", frozenset({"Docker"}), _CONTAINERD),
     NvdProduct("rpm", r"containerd\.io", frozenset({"no vendor"}), _CONTAINERD),
+    # Programs installed by hand, by the version their own file states (#199).
+    NvdProduct(PROGRAM, r"nginx", None, _NGINX),
+    NvdProduct(PROGRAM, r"httpd", None, _HTTPD),
+    NvdProduct(PROGRAM, r"tomcat", None, _TOMCAT),
+    NvdProduct(PROGRAM, r"node", None, _NODE),
+    NvdProduct(PROGRAM, r"php", None, _PHP),
+    NvdProduct(PROGRAM, r"postgres", None, _POSTGRESQL),
+    NvdProduct(PROGRAM, r"mariadb", None, _MARIADB),
+    NvdProduct(PROGRAM, r"openssl", None, _OPENSSL),
 )
 
 

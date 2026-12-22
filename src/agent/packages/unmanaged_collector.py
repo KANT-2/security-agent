@@ -5,9 +5,12 @@ from agent.packages.inventory import Inventory
 from agent.packages.package_collector import PackageCollector
 from agent.results import Unknown, UnknownError, UnknownReason
 
+# What reports call the entries of /opt, /usr/local/bin and /usr/local/sbin that no package owns.
+UNMANAGED = "software outside package managers"
+
 # How reports name each kind of software the listing prints.
 _SUBJECTS = {
-    "unmanaged": "software outside package managers",
+    "unmanaged": UNMANAGED,
     "containers": "containers and images",
     "snap": "snap packages",
     "flatpak": "flatpak apps",
