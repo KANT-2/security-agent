@@ -1,4 +1,4 @@
-import { ChevronRight, CircleAlert, CircleCheck, CircleHelp, Trash2 } from 'lucide-react'
+import { ChevronRight, CircleCheck, CircleHelp, Trash2 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ConnectionTest, RootDecision, ServerSummary } from '../api/client'
@@ -8,11 +8,12 @@ import { ServerScanResult } from './ServerScanResult'
 import { type RootUse, SudoRules } from './SudoRules'
 import { useServerScan } from './useServerScan'
 import { WorkAccount } from './WorkAccount'
+import { Problem } from '../common/Problem'
 
 export type TestState =
   | { state: 'running' }
   | { state: 'done'; result: ConnectionTest }
-  | { state: 'failed'; message: string }
+  | { state: 'failed'; title: string; error: Error }
 
 interface Props {
   server: ServerSummary
@@ -66,16 +67,10 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
         </div>
       </div>
       {scan.refused && (
-        <p role="alert" className="server-result server-result-error">
-          <CircleAlert size={16} aria-hidden="true" />
-          {t('servers.scan.refused', { reason: scan.refused })}
-        </p>
+        <Problem title={t('servers.scan.refused')} error={scan.refused} />
       )}
       {scan.unread && (
-        <p role="alert" className="server-result server-result-error">
-          <CircleAlert size={16} aria-hidden="true" />
-          {t('servers.scan.unread', { reason: scan.unread })}
-        </p>
+        <Problem title={t('servers.scan.unread')} error={scan.unread} onRetry={scan.readAgain} />
       )}
       {scan.scan && (
         <ServerScanResult
@@ -148,12 +143,7 @@ function AuthorizedKey({ user, line, open }: KeyProps) {
 function TestResult({ test }: { test: Exclude<TestState, { state: 'running' }> }) {
   const { t } = useTranslation()
   if (test.state === 'failed') {
-    return (
-      <p role="alert" className="server-result server-result-error">
-        <CircleAlert size={16} aria-hidden="true" />
-        {test.message}
-      </p>
-    )
+    return <Problem title={test.title} error={test.error} />
   }
   const { result } = test
   if (result.connected) {

@@ -5,6 +5,7 @@ import { getJson, type CollectedView } from '../api/client'
 import { formatTime } from '../chat/resultText'
 import { factValue } from '../checks/factValue'
 import { withHiddenShown } from '../checks/withHiddenShown'
+import { Problem } from '../common/Problem'
 
 /**
  * What was last collected from one server, for administrators (CHK-06): each value checks judge
@@ -33,9 +34,7 @@ export function CollectedPage({ server }: { server: string }) {
       </div>
       {collected.isPending && <p className="page-note">{t('collected.loading')}</p>}
       {collected.isError && (
-        <p role="alert" className="page-error">
-          {t('collected.failed', { reason: collected.error.message })}
-        </p>
+        <Problem title={t('collected.failed')} error={collected.error} onRetry={() => collected.refetch()} retrying={collected.isFetching} />
       )}
       {view && !view.collected_at && <p className="page-note">{t('collected.never')}</p>}
       {view?.collected_at && (

@@ -11,6 +11,8 @@ import {
   type ServerSummary,
 } from '../api/client'
 import { OfferChecks } from './OfferChecks'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   /** Called with the name once the server is saved. */
@@ -24,7 +26,7 @@ type Fields = Record<keyof ServerForm, string>
 /** The question about checks applied to all servers, once a server is saved (SRV-04). */
 type Offer = { server: string } & (
   | { state: 'loading' }
-  | { state: 'failed'; reason: string }
+  | { state: 'failed'; reason: Error }
   | { state: 'asking'; checks: CheckSummary[] }
   | { state: 'answered'; applied: number }
 )
@@ -53,7 +55,7 @@ export function RegisterServer({ onRegistered }: Props) {
   const { t } = useTranslation()
   const [fields, setFields] = useState<Fields>(EMPTY)
   const [step, setStep] = useState<Step>({ step: 'editing' })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
   const locked = step.step !== 'editing'
 
@@ -76,7 +78,7 @@ export function RegisterServer({ onRegistered }: Props) {
       const key = await postJson<HostKeySummary>('/api/servers/host-key', form())
       setStep({ step: 'comparing', key })
     } catch (e) {
-      setError(message(e))
+      setError(asError(e))
       setStep({ step: 'editing' })
     }
   }
@@ -88,7 +90,7 @@ export function RegisterServer({ onRegistered }: Props) {
     try {
       saved = await postJson<ServerSummary>('/api/servers', body)
     } catch (e) {
-      setError(message(e))
+      setError(asError(e))
       setStep({ step: 'editing' })
       return
     }
@@ -104,7 +106,7 @@ export function RegisterServer({ onRegistered }: Props) {
       const checks = await getJson<CheckSummary[]>('/api/checks/all-servers')
       setOffer(checks.length > 0 ? { server, state: 'asking', checks } : null)
     } catch (e) {
-      setOffer({ server, state: 'failed', reason: message(e) })
+      setOffer({ server, state: 'failed', reason: asError(e) })
     }
   }
 
@@ -163,9 +165,7 @@ export function RegisterServer({ onRegistered }: Props) {
           </div>
         )}
         {error && (
-          <p role="alert" className="page-error">
-            {t('servers.register.failed', { reason: error })}
-          </p>
+          <Problem title={t('servers.register.failed')} error={error} />
         )}
       </form>
       {(step.step === 'comparing' || step.step === 'saving') && (
@@ -186,12 +186,7 @@ export function RegisterServer({ onRegistered }: Props) {
         />
       )}
       {offer?.state === 'failed' && (
-        <div role="alert" className="page-error offer-error">
-          <p>{t('servers.offer.loadFailed', { name: offer.server, reason: offer.reason })}</p>
-          <button type="button" className="button" onClick={() => void offerChecks(offer.server)}>
-            {t('servers.offer.retry')}
-          </button>
-        </div>
+        <Problem title={t('servers.offer.loadFailed', { name: offer.server })} error={offer.reason} onRetry={() => offerChecks(offer.server)} />
       )}
       {offer?.state === 'answered' && (
         <p role="status" className="offer-answered">
@@ -274,8 +269,4 @@ function CompareCard({ name, hostKey, saving, onConfirm, onCancel }: CompareProp
       </div>
     </article>
   )
-}
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }

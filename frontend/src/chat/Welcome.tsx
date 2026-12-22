@@ -5,6 +5,8 @@ import { getJson, type ModelSummary, type ServerSummary } from '../api/client'
 import { Composer } from './Composer'
 import { Logo } from './Logo'
 import type { ModelChoice } from './modelChoice'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   models: ModelSummary[] | undefined
@@ -20,7 +22,7 @@ interface Props {
 export function Welcome({ models, admin = true, choice, onChoice, onStart }: Props) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState('')
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<Error | null>(null)
   // Only administrators see the servers page and its list (WEB-01).
   const servers = useQuery({
     queryKey: ['servers'],
@@ -43,7 +45,7 @@ export function Welcome({ models, admin = true, choice, onChoice, onStart }: Pro
       await onStart(text)
     } catch (e) {
       setDraft(text)
-      setFailed(e instanceof Error ? e.message : String(e))
+      setFailed(asError(e))
     }
   }
 
@@ -56,8 +58,8 @@ export function Welcome({ models, admin = true, choice, onChoice, onStart }: Pro
           (names.length
             ? t('welcome.servers', { count: names.length, names: names.join(', ') })
             : <Trans i18nKey="welcome.noServers" components={{ page: <a href="#/servers" /> }} />)}
-        {servers.isError && t('welcome.serversFailed', { reason: servers.error.message })}
       </p>
+      {servers.isError && <Problem title={t('welcome.serversFailed')} error={servers.error} onRetry={() => servers.refetch()} retrying={servers.isFetching} />}
       <Composer
         centered
         models={models}
@@ -70,9 +72,7 @@ export function Welcome({ models, admin = true, choice, onChoice, onStart }: Pro
         onSend={(text) => void start(text)}
       />
       {failed && (
-        <p role="alert" className="turn-error">
-          {t('welcome.startFailed', { reason: failed })}
-        </p>
+        <Problem title={t('welcome.startFailed')} error={failed} />
       )}
       <ul className="suggestions" aria-label={t('welcome.suggestions')}>
         {suggestions.map((text) => (

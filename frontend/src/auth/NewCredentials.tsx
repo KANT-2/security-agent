@@ -4,6 +4,7 @@ import { ApiError, type EnrollmentInfo, postJson, type RecoveryCodes } from '../
 import { AppEnrollment } from './AppEnrollment'
 import { RecoveryCodesView } from './RecoveryCodesView'
 import { refusal } from './refusal'
+import { Problem } from '../common/Problem'
 
 const SHORTEST = 12
 const LONGEST = 128
@@ -171,9 +172,7 @@ export function NewCredentials({ mode, onSignIn }: Props) {
         />
       </div>
       {error && (
-        <p role="alert" className="page-error">
-          {error}
-        </p>
+        <Problem title={error} />
       )}
       <div className="form-actions">
         <button type="submit" className="button button-primary" disabled={sending}>

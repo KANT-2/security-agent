@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import type { RootDecision } from '../api/client'
 import type { RootFile, RootRequest } from '../api/events'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   request: RootRequest
@@ -69,7 +71,7 @@ interface RowProps {
 function FileRow({ file, decision, skipped, canDecide, onDecide }: RowProps) {
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   async function decide(next: RootDecision) {
     setSaving(true)
@@ -77,7 +79,7 @@ function FileRow({ file, decision, skipped, canDecide, onDecide }: RowProps) {
     try {
       await onDecide(next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -119,9 +121,7 @@ function FileRow({ file, decision, skipped, canDecide, onDecide }: RowProps) {
         </div>
       )}
       {error && (
-        <p role="alert" className="ask-error">
-          {t('root.saveFailed', { reason: error })}
-        </p>
+        <Problem title={t('root.saveFailed')} error={error} />
       )}
     </li>
   )

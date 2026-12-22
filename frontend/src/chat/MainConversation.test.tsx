@@ -191,8 +191,8 @@ it('adds a result posted while the page is open without reloading', async () => 
   entries = [FOUND, FAILED]
   source.send('main', { ...MAIN, latest_result_id: 8 })
 
-  expect(await screen.findByText('정기 점검이 실패했습니다')).toBeInTheDocument()
-  expect(screen.getByText(/오류 종류: OSError/)).toBeInTheDocument()
+  expect(await screen.findByText('정기 점검을 끝내지 못했습니다')).toBeInTheDocument()
+  expect(screen.getByText(/오류가 났습니다 \(OSError\)/)).toBeInTheDocument()
   expect(screen.getAllByRole('article', { name: '점검 결과 알림' })).toHaveLength(2)
   expect(fetch.mock.calls.filter(([path]) => path === '/api/chat/main1').length).toBeGreaterThanOrEqual(2)
 })

@@ -5,6 +5,7 @@ import { OtherServers } from './OtherServers'
 import { RunbookCommand } from './RunbookCommand'
 import { RunbookEffects } from './RunbookEffects'
 import { RunbookExplain } from './RunbookExplain'
+import { Problem } from '../common/Problem'
 
 /** The runbook of one vulnerability: what code wrote, as text, with a way to run each command. */
 export function RunbookDetails({ server, advisory }: { server: string; advisory: string }) {
@@ -16,9 +17,7 @@ export function RunbookDetails({ server, advisory }: { server: string; advisory:
   })
   if (runbook.isError) {
     return (
-      <p role="alert" className="ask-error">
-        {t('runbook.failed', { reason: runbook.error.message })}
-      </p>
+      <Problem title={t('runbook.failed')} error={runbook.error} onRetry={() => runbook.refetch()} retrying={runbook.isFetching} />
     )
   }
   if (!runbook.data) return <p className="page-note">{t('runbook.loading')}</p>

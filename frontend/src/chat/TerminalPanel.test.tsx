@@ -2,6 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TerminalPanel } from './TerminalPanel'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 /** What stands for xterm.js, which draws on a real browser's page only. */
 const xterm = vi.hoisted(() => ({
@@ -110,11 +113,10 @@ it('says what to change when the server allows no terminal', async () => {
 it('closes the shell on the server, after asking while it is open', async () => {
   const { fetch, onClose, view } = show()
   await waitFor(() => expect(screen.queryByText('셸을 여는 중입니다.')).toBeNull())
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   await userEvent.click(screen.getByRole('button', { name: '셸 닫기' }))
   expect(onClose).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   await userEvent.click(screen.getByRole('button', { name: '셸 닫기' }))
   expect(onClose).toHaveBeenCalledTimes(1)
   view.unmount()

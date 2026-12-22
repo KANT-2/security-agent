@@ -6,6 +6,9 @@ import type { AttemptSummary, ClassificationDetail, ClassificationSummary } from
 import { ChatApp } from '../chat/ChatApp'
 import { formatTime } from '../chat/resultText'
 import { ClassificationsPage } from './ClassificationsPage'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const NONE = { triage: null, decided_by: null, failure: null, error_type: null, failures_in_a_row: null, data_changed: false }
 const DECIDED: ClassificationSummary = {
@@ -294,18 +297,19 @@ it('asks again only after the administrator confirms (AGT-05)', async () => {
   show(<ClassificationsPage />)
   const row = await details(user, 'CVE-2026-1001')
   const path = '/api/classifications/CVE-2026-1001/ask-again'
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   await user.click(within(row).getByRole('button', { name: '다시 묻게 하기' }))
   expect(confirm).toHaveBeenCalledWith(
     'CVE-2026-1001을(를) 다시 묻게 할까요? 관리자가 정한 답이 있으면 거두고, 지난 시도는 가립니다. ' +
       '그 뒤 분류를 돌릴 때 이 취약점을 다시 새 취약점이나 KEV로 고르면 묻습니다. ' +
       '분류 모델을 쓸 수 없으면(설정이나 키가 없을 때) 묻지 않고, 쓸 수 있을 때까지 코드가 "대조로 충분"으로 답합니다. ' +
       '가장 최근 분류 실행에 없던 취약점이면 이 목록에서 빠집니다.',
+    '다시 묻게 하기',
   )
   expect(calls(fetch, 'POST', path)).toHaveLength(0)
   expect(screen.getByRole('status')).toBeEmptyDOMElement()
 
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   await user.click(within(row).getByRole('button', { name: '다시 묻게 하기' }))
   await waitFor(() =>
     expect(screen.getByRole('status')).toHaveTextContent('CVE-2026-1001을(를) 다시 묻게 했습니다. 그 뒤 분류를 돌릴 때 이 취약점을 다시 고르면 묻습니다.'),
@@ -323,7 +327,7 @@ it('asks again only after the administrator confirms (AGT-05)', async () => {
 
 it('still says it asked again once the row leaves the list, without reading its details again (AGT-05)', async () => {
   const fetch = serve()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   const user = userEvent.setup()
   show(<ClassificationsPage />)
   const kept = await details(user, 'CVE-2025-9')
@@ -384,7 +388,7 @@ it('leaves out a note with nothing that prints, as the API would refuse it (SEC-
 it('puts an ID in the paths only as one part of it (AGT-05)', async () => {
   const odd: ClassificationSummary = { ...NONE, advisory_id: 'RHSA-2024:1234/x?y#z', category: 'new', servers: ['web1'], status: 'answered', triage: 'check_needed' }
   const fetch = serve([odd])
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   const user = userEvent.setup()
   show(<ClassificationsPage />)
   const row = await details(user, odd.advisory_id)
@@ -430,7 +434,7 @@ it('says why the server refused, or could not be read (AGT-05)', async () => {
     }
     if (path === '/api/classifications/CVE-2026-1004') return json({ detail: 'Could not reach the database. Try again later.', code: 'database_unavailable' }, 503)
   })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   const user = userEvent.setup()
   show(<ClassificationsPage />)
   const row = await details(user, 'CVE-2026-1002')
@@ -455,7 +459,7 @@ it("clears what the page said before once a later decision is refused (AGT-05)",
     if (path === '/api/classifications/CVE-2026-1003/decision') return json({ detail: 'Only an approved administrator can do this', code: 'admin_only' }, 403)
     if (path === '/api/classifications/CVE-2026-1003/ask-again') return json({ detail: 'Only an approved administrator can do this', code: 'admin_only' }, 403)
   })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   const user = userEvent.setup()
   show(<ClassificationsPage />)
   const status = await screen.findByRole('status')

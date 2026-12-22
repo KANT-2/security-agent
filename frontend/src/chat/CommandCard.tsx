@@ -6,6 +6,8 @@ import { getJson, postJson, type WorkAccountSummary, type WorkCommandSummary } f
 import type { CommandRequest } from '../api/events'
 import { CommandOutput } from './CommandOutput'
 import { workAccountQuery } from '../servers/workAccountQuery'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   request: CommandRequest
@@ -40,7 +42,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled, alo
   })
   const account = useQuery({ ...workAccountQuery(request.server), enabled: canDecide && !settled })
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const command = found.data
 
   // Going on by itself is for a command decided on here: opening an old conversation starts nothing.
@@ -64,7 +66,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled, alo
       decided.current = true
       client.setQueryData(key, next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
       // It may be over, or the key locked again: show what holds now.
       void client.invalidateQueries({ queryKey: key })
       void client.invalidateQueries({ queryKey: workAccountQuery(request.server).queryKey })
@@ -92,9 +94,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled, alo
         </div>
       </header>
       {found.isError && (
-        <p role="alert" className="ask-error command-body">
-          {t('command.failed', { reason: found.error.message })}
-        </p>
+        <Problem title={t('command.failed')} error={found.error} onRetry={() => found.refetch()} retrying={found.isFetching} />
       )}
       {command && (
         <div className="command-body">
@@ -143,9 +143,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled, alo
           command && <State command={command} />
         )}
         {error && (
-          <p role="alert" className="ask-error">
-            {t('command.saveFailed', { reason: error })}
-          </p>
+          <Problem title={t('command.saveFailed')} error={error} />
         )}
       </div>
       {ran && (

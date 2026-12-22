@@ -2,6 +2,8 @@ import { ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type CheckSummary, postJson } from '../api/client'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   /** The server just registered. */
@@ -27,7 +29,7 @@ export function OfferChecks({ server, checks, onDone }: Props) {
   const [left, setLeft] = useState(checks)
   const [applied, setApplied] = useState<CheckSummary[]>([])
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ title: string; error: Error } | null>(null)
 
   // The card comes below the form, often out of sight.
   useEffect(() => {
@@ -54,7 +56,7 @@ export function OfferChecks({ server, checks, onDone }: Props) {
         // Those applied so far stay applied, and leave the list.
         setApplied(done)
         setLeft((current) => current.filter((c) => !done.includes(c)))
-        setError(t('servers.offer.failed', { check: check.name, reason: e instanceof Error ? e.message : String(e) }))
+        setError({ title: t('servers.offer.failed', { check: check.name }), error: asError(e) })
         setSaving(false)
         return
       }
@@ -91,9 +93,7 @@ export function OfferChecks({ server, checks, onDone }: Props) {
         ))}
       </ul>
       {error && (
-        <p role="alert" className="page-error offer-error">
-          {error}
-        </p>
+        <Problem {...error} />
       )}
       <div className="ask-actions">
         <button

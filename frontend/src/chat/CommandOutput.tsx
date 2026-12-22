@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, postEmpty, type WorkOutputText } from '../api/client'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   command: number
@@ -40,7 +42,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
   })
   const [edited, setEdited] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   const printed = output.data
   const nothing = !!printed && !printed.text.trim()
@@ -52,7 +54,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
     return (
       <details className="command-output" onToggle={(event) => setOpened(event.currentTarget.open)}>
         <summary>{t('command.output.show')}</summary>
-        {output.isError && <p>{output.error.message}</p>}
+        {output.isError && <Problem title={t('command.output.unread')} error={output.error} onRetry={() => output.refetch()} retrying={output.isFetching} />}
         {printed && <Printed printed={printed} />}
       </details>
     )
@@ -68,7 +70,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
   if (alone) {
     return (
       <div className="command-output">
-        {output.isError && <p>{output.error.message}</p>}
+        {output.isError && <Problem title={t('command.output.unread')} error={output.error} onRetry={() => output.refetch()} retrying={output.isFetching} />}
         {printed && <Printed printed={printed} />}
       </div>
     )
@@ -84,14 +86,14 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
       await postEmpty(`${path}/send`, { text })
       onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
       setSending(false)
     }
   }
 
   return (
     <div className="command-output">
-      {output.isError && <p role="alert">{output.error.message}</p>}
+      {output.isError && <Problem title={t('command.output.unread')} error={output.error} onRetry={() => output.refetch()} retrying={output.isFetching} />}
       {nothing && <p>{t('command.output.nothing')}</p>}
       {printed && !nothing && (
         <>
@@ -112,7 +114,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
             disabled={sending}
             onChange={(event) => setEdited(event.target.value)}
           />
-          {tooLong && <p role="alert">{t('command.output.tooLong', { most: printed.most_sent.toLocaleString() })}</p>}
+          {tooLong && <Problem title={t('command.output.tooLong', { most: printed.most_sent.toLocaleString() })} />}
         </>
       )}
       <div className="command-output-actions">
@@ -131,9 +133,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
         </button>
       </div>
       {error && (
-        <p role="alert" className="ask-error">
-          {t('command.output.failed', { reason: error })}
-        </p>
+        <Problem title={t('command.output.failed')} error={error} />
       )}
     </div>
   )

@@ -8,6 +8,8 @@ import { CheckContent } from '../checks/CheckContent'
 import { TryCheck } from '../checks/TryCheck'
 import { trialsKey } from '../checks/trialsKey'
 import type { Decision } from './conversation'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   request: ActivationRequest
@@ -46,7 +48,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
   })
   const [chosen, setChosen] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   async function decide(next: Decision) {
     setSaving(true)
@@ -54,7 +56,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
     try {
       await onDecide(next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -83,7 +85,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
       </header>
 
       <CheckContent source={request.source} detail={detail.data} open={pending} />
-      {unread && <p className="ask-note">{t('activation.detailFailed', { reason: unread.message })}</p>}
+      {unread && <Problem title={t('activation.detailFailed')} error={unread} onRetry={() => Promise.all([detail.refetch(), servers.refetch(), seen.refetch()])} />}
 
       {deciding && servers.data && seen.data && (
         <TryCheck check={check} version={version} servers={names} server={server} onChoose={setChosen} seen={seen.data} />
@@ -114,9 +116,7 @@ export function ActivationCard({ request, decision, onDecide, canDecide = true }
           <Outcome decision={decision} />
         )}
         {error && (
-          <p role="alert" className="ask-error">
-            {t('activation.saveFailed', { reason: error })}
-          </p>
+          <Problem title={t('activation.saveFailed')} error={error} />
         )}
       </footer>
     </article>

@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type RootDecision, type SudoRulesText } from '../api/client'
 import { CopyText } from './CopyText'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 /** What is read as root besides files, each with its own decision on the server. */
 export type RootUse = 'sshd' | 'settings' | 'containers' | 'libraries'
@@ -74,9 +76,7 @@ export function SudoRules({ server, logins, settings, containers, libraries, onD
           <dd className="server-key-note">{t('servers.sudo.rulesHint')}</dd>
         </dl>
       ) : rules.isError ? (
-        <p role="alert" className="ask-error">
-          {t('servers.sudo.failed', { reason: rules.error.message })}
-        </p>
+        <Problem title={t('servers.sudo.failed')} error={rules.error} onRetry={() => rules.refetch()} retrying={rules.isFetching} />
       ) : (
         <p className="server-key-lead">{t('servers.sudo.loading')}</p>
       )}
@@ -99,7 +99,7 @@ interface DecisionProps {
 function RootUseDecision({ server, use, state, onDecide }: DecisionProps) {
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const id = `${use}-${server}`
 
   async function decide(next: RootDecision) {
@@ -108,7 +108,7 @@ function RootUseDecision({ server, use, state, onDecide }: DecisionProps) {
     try {
       await onDecide(use, next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -153,9 +153,7 @@ function RootUseDecision({ server, use, state, onDecide }: DecisionProps) {
         {t(`servers.sudo.${use}.outcome.${state}`)}
       </p>
       {error && (
-        <p role="alert" className="ask-error">
-          {t(`servers.sudo.${use}.saveFailed`, { reason: error })}
-        </p>
+        <Problem title={t(`servers.sudo.${use}.saveFailed`)} error={error} />
       )}
     </section>
   )

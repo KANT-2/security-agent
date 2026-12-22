@@ -2,6 +2,8 @@ import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { EnrollmentInfo } from '../api/client'
 import { QrCode } from './QrCode'
+import { asError } from '../common/asError'
+import { Problem } from '../common/Problem'
 
 interface Props {
   enrollment: EnrollmentInfo
@@ -19,7 +21,7 @@ export function AppEnrollment({ enrollment, onConfirm, onRestart }: Props) {
   const { t } = useTranslation()
   const [code, setCode] = useState('')
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -28,7 +30,7 @@ export function AppEnrollment({ enrollment, onConfirm, onRestart }: Props) {
     try {
       await onConfirm(code.trim())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
       setCode('')
     } finally {
       setSending(false)
@@ -64,9 +66,7 @@ export function AppEnrollment({ enrollment, onConfirm, onRestart }: Props) {
           />
         </div>
         {error && (
-          <p role="alert" className="page-error">
-            {error}
-          </p>
+          <Problem title={error.message} />
         )}
         <div className="form-actions">
           <button type="submit" className="button button-primary" disabled={sending}>

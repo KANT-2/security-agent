@@ -31,6 +31,7 @@ import {
   titleOf,
   toItem,
 } from './conversation'
+import { asError } from '../common/asError'
 
 type Action = 'messages' | 'retry' | 'resume'
 
@@ -102,7 +103,7 @@ export function useConversations(choice: ModelChoice) {
       const missing =
         e instanceof ApiError && e.status === 404
           ? i18n.t('chat.missing')
-          : i18n.t('chat.loadFailed', { reason: e instanceof Error ? e.message : String(e) })
+          : i18n.t('chat.loadFailed', { reason: asError(e).message })
       update(id, (thread) => ({ ...thread, missing, loaded: true }))
     }
   }, [])
@@ -180,20 +181,20 @@ export function useConversations(choice: ModelChoice) {
             if (reports.length > 0) updateTurn(id, turn, (t) => ({ ...t, reports, contradicts }))
             const reason = event.data.stop_reason
             // A hook stopped the turn before the model, for example as a duplicate.
-            if (reason) updateTurn(id, turn, (t) => ({ ...t, error: reason }))
+            if (reason) updateTurn(id, turn, (t) => ({ ...t, error: asError(reason) }))
             break
           }
           case 'model_failure':
             update(id, (thread) => ({ ...thread, failure: event.data }))
             break
           case 'error':
-            updateTurn(id, turn, (t) => ({ ...t, error: explain(event.data) ?? event.data.detail }))
+            updateTurn(id, turn, (t) => ({ ...t, error: new ApiError(0, explain(event.data) ?? event.data.detail, { explained: explain(event.data) !== null, code: event.data.code }) }))
             break
         }
       }
     } catch (e) {
       show()
-      updateTurn(id, turn, (t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }))
+      updateTurn(id, turn, (t) => ({ ...t, error: asError(e) }))
     } finally {
       show()
       updateTurn(id, turn, (t) => ({ ...t, parts: t.parts.map((part) => ended(part, finished)) }))

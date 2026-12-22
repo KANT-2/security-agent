@@ -4,6 +4,8 @@ import { type FormEvent, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { postJson, type WorkAccountSummary } from '../api/client'
 import { workAccountPath, workAccountQuery } from '../servers/workAccountQuery'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 /**
  * What a remediation conversation is for, and its key (REM-01). The administrator opens the work
@@ -17,7 +19,7 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
   const account = useQuery({ ...query, refetchInterval: 60_000 })
   const [passphrase, setPassphrase] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   async function change(action: 'unlock' | 'lock', body: object) {
     setSaving(true)
@@ -26,7 +28,7 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
     try {
       client.setQueryData(query.queryKey, await postJson<WorkAccountSummary>(`${workAccountPath(server)}/${action}`, body))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -47,9 +49,7 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
         </span>
       </p>
       {account.isError ? (
-        <p role="alert" className="ask-error">
-          {t('work.failed', { reason: account.error.message })}
-        </p>
+        <Problem title={t('work.failed')} error={account.error} onRetry={() => account.refetch()} retrying={account.isFetching} />
       ) : account.isSuccess && !user ? (
         <p className="ask-error">
           {t('work.noAccount')} <a href="#/servers">{t('work.toServers')}</a>
@@ -90,9 +90,7 @@ export function WorkBar({ server, runbook = false, onShell }: { server: string; 
         )
       )}
       {error && (
-        <p role="alert" className="ask-error">
-          {error}
-        </p>
+        <Problem title={t('work.changeFailed')} error={error} />
       )}
     </section>
   )

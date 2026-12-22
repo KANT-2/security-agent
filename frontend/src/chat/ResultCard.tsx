@@ -4,6 +4,7 @@ import type { PostedResult } from '../api/client'
 import { AssistantText } from './AssistantText'
 import { ReportView } from './ReportView'
 import { formatTime } from './resultText'
+import { failureWords } from '../common/failureWords'
 
 interface Props {
   result: PostedResult
@@ -33,7 +34,7 @@ export function ResultCard({ result, postedAt }: Props) {
         </div>
       </header>
       {failed ? (
-        <p className="result-body">{t('result.failed', { failure: result.failure })}</p>
+        <p className="result-body">{failureWords(result.failure)}</p>
       ) : (
         <div className="result-body">
           <p className="result-made-by">{t('result.byCode')}</p>

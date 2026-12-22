@@ -6,6 +6,9 @@ import { CHECK_LISTS } from './checkLists'
 import { decideCheck } from './decideCheck'
 import { TryCheck } from './TryCheck'
 import { trialsKey } from './trialsKey'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
+import { askConfirm } from '../common/askConfirm'
 
 interface Props {
   check: InUseSummary
@@ -40,7 +43,7 @@ export function InUseControls({ check, others, onDecided }: Props) {
   })
   const [chosen, setChosen] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
 
   const more = servers.data?.map((each) => each.name).filter((each) => !active.includes(each)) ?? []
   // One applied before trials were asked for has none yet, and the server refuses it (SRV-04).
@@ -62,20 +65,20 @@ export function InUseControls({ check, others, onDecided }: Props) {
       onDecided(notice)
       await client.invalidateQueries({ queryKey: CHECK_LISTS })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
   }
 
-  function turnOff(where: string | null) {
+  async function turnOff(where: string | null) {
     const back = (where ? [where] : active).flatMap((each) => {
       const older = under(each)
       return older === null ? [] : [t('inUse.goesBackOn', { server: each, version: older })]
     })
     const after = back.length > 0 ? t('inUse.goesBack', { servers: back.join(', ') }) : ''
     const ask = where ? t('inUse.confirmOff', { name, version, server: where }) : t('inUse.confirmOffAll', { name, version })
-    if (!window.confirm([ask, after].filter(Boolean).join('\n\n'))) return
+    if (!(await askConfirm([ask, after].filter(Boolean).join('\n\n'), t('confirm.off')))) return
     const last = where === null || active.length === 1
     const done = where ? t('inUse.off', { name, version, server: where }) : t('inUse.offAll', { name, version })
     void save(
@@ -98,7 +101,7 @@ export function InUseControls({ check, others, onDecided }: Props) {
                 className="button button-quiet"
                 disabled={saving}
                 aria-label={t('inUse.turnOffOn', { server: each })}
-                onClick={() => turnOff(each)}
+                onClick={() => void turnOff(each)}
               >
                 {t('inUse.turnOff')}
               </button>
@@ -106,14 +109,14 @@ export function InUseControls({ check, others, onDecided }: Props) {
           ))}
         </ul>
         {active.length > 1 && (
-          <button type="button" className="button" disabled={saving} onClick={() => turnOff(null)}>
+          <button type="button" className="button" disabled={saving} onClick={() => void turnOff(null)}>
             {t('inUse.turnOffAll')}
           </button>
         )}
       </section>
 
       {outdated && <p className="ask-note">{t('inUse.outdated')}</p>}
-      {unread && <p className="ask-note">{t('inUse.moreFailed', { reason: unread.message })}</p>}
+      {unread && <Problem title={t('inUse.moreFailed')} error={unread} onRetry={() => Promise.all([servers.refetch(), seen.refetch()])} />}
       {!outdated && more.length > 0 && seen.data && (
         <>
           <TryCheck check={name} version={version} servers={more} server={server} onChoose={setChosen} seen={seen.data} />
@@ -143,9 +146,7 @@ export function InUseControls({ check, others, onDecided }: Props) {
         </>
       )}
       {error && (
-        <p role="alert" className="ask-error">
-          {t('activation.saveFailed', { reason: error })}
-        </p>
+        <Problem title={t('activation.saveFailed')} error={error} />
       )}
     </>
   )

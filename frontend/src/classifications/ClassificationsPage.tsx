@@ -6,6 +6,7 @@ import { type ClassificationSummary, getJson } from '../api/client'
 import type { Notice } from './ClassificationControls'
 import { ClassificationRow } from './ClassificationRow'
 import { TRIAGES } from './labels'
+import { Problem } from '../common/Problem'
 
 /** How many vulnerabilities are listed before there is a box to look for one. */
 const SEARCHED = 10
@@ -70,9 +71,7 @@ export function ClassificationsPage() {
         </p>
         {rows.isPending && <p className="page-note">{t('classifications.loading')}</p>}
         {rows.isError && (
-          <p role="alert" className="page-error">
-            {t('classifications.loadFailed', { reason: rows.error.message })}
-          </p>
+          <Problem title={t('classifications.loadFailed')} error={rows.error} onRetry={() => rows.refetch()} retrying={rows.isFetching} />
         )}
         {rows.isSuccess && rows.data.length === 0 && <p className="page-note">{t('classifications.empty')}</p>}
         {rows.isSuccess && rows.data.length > 0 && (

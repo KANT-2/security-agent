@@ -6,6 +6,7 @@ import { type CheckDetail, getJson, type InUseSummary } from '../api/client'
 import { AdvisoryIds } from './AdvisoryIds'
 import { CheckContent } from './CheckContent'
 import { InUseControls } from './InUseControls'
+import { Problem } from '../common/Problem'
 
 interface Props {
   check: InUseSummary
@@ -68,9 +69,7 @@ export function InUseRow({ check, others, onDecided }: Props) {
             )}
           </article>
         ) : detail.isError ? (
-          <p role="alert" className="ask-error">
-            {t('checks.detailFailed', { reason: detail.error.message })}
-          </p>
+          <Problem title={t('checks.detailFailed')} error={detail.error} onRetry={() => detail.refetch()} retrying={detail.isFetching} />
         ) : (
           <p className="server-key-lead">{t('checks.detailLoading')}</p>
         )}

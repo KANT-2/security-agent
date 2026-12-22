@@ -3,6 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getJson, postJson, type UserSettings } from '../api/client'
+import { Problem } from '../common/Problem'
+import { askConfirm } from '../common/askConfirm'
+import { asError } from '../common/asError'
 
 /**
  * The signed-in user's settings (WEB-01). Only this page changes them, never the model (AGT-04): with
@@ -18,13 +21,13 @@ export function SettingsPage() {
     retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
   })
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ title: string; error: Error } | null>(null)
 
   async function receive(next: boolean) {
     const current = settings.data
     if (!current) return
     if (!next && current.interval_hours !== null && current.channels.length === 0 && !current.others_receive) {
-      if (!window.confirm(t('settings.results.confirmPause'))) return
+      if (!(await askConfirm(t('settings.results.confirmPause'), t('confirm.off')))) return
     }
     setSaving(true)
     setFailed(null)
@@ -34,7 +37,7 @@ export function SettingsPage() {
       // The main conversation's activity line says whether results come and scans wait.
       await client.invalidateQueries({ queryKey: ['main'] })
     } catch (e) {
-      setFailed(t('settings.failedSave', { reason: e instanceof Error ? e.message : String(e) }))
+      setFailed({ title: t('settings.failedSave'), error: asError(e) })
     } finally {
       setSaving(false)
     }
@@ -52,9 +55,7 @@ export function SettingsPage() {
         {settings.isPending && <p className="page-note">{t('settings.loading')}</p>}
         {noUser && <p className="page-note">{t('settings.noUser')}</p>}
         {settings.isError && !noUser && (
-          <p role="alert" className="page-error">
-            {t('settings.failed', { reason: settings.error.message })}
-          </p>
+          <Problem title={t('settings.failed')} error={settings.error} onRetry={() => settings.refetch()} retrying={settings.isFetching} />
         )}
         {settings.data && (
           <>
@@ -75,9 +76,7 @@ export function SettingsPage() {
           </>
         )}
         {failed && (
-          <p role="alert" className="page-error">
-            {failed}
-          </p>
+          <Problem {...failed} />
         )}
       </section>
     </div>

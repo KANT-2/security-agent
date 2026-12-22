@@ -2186,26 +2186,97 @@ textarea {
   color: var(--unsure);
 }
 
-/* Model failure */
-.failure {
-  padding: 0.9rem 1.25rem 1rem;
-  border-left: 3px solid var(--unsure);
+/* What did not work: what, why, and the way on. The same box on every page. */
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.6rem;
+  align-items: flex-start;
+  flex-basis: 100%;
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--alarm) 30%, var(--surface));
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--alarm-tint) 45%, var(--surface));
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.problem > svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--alarm);
+}
+
+.problem-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.problem strong {
+  font-weight: 600;
+}
+
+.problem details {
+  margin-top: 0.25rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.problem summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.problem .button {
+  flex: none;
+  margin-left: auto;
+  background: var(--surface);
+}
+
+/* The model, not the agent or a server: the user picks another one. */
+.problem-model {
+  border-color: color-mix(in srgb, var(--unsure) 35%, var(--surface));
   background: var(--unsure-tint);
 }
 
-.failure-title {
-  font-weight: 600;
+.problem-model > svg {
   color: var(--unsure);
 }
 
-.failure-reason {
-  margin: 0.2rem 0 0.5rem;
-  font-family: var(--mono);
-  font-size: 0.85rem;
+.confirm {
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 1.4rem 1.5rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
 }
 
-.failure .button {
-  margin-top: 0.75rem;
+.confirm::backdrop {
+  background: rgb(42 31 37 / 45%);
+}
+
+.confirm h2 {
+  font-size: var(--step-1);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.confirm p {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  white-space: pre-line;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1.25rem;
 }
 
 @keyframes turn {

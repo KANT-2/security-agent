@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { getJson, postJson, type RunbookCommandView, type WorkCommandSummary } from '../api/client'
 import { CommandCard } from '../chat/CommandCard'
 import { CopyText } from './CopyText'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   server: string
@@ -20,7 +22,7 @@ export function RunbookCommand({ server, advisory, command }: Props) {
   const client = useQueryClient()
   const [prepared, setPrepared] = useState(command.latest?.id ?? null)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   // What the card below reads, followed here to know when the command can be prepared again.
   const found = useQuery({
     queryKey: ['work-command', prepared],
@@ -39,7 +41,7 @@ export function RunbookCommand({ server, advisory, command }: Props) {
       client.setQueryData(['work-command', next.id], next)
       setPrepared(next.id)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
       // The runbook may have changed: show it as it is now.
       void client.invalidateQueries({ queryKey: ['runbook', server, advisory] })
     } finally {
@@ -74,9 +76,7 @@ export function RunbookCommand({ server, advisory, command }: Props) {
         )
       )}
       {error && (
-        <p role="alert" className="ask-error">
-          {t('command.saveFailed', { reason: error })}
-        </p>
+        <Problem title={t('command.saveFailed')} error={error} />
       )}
     </>
   )

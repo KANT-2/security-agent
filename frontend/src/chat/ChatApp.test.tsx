@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ServerReport } from '../api/client'
 import { ChatApp } from './ChatApp'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const ACTIVATION = { id: 'a1', type: 'activation', check: 'ports', version: 2, source: 'port 23 or 2323 is open' }
 const END: [string, object] = ['end', { reports: [], stop_reason: '' }]
@@ -590,7 +593,7 @@ it('keeps the request open when the decision cannot be saved', async () => {
   const apply = await screen.findByRole('button', { name: '모든 서버에 적용' })
   await waitFor(() => expect(apply).toBeEnabled())
   await user.click(apply)
-  expect(await screen.findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. Not implemented yet')
+  expect(await screen.findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 501: Not implemented yet')
   expect(screen.getByRole('button', { name: '모든 서버에 적용' })).toBeEnabled()
 })
 
@@ -611,7 +614,7 @@ it('lets the user go on without deciding', async () => {
 it('lets the user pick another model after a failure', async () => {
   serve((path) => (path.endsWith('/messages') ? sse(['model_failure', { kind: 'refusal', reason: 'cyber' }]) : undefined))
   await start('Hi')
-  expect(await screen.findByRole('alert')).toHaveTextContent('모델이 답을 거부했습니다.cyber')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^모델이 답을 거부했습니다\. .*자세히cyber/)
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
 })
 
@@ -641,7 +644,7 @@ it('opens an earlier conversation with the request it is waiting on, and deletes
     },
     { conversations: [{ thread_id: 'old', title: 'Scan web1', updated: new Date().toISOString() }] },
   )
-  vi.stubGlobal('confirm', () => true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   const user = userEvent.setup()
   show()
   const list = screen.getByRole('navigation', { name: '대화 목록' })

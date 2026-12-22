@@ -7,6 +7,9 @@ import { ChatApp } from '../chat/ChatApp'
 import { RESULT_PAGE } from './OpenResultList'
 import { SuppressionsPage } from './SuppressionsPage'
 import { formatDate } from './suppressionLists'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const HIDDEN: SuppressionSummary = {
   id: 7,
@@ -135,7 +138,7 @@ it('hides a result only on the servers picked, with a reason and a date', async 
 
 it('asks once more before a malicious package is hidden', async () => {
   const fetch = serve()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   show(<SuppressionsPage />)
   const user = userEvent.setup()
   const result = await open('MAL-2026-1')
@@ -149,7 +152,7 @@ it('asks once more before a malicious package is hidden', async () => {
 
 it('ends a suppression after asking, and says it will be told again', async () => {
   const fetch = serve()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  const confirm = vi.mocked(askConfirm).mockResolvedValueOnce(false).mockResolvedValue(true)
   show(<SuppressionsPage />)
   const user = userEvent.setup()
   const revoke = within(await inForce('CVE-2026-1')).getByRole('button', { name: 'CVE-2026-1 무시 취소' })
@@ -213,7 +216,7 @@ it('opens from the sidebar for administrators only', async () => {
 
 it('lowers a severity only downwards, on the servers picked, and gives it back', async () => {
   const fetch = serve()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(askConfirm).mockResolvedValue(true)
   show(<SuppressionsPage />)
   const user = userEvent.setup()
   const result = await open('CVE-2026-2')

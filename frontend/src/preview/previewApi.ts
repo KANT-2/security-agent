@@ -495,6 +495,8 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
   // web1 has a finished scan; a scan started here collects, then judges, and ends (#209).
   const scanned = /^\/api\/servers\/([^/]+)\/scan$/.exec(path)
   if (scanned) return json(serverScan(decodeURIComponent(scanned[1]), method === 'POST'))
+  // A server that is not there shows how the page tells an error.
+  if (path.startsWith('/api/servers/gone/')) return new Response('<html>502 Bad Gateway</html>', { status: 502 })
   const past = /^\/api\/servers\/([^/]+)\/(results|history)(\?|$)/.exec(path)
   if (past) return json(past[2] === 'results' ? storedResults(decodeURIComponent(past[1])) : serverHistory(path.includes('?')))
   if (/^\/api\/servers\/[^/]+\/collected$/.test(path)) return json(COLLECTED)

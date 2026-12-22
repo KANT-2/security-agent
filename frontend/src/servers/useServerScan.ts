@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getJson, postJson, type ServerScanView } from '../api/client'
+import { asError } from '../common/asError'
 
 /** How often the page asks how far a running scan is. */
 const EVERY = 2000
@@ -14,7 +15,7 @@ export function useServerScan(server: string) {
   const path = `/api/servers/${encodeURIComponent(server)}/scan`
   const key = ['server-scan', server]
   const [starting, setStarting] = useState(false)
-  const [refused, setRefused] = useState<string | null>(null)
+  const [refused, setRefused] = useState<Error | null>(null)
   /** Started on this page: its result is shown open once it ends. */
   const [mine, setMine] = useState(false)
   const found = useQuery({
@@ -33,7 +34,7 @@ export function useServerScan(server: string) {
       client.setQueryData(key, await postJson<ServerScanView | null>(path))
       setMine(true)
     } catch (e) {
-      setRefused(e instanceof Error ? e.message : String(e))
+      setRefused(asError(e))
       // Another administrator may have started one: show it.
       void client.invalidateQueries({ queryKey: key })
     } finally {
@@ -43,7 +44,9 @@ export function useServerScan(server: string) {
 
   return {
     scan: found.data ?? null,
-    unread: found.isError ? found.error.message : null,
+    /** Why how far it is cannot be read. */
+    unread: found.error,
+    readAgain: found.refetch,
     busy: starting || found.data?.state === 'running',
     refused,
     mine,

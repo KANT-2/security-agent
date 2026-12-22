@@ -8,6 +8,9 @@ import { ActivationCard } from '../chat/ActivationCard'
 import { ChatApp } from '../chat/ChatApp'
 import { RootRequestCard } from '../chat/RootRequestCard'
 import { UsersPage } from './UsersPage'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const USERS: UserSummary[] = [
   { id: 1, login: 'admin', role: 'admin', status: 'approved', created_at: '2026-12-01T09:00:00Z', approved_at: null, can_sign_in: true },
@@ -67,9 +70,9 @@ it('lets an administrator approve, disable and give setup codes (WEB-01)', async
   expect(shown).toHaveTextContent('24시간 안에')
   expect(shown).toHaveTextContent('#/set-up')
 
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   await userEvent.click(within(park).getByRole('button', { name: '사용 중지' }))
-  expect(confirm).toHaveBeenCalledWith('park의 사용을 중지할까요? 지금 로그인한 곳도 바로 끝납니다.')
+  expect(confirm).toHaveBeenCalledWith('park의 사용을 중지할까요? 지금 로그인한 곳도 바로 끝납니다.', expect.any(String))
   expect(fetch.mock.calls.some(([path]) => path === '/api/users/3/disable')).toBe(false)
   const posts = fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path]) => path)
   expect(posts).toEqual(['/api/users/2/approve', '/api/users/3/setup-code'])

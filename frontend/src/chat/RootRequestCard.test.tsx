@@ -44,7 +44,7 @@ it('keeps the choices when the decision cannot be saved', async () => {
   const sshd = screen.getByRole('group', { name: '/etc/ssh/sshd_config' })
 
   await userEvent.click(within(sshd).getByRole('button', { name: '이번만' }))
-  expect(await within(sshd).findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. Unknown server')
+  expect(await within(sshd).findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히Unknown server')
   expect(within(sshd).getByRole('button', { name: '이번만' })).toBeEnabled()
 })
 
