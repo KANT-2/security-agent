@@ -89,6 +89,7 @@ def test_a_main_conversation_with_nothing_in_it_is_empty(application, admin):
         "title": "",
         "entries": [],
         "requests": [],
+        "work_server": None,
     }
 
 

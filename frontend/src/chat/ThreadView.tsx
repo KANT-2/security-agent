@@ -5,6 +5,7 @@ import type { RootDecision } from '../api/client'
 import { ActivationCard } from './ActivationCard'
 import { AgentTurnView } from './AgentTurnView'
 import { type AgentTurn, type Decision, isPending, type Item, type Thread, turnText } from './conversation'
+import { CommandCard } from './CommandCard'
 import { FailureNotice } from './FailureNotice'
 import { Logo } from './Logo'
 import { QuestionCard } from './QuestionCard'
@@ -23,6 +24,7 @@ interface Props {
   onRetry: () => void
   onDecide: (request: string, decision: Decision) => Promise<void>
   onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
+  onSettleCommand?: (request: string) => void
   onAnswer: (request: string, values: string[]) => void
   onSkip: () => void
 }
@@ -50,6 +52,7 @@ export function ThreadView(props: Props) {
     (request: string, fact: string, decision: RootDecision) => latest.current.onDecideRoot(request, fact, decision),
     [],
   )
+  const onSettleCommand = useCallback((request: string) => latest.current.onSettleCommand?.(request), [])
   const onAnswer = useCallback((request: string, values: string[]) => latest.current.onAnswer(request, values), [])
 
   // Where the shown messages start. Fixed once the conversation is read, so new messages add to
@@ -122,6 +125,7 @@ export function ThreadView(props: Props) {
           canDecide={canDecide}
           onDecide={onDecide}
           onDecideRoot={onDecideRoot}
+          onSettleCommand={onSettleCommand}
           onAnswer={onAnswer}
         />
       ))}
@@ -154,11 +158,12 @@ interface MessageProps {
   canDecide: boolean
   onDecide: (request: string, decision: Decision) => Promise<void>
   onDecideRoot: (request: string, fact: string, decision: RootDecision) => Promise<void>
+  onSettleCommand: (request: string) => void
   onAnswer: (request: string, values: string[]) => void
 }
 
 /** One message. Drawn again only when it changes: earlier messages stay as they are. */
-const Message = memo(function Message({ item, writing, canDecide, onDecide, onDecideRoot, onAnswer }: MessageProps) {
+const Message = memo(function Message({ item, writing, canDecide, onDecide, onDecideRoot, onSettleCommand, onAnswer }: MessageProps) {
   const { t } = useTranslation()
   const settled = useSettled()
   return (
@@ -188,6 +193,14 @@ const Message = memo(function Message({ item, writing, canDecide, onDecide, onDe
           skipped={item.skipped}
           canDecide={canDecide}
           onDecide={(fact, decision) => onDecideRoot(item.id, fact, decision)}
+        />
+      )}
+      {item.kind === 'command' && (
+        <CommandCard
+          request={item.request}
+          settled={item.settled}
+          canDecide={canDecide}
+          onSettled={() => onSettleCommand(item.id)}
         />
       )}
       {item.kind === 'unsupported' && <p className="turn-error">{t('chat.unsupported', { type: item.type })}</p>}

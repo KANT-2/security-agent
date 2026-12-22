@@ -2,9 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { deleteJson, getJson, postJson, type WorkAccountSummary } from '../api/client'
+import { deleteJson, type NewConversation, postJson, type WorkAccountSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
+import { workAccountPath, workAccountQuery } from './workAccountQuery'
 
 // The server asks for the same (REM-01).
 const SHORTEST = 12
@@ -19,21 +20,34 @@ export function WorkAccount({ server }: { server: string }) {
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [removing, setRemoving] = useState(false)
-  const path = `/api/servers/${encodeURIComponent(server)}/work-account`
-  const key = ['work-account', server]
-  const account = useQuery({ queryKey: key, queryFn: () => getJson<WorkAccountSummary>(path), enabled: open })
+  const [busy, setBusy] = useState(false)
+  const path = workAccountPath(server)
+  const { queryKey: key, queryFn } = workAccountQuery(server)
+  const account = useQuery({ queryKey: key, queryFn, enabled: open })
+
+  /** Make a remediation conversation for this server, and open it. */
+  async function start() {
+    setBusy(true)
+    setError(null)
+    try {
+      const { id } = await postJson<NewConversation>('/api/chat/work', { server })
+      window.location.hash = `#/c/${id}`
+    } catch (e) {
+      setError(t('servers.work.startFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setBusy(false)
+    }
+  }
 
   async function remove() {
     if (!window.confirm(t('servers.work.confirmRemove', { name: server }))) return
-    setRemoving(true)
+    setBusy(true)
     setError(null)
     try {
       await deleteJson(path)
     } catch (e) {
       setError(t('servers.work.removeFailed', { reason: e instanceof Error ? e.message : String(e) }))
     } finally {
-      setRemoving(false)
+      setBusy(false)
       await client.invalidateQueries({ queryKey: key })
     }
   }
@@ -54,9 +68,14 @@ export function WorkAccount({ server }: { server: string }) {
       ) : account.data.user ? (
         <>
           <Registered user={account.data.user} line={account.data.authorized_key ?? null} />
-          <button type="button" className="button button-quiet" disabled={removing} onClick={() => void remove()}>
-            {t('servers.work.remove')}
-          </button>
+          <div className="form-actions">
+            <button type="button" className="button button-primary" disabled={busy} onClick={() => void start()}>
+              {t('servers.work.start')}
+            </button>
+            <button type="button" className="button button-quiet" disabled={busy} onClick={() => void remove()}>
+              {t('servers.work.remove')}
+            </button>
+          </div>
         </>
       ) : (
         <Register server={server} path={path} onSaved={(saved) => client.setQueryData(key, saved)} />

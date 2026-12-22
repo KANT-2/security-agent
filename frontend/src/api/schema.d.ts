@@ -184,6 +184,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Work
+         * @description A remediation conversation for one server with a work account (REM-01).
+         *
+         *     Only an administrator makes one. Its server is recorded now and never changes, and it is
+         *     the only kind of conversation whose model can propose commands.
+         */
+        post: operations["create_work_api_chat_work_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/{thread_id}": {
         parameters: {
             query?: never;
@@ -1355,6 +1378,8 @@ export interface components {
         /**
          * ConversationSummary
          * @description A conversation in the list: its first message as title, and when it last changed.
+         *
+         *     `work_server` is the server of a remediation conversation (REM-01).
          */
         ConversationSummary: {
             /** Thread Id */
@@ -1366,6 +1391,8 @@ export interface components {
              * Format: date-time
              */
             updated: string;
+            /** Work Server */
+            work_server?: string | null;
         };
         /**
          * DecisionForm
@@ -2053,7 +2080,8 @@ export interface components {
          * Transcript
          * @description A past conversation as the screen shows it, with the requests still waiting for the user.
          *
-         *     The requests have the shape of `Reply.activation_requests`.
+         *     The requests have the shape of `Reply.activation_requests`. `work_server` is the server of a
+         *     remediation conversation (REM-01).
          */
         Transcript: {
             /** Thread Id */
@@ -2069,6 +2097,8 @@ export interface components {
             requests: {
                 [key: string]: unknown;
             }[];
+            /** Work Server */
+            work_server?: string | null;
         };
         /**
          * TranscriptEntry
@@ -2308,6 +2338,14 @@ export interface components {
             exit_code: number | null;
             /** Ended At */
             ended_at: string | null;
+        };
+        /**
+         * WorkConversationForm
+         * @description The registered server a remediation conversation is for (REM-01).
+         */
+        WorkConversationForm: {
+            /** Server */
+            server: string;
         };
         /**
          * WorkOutputText
@@ -2574,6 +2612,39 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+        };
+    };
+    create_work_api_chat_work_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkConversationForm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewConversation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -19,6 +19,7 @@ import { useConversations } from './useConversations'
 import { markSeen, seenResult, useMainConversation } from './useMainConversation'
 import { type Route, useRoute } from './useRoute'
 import { Welcome } from './Welcome'
+import { WorkBar } from './WorkBar'
 
 const WIDE = '(min-width: 52rem)'
 const ADMIN_PAGES: Route['page'][] = ['servers', 'users', 'classifications', 'checks', 'suppressions']
@@ -195,6 +196,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
         </header>
         {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
         {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
+        {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} />}
         <div className="scroll">
           {route.page === 'servers' ? (
             <ServersPage />
@@ -217,6 +219,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
               onRetry={() => chat.retry(thread.id)}
               onDecide={(request, decision) => chat.decide(thread.id, request, decision)}
               onDecideRoot={(request, fact, decision) => chat.decideRoot(thread.id, request, fact, decision)}
+              onSettleCommand={(request) => chat.settleCommand(thread.id, request)}
               onAnswer={(request, values) => chat.answer(thread.id, request, values)}
               onSkip={() => chat.skip(thread.id)}
             />
@@ -263,7 +266,7 @@ function merge(listed: ConversationSummary[], own: Own[], main: string | null): 
     .map(([id, title, busy]) => ({ id, title, updated: new Date(), busy }))
   const remote = listed.map((c) => {
     const [, title, busy] = opened.get(c.thread_id) ?? []
-    return { id: c.thread_id, title: title || c.title, updated: new Date(c.updated), busy: busy ?? false }
+    return { id: c.thread_id, title: title || c.title, updated: new Date(c.updated), busy: busy ?? false, workServer: c.work_server ?? null }
   })
   return [...local, ...remote]
 }

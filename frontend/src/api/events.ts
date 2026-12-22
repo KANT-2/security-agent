@@ -42,11 +42,22 @@ export interface RootRequest {
   files: RootFile[]
 }
 
+/**
+ * A command the model proposed for a server (REM-01). Only its number is here: the command itself is
+ * read from the server, and the administrator decides through the command API.
+ */
+export interface CommandRequest {
+  id: string
+  type: 'command'
+  command: number
+  server: string
+}
+
 /** How a tool call ended: with a result, with an empty one, or failed. The result itself is never sent. */
 export type ToolOutcome = 'done' | 'empty' | 'failed'
 
 /** What the user has to settle before the conversation goes on (Reply.activation_requests on the server). */
-export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest | { id: string; type: string }
+export type PendingRequest = ActivationRequest | QuestionRequest | RootRequest | CommandRequest | { id: string; type: string }
 
 /**
  * The events of a conversation stream, in the order the server sends them (WEB-01).

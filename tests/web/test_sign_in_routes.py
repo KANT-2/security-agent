@@ -280,6 +280,7 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("GET", "/api/suppressions/open-results"),
         ("POST", "/api/suppressions"),
         ("POST", "/api/suppressions/1/revoke"),
+        ("POST", "/api/chat/work"),
         ("GET", "/api/servers/web1/work-account"),
         ("POST", "/api/servers/web1/work-account"),
         ("DELETE", "/api/servers/web1/work-account"),

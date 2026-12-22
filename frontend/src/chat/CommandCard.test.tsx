@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { WorkCommandSummary } from '../api/client'
+import type { CommandRequest } from '../api/events'
+import { CommandCard } from './CommandCard'
+
+const REQUEST: CommandRequest = { id: 'c1', type: 'command', command: 7, server: 'web1' }
+const COMMAND: WorkCommandSummary = {
+  id: 7,
+  server: 'web1',
+  account: 'fixer',
+  command: 'sudo -n apt-get install -y openssl\nsudo -n systemctl restart nginx',
+  reason: 'Upgrades openssl',
+  proposed_at: '2026-12-22T01:00:00Z',
+  state: 'waiting',
+  unusual: [],
+  long_gap: false,
+  overdue: false,
+  decided_by: null,
+  decided_at: null,
+  exit_code: null,
+  ended_at: null,
+}
+
+/** A server with one command. `after` is what it answers to running or denying it, then to reading it again. */
+function show(command: WorkCommandSummary, { unlocked = true, after = [] as (WorkCommandSummary | Response)[], canDecide = true } = {}) {
+  let now = command
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/servers/web1/work-account') {
+      return new Response(JSON.stringify({ user: 'fixer', authorized_key: null, unlocked }))
+    }
+    if (init?.method === 'POST' || now.state === 'running') {
+      const next = after.shift()
+      if (next instanceof Response) return next
+      if (next) now = next
+    }
+    return new Response(JSON.stringify(now))
+  })
+  vi.stubGlobal('fetch', fetch)
+  const onSettled = vi.fn()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CommandCard request={REQUEST} settled={false} canDecide={canDecide} onSettled={onSettled} />
+    </QueryClientProvider>,
+  )
+  return { fetch, onSettled }
+}
+
+const posts = (fetch: ReturnType<typeof show>['fetch']) =>
+  fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path]) => path)
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('shows the server, the account and the whole command, and nothing runs before the button (REM-01)', async () => {
+  const { fetch, onSettled } = show(COMMAND)
+  const text = await screen.findByLabelText('명령 전체')
+  expect(text.textContent).toBe(COMMAND.command)
+  expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('web1에서 이 명령을 실행할까요?')
+  expect(screen.getByText('fixer')).toBeInTheDocument()
+  expect(screen.getByText('모델이 쓴 이유:').parentElement).toHaveTextContent('Upgrades openssl')
+  // One command at a time: no way to allow more than this one.
+  expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['실행', '거부'])
+  expect(posts(fetch)).toEqual([])
+  expect(onSettled).not.toHaveBeenCalled()
+})
+
+it('runs it once, follows it to its end, and then lets the conversation go on', async () => {
+  const running: WorkCommandSummary = { ...COMMAND, state: 'running' }
+  const { fetch, onSettled } = show(COMMAND, { after: [running, { ...running, state: 'finished', exit_code: 3 }] })
+  await screen.findByText('이 명령 그대로 한 번만 실행합니다. 명령은 기록에 남습니다.')
+  await userEvent.click(screen.getByRole('button', { name: '실행' }))
+  expect(await screen.findByText('실행하고 있습니다.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '실행' })).toBeNull()
+  expect(onSettled).not.toHaveBeenCalled()
+  expect(await screen.findByText('실패했습니다. 종료 코드 3', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(posts(fetch)).toEqual(['/api/commands/7/run'])
+})
+
+it('goes on at once when the command is denied', async () => {
+  const { fetch, onSettled } = show(COMMAND, { after: [{ ...COMMAND, state: 'denied' }] })
+  await userEvent.click(await screen.findByRole('button', { name: '거부' }))
+  expect(await screen.findByText('거부했습니다. 실행하지 않았습니다.')).toBeInTheDocument()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(posts(fetch)).toEqual(['/api/commands/7/deny'])
+})
+
+it('cannot be run while the key is locked, and says what to do', async () => {
+  show(COMMAND, { unlocked: false })
+  expect(await screen.findByText(/작업 계정의 키를 먼저 여세요/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '실행' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '거부' })).toBeEnabled()
+})
+
+it('points out characters that may be others, and text after a long gap', async () => {
+  show({ ...COMMAND, unusual: ['е (U+0435 CYRILLIC SMALL LETTER IE)'], long_gap: true })
+  expect(await screen.findByText(/U\+0435/)).toBeInTheDocument()
+  expect(screen.getByText(/긴 빈칸 뒤에 명령이 이어집니다/)).toBeInTheDocument()
+})
+
+it('keeps the choice when the server cannot be reached', async () => {
+  const refused = new Response(JSON.stringify({ detail: 'web1: connection failed', reason: 'connection failed' }), { status: 502 })
+  const { onSettled } = show(COMMAND, { after: [refused] })
+  await screen.findByText(/한 번만 실행합니다/)
+  await userEvent.click(screen.getByRole('button', { name: '실행' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('처리하지 못했습니다.')
+  expect(screen.getByRole('button', { name: '실행' })).toBeEnabled()
+  expect(onSettled).not.toHaveBeenCalled()
+})
+
+it('starts nothing by itself for a command that was over when the conversation was opened', async () => {
+  const { onSettled } = show({ ...COMMAND, state: 'unknown' })
+  expect(await screen.findByText(/^결과 모름/)).toBeInTheDocument()
+  expect(onSettled).not.toHaveBeenCalled()
+})
+
+it('shows what the model wrote as text (SEC-06)', async () => {
+  show({ ...COMMAND, command: 'echo "<b>x</b>"', reason: '**bold** <img src=x>' })
+  expect((await screen.findByLabelText('명령 전체')).textContent).toBe('echo "<b>x</b>"')
+  expect(screen.getByText(/\*\*bold\*\* <img src=x>/)).toBeInTheDocument()
+  expect(document.querySelector('article b, article img')).toBeNull()
+})

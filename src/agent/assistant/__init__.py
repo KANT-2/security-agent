@@ -30,6 +30,7 @@ from agent.assistant.classification_store import ClassificationStore, is_malicio
 from agent.assistant.classification_timer import CLASSIFY_LOCK, ClassificationTimer
 from agent.assistant.classified_event import ClassifiedEvent
 from agent.assistant.classifier import Classifier
+from agent.assistant.command_tools import command_tools
 from agent.assistant.conversation_busy_error import ConversationBusyError
 from agent.assistant.conversation_history import ConversationHistory
 from agent.assistant.conversation_recorder import ConversationRecorder
@@ -57,6 +58,7 @@ from agent.assistant.result_summarizer import ResultSummarizer
 from agent.assistant.round_stop import RoundStop
 from agent.assistant.runbook_explainer import RunbookExplainer
 from agent.assistant.stream_event import StreamEvent
+from agent.assistant.system_prompt import WORK_ROLE
 from agent.assistant.task_agent import TaskAgent
 from agent.assistant.task_budget import TaskBudget
 from agent.assistant.task_error_cause import TaskErrorCause
@@ -81,6 +83,7 @@ __all__ = [
     "CLASSIFY_TASK",
     "FAILURES_BEFORE_PERSON",
     "TASK_TOOLS",
+    "WORK_ROLE",
     "WRITE_CHECK_TASK",
     "Assistant",
     "AttemptHistory",
@@ -149,6 +152,7 @@ __all__ = [
     "build_tools",
     "check_writing_message",
     "classification_message",
+    "command_tools",
     "configure_tracing",
     "failures_in_a_row",
     "is_malicious",

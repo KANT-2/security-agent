@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -84,7 +85,7 @@ export function SettingsPage() {
 }
 
 /** What the choice does to the scheduled scan, with this server's channels (OPS-01). */
-function effect(settings: UserSettings, t: ReturnType<typeof useTranslation>['t']): string {
+function effect(settings: UserSettings, t: TFunction): string {
   const hours = settings.interval_hours
   if (hours === null) return t('settings.results.noScans')
   if (settings.channels.length > 0) {

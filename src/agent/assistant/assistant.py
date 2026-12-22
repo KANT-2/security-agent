@@ -35,6 +35,7 @@ from agent.assistant.reply import Reply
 from agent.assistant.results_message import results_message
 from agent.assistant.stream_event import StreamEvent
 from agent.assistant.summarizer import Summarizer
+from agent.assistant.system_prompt import ROLE
 from agent.assistant.system_prompt_middleware import SystemPromptMiddleware
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
 from agent.assistant.task_end import TaskEnd
@@ -71,6 +72,8 @@ class Assistant:
 
     With `guides`, the assistant can read the guides to using this product when asked how to do
     something in it (#113). The system prompt lists their names and descriptions only.
+
+    `role` is the first section of the system prompt, for a remediation conversation (REM-01).
     """
 
     def __init__(
@@ -84,6 +87,7 @@ class Assistant:
         preferences: PreferenceStore | None = None,
         records: ConversationRecorder | None = None,
         guides: GuideBook | None = None,
+        role: str = ROLE,
     ) -> None:
         if preferences is not None:
             tools = [*tools, preference_tool(preferences)]
@@ -114,7 +118,7 @@ class Assistant:
             # (SEC-04). Tool results are made clear inside it, so their new text is redacted too.
             middleware=[
                 CompactionMiddleware(chat_model, summarizer.summarize),
-                SystemPromptMiddleware(PromptBuilder(tools, guides=listed)),
+                SystemPromptMiddleware(PromptBuilder(tools, guides=listed, role=role)),
                 RedactionMiddleware(redactor),
                 ToolResultMiddleware(),
                 ReasoningEffortMiddleware(chat_effort),

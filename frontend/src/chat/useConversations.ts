@@ -90,7 +90,13 @@ export function useConversations(choice: ModelChoice) {
       const transcript = await getJson<Transcript>(`/api/chat/${id}`)
       // A long conversation takes a while to draw: it is drawn in pieces, between frames.
       startTransition(() =>
-        update(id, (thread) => ({ ...thread, title: transcript.title, items: fromTranscript(transcript), loaded: true })),
+        update(id, (thread) => ({
+          ...thread,
+          title: transcript.title,
+          items: fromTranscript(transcript),
+          loaded: true,
+          workServer: transcript.work_server,
+        })),
       )
     } catch (e) {
       const missing =
@@ -214,6 +220,8 @@ export function useConversations(choice: ModelChoice) {
   }
 
   function send(id: string, text: string) {
+    // One made for its server before its first message has no title yet (REM-01).
+    update(id, (thread) => ({ ...thread, title: thread.title || titleOf(text) }))
     updateItems(id, (items) => [...items, { kind: 'user', id: crypto.randomUUID(), text }])
     void run(id, 'messages', { text })
   }
@@ -240,6 +248,14 @@ export function useConversations(choice: ModelChoice) {
       items.map((other) =>
         other.id === request && other.kind === 'root' ? { ...other, decisions: { ...other.decisions, [fact]: decision } } : other,
       ),
+    )
+    continueIfSettled(id)
+  }
+
+  /** A proposed command is over: the model reads how it ended from the server (REM-01). */
+  function settleCommand(id: string, request: string) {
+    updateItems(id, (items) =>
+      items.map((other) => (other.id === request && other.kind === 'command' ? { ...other, settled: true } : other)),
     )
     continueIfSettled(id)
   }
@@ -276,6 +292,7 @@ export function useConversations(choice: ModelChoice) {
     retry: (id: string) => void run(id, 'retry'),
     decide,
     decideRoot,
+    settleCommand,
     answer,
     skip,
     remove,

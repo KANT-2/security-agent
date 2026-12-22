@@ -1,5 +1,5 @@
 import type { PostedResult, RootDecision, ServerReport, Transcript } from '../api/client'
-import type { ActivationRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
+import type { ActivationRequest, CommandRequest, PendingRequest, QuestionRequest, RootRequest, ToolOutcome } from '../api/events'
 
 /** A piece of one agent turn: text as it is written, or a tool it ran and how that ended. */
 export type Part =
@@ -19,6 +19,8 @@ export type Item =
   | { kind: 'question'; id: string; request: QuestionRequest; answer: string[] | 'pending' | 'skipped' }
   /** The user's decision on each file, by fact. Skipped files stay unread this time. */
   | { kind: 'root'; id: string; request: RootRequest; decisions: Partial<Record<string, RootDecision>>; skipped: boolean }
+  /** A proposed command. Settled once it is over, or the conversation went on without it (REM-01). */
+  | { kind: 'command'; id: string; request: CommandRequest; settled: boolean }
   | { kind: 'unsupported'; id: string; type: string; settled: boolean }
   /** What a scheduled scan posted in the main conversation (WEB-02). */
   | { kind: 'result'; id: string; result: PostedResult; postedAt: string | null }
@@ -38,6 +40,8 @@ export interface Thread {
   /** Why the conversation could not be read from the server, if it could not. */
   missing: string | null
   loaded: boolean
+  /** The server of a remediation conversation (REM-01). */
+  workServer?: string | null
 }
 
 export function isPending(item: Item): boolean {
@@ -48,6 +52,7 @@ export function isPending(item: Item): boolean {
       return item.answer === 'pending'
     case 'root':
       return !item.skipped && item.request.files.some((file) => !item.decisions[file.fact])
+    case 'command':
     case 'unsupported':
       return !item.settled
     default:
@@ -64,6 +69,9 @@ export function toItem(request: PendingRequest): Item {
   }
   if (request.type === 'root') {
     return { kind: 'root', id: request.id, request: request as RootRequest, decisions: {}, skipped: false }
+  }
+  if (request.type === 'command') {
+    return { kind: 'command', id: request.id, request: request as CommandRequest, settled: false }
   }
   return { kind: 'unsupported', id: request.id, type: request.type, settled: false }
 }
@@ -111,6 +119,7 @@ export function skipped(item: Item): Item {
   if (item.kind === 'activation') return { ...item, decision: 'skipped' }
   if (item.kind === 'question') return { ...item, answer: 'skipped' }
   if (item.kind === 'root') return { ...item, skipped: true }
+  if (item.kind === 'command') return { ...item, settled: true }
   if (item.kind === 'unsupported') return { ...item, settled: true }
   return item
 }
