@@ -2,9 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { deleteJson, type NewConversation, postJson, type WorkAccountSummary } from '../api/client'
+import { deleteJson, postJson, type WorkAccountSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
+import { useWorkConversation } from './useWorkConversation'
 import { workAccountPath, workAccountQuery } from './workAccountQuery'
 
 // The server asks for the same (REM-01).
@@ -21,22 +22,10 @@ export function WorkAccount({ server }: { server: string }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const work = useWorkConversation(server)
   const path = workAccountPath(server)
   const { queryKey: key, queryFn } = workAccountQuery(server)
   const account = useQuery({ queryKey: key, queryFn, enabled: open })
-
-  /** Make a remediation conversation for this server, and open it. */
-  async function start() {
-    setBusy(true)
-    setError(null)
-    try {
-      const { id } = await postJson<NewConversation>('/api/chat/work', { server })
-      window.location.hash = `#/c/${id}`
-    } catch (e) {
-      setError(t('servers.work.startFailed', { reason: e instanceof Error ? e.message : String(e) }))
-      setBusy(false)
-    }
-  }
 
   async function remove() {
     if (!window.confirm(t('servers.work.confirmRemove', { name: server }))) return
@@ -69,12 +58,9 @@ export function WorkAccount({ server }: { server: string }) {
         <>
           <Registered user={account.data.user} line={account.data.authorized_key ?? null} />
           <div className="form-actions">
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => void start()}>
+            <button type="button" className="button button-primary" disabled={busy || work.starting} onClick={() => void work.start()}>
               {t('servers.work.start')}
             </button>
-            <a className="button" href={`#/fix/${server}`}>
-              {t('servers.work.runbooks')}
-            </a>
             <button type="button" className="button button-quiet" disabled={busy} onClick={() => void remove()}>
               {t('servers.work.remove')}
             </button>
@@ -83,9 +69,9 @@ export function WorkAccount({ server }: { server: string }) {
       ) : (
         <Register server={server} path={path} onSaved={(saved) => client.setQueryData(key, saved)} />
       )}
-      {error && (
+      {(error ?? work.error) && (
         <p role="alert" className="ask-error">
-          {error}
+          {error ?? work.error}
         </p>
       )}
     </details>

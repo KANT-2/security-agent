@@ -109,8 +109,13 @@ textarea {
   opacity: 0.4;
   cursor: not-allowed;
 }
-/* Buttons: one shape, three weights. */
+/* Buttons: one shape, three weights. A link that looks like one is laid out like one. */
 .button {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   min-height: 2.25rem;
   padding: 0.3rem 0.9rem;
   border: 1px solid var(--form);
@@ -735,7 +740,7 @@ textarea {
 }
 
 .dock .composer-wrap {
-  max-width: var(--column);
+  max-width: calc(var(--column) - 3rem);
   margin: 0 auto;
 }
 
@@ -1688,7 +1693,7 @@ textarea {
 }
 
 .runbook-list > li {
-  padding: 0.35rem 0;
+  padding: 0.2rem 0;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -1836,6 +1841,10 @@ textarea {
 
 .work-bar-key {
   flex-wrap: wrap;
+}
+
+.work-bar-state {
+  flex: 1 1 12rem;
 }
 
 .work-bar svg {
@@ -2100,12 +2109,12 @@ textarea {
   container: page / inline-size;
   max-width: var(--page);
   margin: 0 auto;
-  padding: 2.25rem 2rem 5rem;
+  padding: 0.75rem 2rem 5rem;
 }
 
 .page-head {
-  margin-bottom: 2.25rem;
-  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.1rem;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -2128,9 +2137,42 @@ textarea {
   margin-top: 0;
 }
 
+.page .section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.page .section-head > h1,
+.page .section-head > h2 {
+  margin: 0;
+}
+
+.page-head > .section-head {
+  margin-bottom: 0;
+}
+
+.page-back {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  margin-bottom: 0.25rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  text-decoration: none;
+}
+
+.page-back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
 .page-lead {
-  max-width: 40rem;
-  margin-top: 0.6rem;
+  max-width: 46rem;
+  margin-top: 0.35rem;
   color: var(--ink-soft);
   line-height: 1.7;
 }
@@ -2368,12 +2410,13 @@ textarea {
 
 /* The public line of the key the agent made, and the command that authorizes it (#115). */
 .server-key {
-  margin-top: 0.55rem;
+  margin-top: 0.15rem;
   font-size: var(--step--1);
 }
 
 .server-key summary {
   display: flex;
+  min-height: 2rem;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 0.35rem;
@@ -2566,6 +2609,7 @@ textarea {
 
 .setup summary {
   display: flex;
+  min-height: 2rem;
   align-items: center;
   gap: 0.35rem;
   width: fit-content;
@@ -2772,12 +2816,12 @@ textarea {
   }
 
   .page {
-    padding: 1.25rem 1rem 4rem;
+    padding: 0.25rem 1rem 4rem;
   }
 
   .page-head {
-    margin-bottom: 1.75rem;
-    padding-bottom: 1.25rem;
+    margin-bottom: 1.25rem;
+    padding-bottom: 1rem;
   }
 
   .page h1 {
@@ -2793,7 +2837,11 @@ textarea {
   }
 
   .dock {
-    padding: 0 0.75rem 0.5rem;
+    padding: 0 1rem 0.5rem;
+  }
+
+  .work-bar {
+    width: calc(100% - 2rem);
   }
 
   .user-bubble {
@@ -2814,6 +2862,16 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The name on a line of its own, so every server has its buttons in the same place. */
+  .server-head:has(> .server-actions) > .server-id {
+    flex-basis: 100%;
+  }
+
+  /* The label above, so the passphrase has the width beside the button. */
+  .work-bar-key label {
+    flex-basis: 100%;
+  }
+
   .host-key {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2830,6 +2888,19 @@ textarea {
 }
 
 /* The main conversation: scheduled scans post their results there (WEB-02). */
+.waiting {
+  min-width: 1.35rem;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: 0.7rem;
+  background: var(--form);
+  color: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35rem;
+  text-align: center;
+}
+
 .main-unread {
   flex: none;
   width: 0.5rem;
@@ -2969,7 +3040,7 @@ textarea {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
-  margin: 0;
+  margin: 0.25rem 0 0.75rem;
 }
 
 /* A key to read, not an item: paper, set apart from the white rows below. */
@@ -3389,5 +3460,26 @@ p.classification-controls {
   .classification-legend {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
+  }
+}
+
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  .icon-button,
+  .send {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .button,
+  .model-button,
+  .page-back,
+  .conversation a,
+  .new-chat,
+  .sidebar-pages .new-chat,
+  .server-key summary,
+  .setup summary,
+  .classification-details > summary {
+    min-height: 2.75rem;
   }
 }

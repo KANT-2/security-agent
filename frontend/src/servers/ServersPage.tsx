@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -69,6 +70,12 @@ export function ServersPage() {
     await client.invalidateQueries({ queryKey: ['servers'] })
   }
 
+  function toForm() {
+    const name = document.getElementById('server-name')
+    name?.closest('.register')?.scrollIntoView?.({ block: 'start' })
+    name?.focus({ preventScroll: true })
+  }
+
   return (
     <div className="page">
       <div className="page-head">
@@ -76,7 +83,16 @@ export function ServersPage() {
         <p className="page-lead">{t('servers.lead')}</p>
       </div>
       <section aria-labelledby="registered-servers">
-        <h2 id="registered-servers">{t('servers.registered')}</h2>
+        <div className="section-head">
+          <h2 id="registered-servers">{t('servers.registered')}</h2>
+          {/* The form is below the list, out of sight once there are a few servers. */}
+          {servers.isSuccess && servers.data.length > 0 && (
+            <button type="button" className="button" onClick={toForm}>
+              <Plus size={16} aria-hidden="true" />
+              {t('servers.add')}
+            </button>
+          )}
+        </div>
         {servers.isPending && <p className="page-note">{t('servers.loading')}</p>}
         {servers.isError && (
           <p role="alert" className="page-error">

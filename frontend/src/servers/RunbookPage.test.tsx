@@ -31,6 +31,7 @@ function show(list: RunbookList = LIST) {
     const json = (body: unknown) => new Response(JSON.stringify(body))
     if (path === '/api/servers/web1/work-account') return json({ user: 'fixer', authorized_key: null, unlocked: true })
     if (path === '/api/servers/web1/runbooks') return json(list)
+    if (path === '/api/chat/work') return json({ id: 'c9' })
     if (path === '/api/servers/web1/runbook?advisory_id=CVE-2026-1') return json(BOOK)
     if (path === '/api/servers/web1/runbook/commands' && init?.method === 'POST') return json(command)
     if (path === '/api/commands/7/run') command = { ...COMMAND, state: 'finished', exit_code: 0 }
@@ -81,4 +82,15 @@ it('only shows a command that cannot run from here, with why, and notes as text 
 it('does not let an empty list pass for a safe server (CHK-04)', async () => {
   show({ vulnerabilities: [], unsettled: 'incomplete' })
   expect(await screen.findByText(/아직 다 점검하지 못했습니다\(일부만 확인\)/)).toBeInTheDocument()
+})
+
+it('names its server, leads back to the servers, and starts a remediation conversation', async () => {
+  const fetch = show()
+  const user = userEvent.setup()
+  expect(screen.getByRole('heading', { level: 1, name: 'web1 조치' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '서버' })).toHaveAttribute('href', '#/servers')
+  await user.click(await screen.findByRole('button', { name: '조치 대화 시작' }))
+  expect(JSON.parse(String(posts(fetch)[0][1]?.body))).toEqual({ server: 'web1' })
+  await vi.waitFor(() => expect(window.location.hash).toBe('#/c/c9'))
+  window.history.replaceState(null, '', '/')
 })

@@ -39,6 +39,9 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
           </code>
         </div>
         <div className="server-actions">
+          <a className="button" href={`#/fix/${server.name}`} aria-label={t('runbook.title', { server: server.name })}>
+            {t('servers.fix')}
+          </a>
           <button type="button" className="button" disabled={running} onClick={onTest}>
             {running ? t('servers.testing') : t('servers.test')}
           </button>
