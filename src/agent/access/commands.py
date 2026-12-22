@@ -94,6 +94,16 @@ SAMBA_CONF = "/etc/samba/smb.conf"
 # BIND's settings: where Debian and Ubuntu keep them, and where RHEL and SUSE do.
 BIND_CONFS = ("/etc/bind/named.conf", "/etc/named.conf")
 
+# Tomcat's settings, a folder for each Tomcat a distribution installs, and where the apps of the
+# one with that NAME are: Debian, Ubuntu and RHEL keep them in the first folder, SUSE in the second.
+TOMCAT_CONFS = "/etc/tomcat*"
+TOMCAT_APPS = ("/var/lib/NAME/webapps", "/srv/NAME/webapps")
+# Where RHEL lets an administrator add more Tomcats, each with its settings. They are not read.
+TOMCAT_OTHERS = "/var/lib/tomcats"
+# The most apps of a Tomcat to read, and the largest file. Tomcat's own web.xml has 170 KB.
+TOMCAT_APP_COUNT = 200
+TOMCAT_FILE_BYTES = 524_288
+
 # Where nginx's settings are read: where Debian, Ubuntu, RHEL, SUSE, Alpine and nginx.org keep
 # them, the modules RHEL's nginx.conf includes, and what certbot adds to a server. An include of
 # another place is not followed, and what depends on it is unknown.
@@ -969,6 +979,95 @@ if ! command -v named-checkconf >/dev/null 2>&1; then printf 'checkconf\tmissing
   }'
 """
     script = script.replace("BIND_CONFS", " ".join(BIND_CONFS))
+    return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
+
+
+def tomcat_files() -> ReadCommand:
+    """Read Tomcat's settings files, for the probe that works out what it uses (CHK-01, CHK-06).
+
+    No command tells what Tomcat uses. The files come from places fixed here, never from a path in
+    the settings. `\\036` begins each part: the name of a Tomcat, what the part is of and how it
+    went, separated by tabs, and then the text if that is `read`. It is of:
+
+    - `server.xml` and `web.xml`: the files of that Tomcat.
+    - `app` and `tomcat`: the web.xml and the tomcat-web.xml of an app, always both and in this
+      order. No app is named.
+    - `apps`: something of the apps is not known.
+
+    It went `read`, `missing`, `denied`, `skipped` if the file is too large or may hold keys by
+    its name or by the name a link leads to, or `elsewhere` if the settings may be in a place this
+    does not read, such as a .war that is not unpacked. A Tomcat named `?` stands for those in
+    other places. The files that describe an app (context.xml) may hold passwords, so only whether
+    they have one of three names is told. tomcat-users.xml is never opened. What this prints must
+    not leave the probe (CHK-06).
+    """
+    script = r"""
+LC_ALL=C; export LC_ALL
+part() { printf '\036%s\t%s\t%s\n' "$name" "$1" "$2"; }
+give() {
+  if [ ! -e "$2" ]; then part "$1" missing; return; fi
+  case "$(readlink -f "$2")" in ''|UNREAD) part "$1" skipped; return ;; esac
+  if [ ! -r "$2" ]; then part "$1" denied; return; fi
+  if [ ! -f "$2" ] || [ "$(wc -c < "$2")" -gt BYTES ]; then part "$1" skipped; return; fi
+  part "$1" read; tr -d '\036' < "$2"; echo
+}
+opens() { [ -r "$1" ] && [ -x "$1" ]; }
+describes() {
+  if [ -e "$1" ] && [ ! -r "$1" ]; then part apps denied
+  elif [ -f "$1" ] && grep -qE "$2" "$1"; then part apps elsewhere; fi
+}
+others() { name='?'; part server.xml elsewhere; part web.xml elsewhere; }
+for other in OTHERS/*/; do if [ -d "$other" ]; then others; break; fi; done
+for conf in CONFS; do
+  [ -d "$conf" ] || continue
+  name=${conf##*/}
+  case "$name" in *[!A-Za-z0-9._-]*) others; continue ;; esac
+  if ! opens "$conf"; then part server.xml denied; part web.xml denied; continue; fi
+  [ -e "$conf/server.xml" ] || continue
+  give server.xml "$conf/server.xml"
+  give web.xml "$conf/web.xml"
+  for host in "$conf"/*/ "$conf"/*/*/; do
+    if [ -d "$host" ] && ! opens "$host"; then part apps denied; fi
+  done
+  for each in "$conf"/*/*/web.xml.default; do
+    if [ -e "$each" ]; then part apps elsewhere; fi
+  done
+  for each in "$conf/context.xml" "$conf"/*/*/context.xml.default "$conf"/*/*/*.xml; do
+    describes "$each" 'docBase|altDDName|defaultWebXml'
+  done
+  known=; count=0
+  for apps in APPS; do
+    [ -d "$apps" ] || continue
+    known=1
+    if ! opens "$apps"; then part apps denied; continue; fi
+    for app in "$apps"/* "$apps"/.[!.]*; do
+      if [ ! -d "$app" ]; then
+        case "$app" in *.war) [ -d "${app%.war}" ] || part apps elsewhere ;; esac
+        continue
+      fi
+      count=$((count + 1))
+      if [ "$count" -gt MOST ]; then part apps elsewhere; break; fi
+      for folder in "$app" "$app/META-INF" "$app/WEB-INF"; do
+        if [ -d "$folder" ] && [ ! -x "$folder" ]; then part apps denied; continue 2; fi
+      done
+      describes "$app/META-INF/context.xml" 'altDDName|defaultWebXml'
+      [ -d "$app/WEB-INF" ] || continue
+      give app "$app/WEB-INF/web.xml"
+      give tomcat "$app/WEB-INF/tomcat-web.xml"
+    done
+  done
+  [ -n "$known" ] || part apps elsewhere
+done
+"""
+    apps = " ".join(f'"{place.replace("NAME", "$name")}"' for place in TOMCAT_APPS)
+    script = (
+        script.replace("OTHERS", TOMCAT_OTHERS)
+        .replace("CONFS", TOMCAT_CONFS)
+        .replace("APPS", apps)
+        .replace("UNREAD", "|".join(SECRET_PATHS))
+        .replace("BYTES", str(TOMCAT_FILE_BYTES))
+        .replace("MOST", str(TOMCAT_APP_COUNT))
+    )
     return ReadCommand(("sh", "-c", script), SETTINGS_TIMEOUT_SECONDS)
 
 

@@ -16,6 +16,7 @@ from agent.probes.samba_probe import SAMBA_KEYS, SCHANNEL
 from agent.probes.service_probe import SERVICE_STATES
 from agent.probes.sshd_probe import SSHD_KEY, SSHD_SHAPES
 from agent.probes.tcp_probe import PORT, TCP_STATES
+from agent.probes.tomcat_probe import TOMCAT_KEYS
 from agent.storage import Database
 
 COLUMNS = "name, probe, subject, type, key, choices, many, reason, root"
@@ -193,6 +194,8 @@ def _validate(spec: FactSpec) -> None:
         _validate_program(spec, NGINX_KEYS, "an nginx setting")
     if spec.probe == "bind":
         _validate_program(spec, BIND_KEYS, "a BIND setting")
+    if spec.probe == "tomcat":
+        _validate_program(spec, TOMCAT_KEYS, "a Tomcat setting")
 
 
 def _validate_root(spec: FactSpec) -> None:

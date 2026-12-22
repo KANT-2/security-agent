@@ -482,8 +482,8 @@ printf 'options {\\n\\trecursion yes;\\n};\\nkey "hunter2-bind" {\\n\\tsecret "?
 
 
 def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, monkeypatch):
-    """CHK-01, CHK-06: over SSH and without root, what Samba, nginx and BIND use. A password in
-    their settings is not in the snapshot, and nothing on the server changes.
+    """CHK-01, CHK-06: over SSH and without root, what Samba, nginx, BIND and Tomcat use. A
+    password in their settings is not in the snapshot, and nothing on the server changes.
 
     The files and the commands are real; testparm and named-checkconf are stand-ins.
     """
@@ -506,6 +506,20 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
     (openssh.bin / "named-checkconf").write_text(CHECKCONF)
     (openssh.bin / "named-checkconf").chmod(0o755)
     monkeypatch.setattr(commands, "BIND_CONFS", (str(root / "etc/bind/named.conf"),))
+    tomcat = root / "etc/tomcat"
+    tomcat.mkdir()
+    (tomcat / "server.xml").write_text(
+        '<Server shutdown="hunter2-tomcat"><Service><Connector protocol="AJP/1.3" port="8009"/>'
+        '<Engine name="Catalina"><Host name="localhost"/></Engine></Service></Server>\n'
+    )
+    (tomcat / "web.xml").write_text("<web-app/>")
+    (root / "var/lib/tomcat/webapps/shop/WEB-INF").mkdir(parents=True)
+    (root / "var/lib/tomcat/webapps/shop/WEB-INF/web.xml").write_text(
+        "<web-app><context-param><param-value>hunter2-app</param-value></context-param></web-app>"
+    )
+    monkeypatch.setattr(commands, "TOMCAT_CONFS", f"{root}{commands.TOMCAT_CONFS}")
+    monkeypatch.setattr(commands, "TOMCAT_APPS", (f"{root}{commands.TOMCAT_APPS[0]}",))
+    monkeypatch.setattr(commands, "TOMCAT_OTHERS", f"{root}{commands.TOMCAT_OTHERS}")
     monkeypatch.setattr(commands, "SAMBA_CONF", str(root / "etc/samba/smb.conf"))
     monkeypatch.setattr(commands, "NGINX_CONF", str(nginx / "nginx.conf"))
     monkeypatch.setattr(commands, "NGINX_PLACES", (str(nginx),))
@@ -529,6 +543,8 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
                 ("nginx", "http2_max_concurrent_streams", FactType.NUMBER),
                 ("nginx", "php_unchecked_path_info", FactType.BOOLEAN),
                 ("bind", "dnssec_validation", FactType.BOOLEAN),
+                ("tomcat", "ajp_without_secret", FactType.BOOLEAN),
+                ("tomcat", "partial_put_writes", FactType.BOOLEAN),
             )
         ),
     ]
@@ -547,6 +563,8 @@ def test_settings_of_programs_are_read_on_the_test_server(openssh, tmp_path, mon
         "nginx.http2_max_concurrent_streams": 256,
         "nginx.php_unchecked_path_info": False,
         "bind.dnssec_validation": True,
+        "tomcat.ajp_without_secret": True,
+        "tomcat.partial_put_writes": False,
     }
     assert "hunter2" not in repr(snapshot)
     assert server_files(root) == before

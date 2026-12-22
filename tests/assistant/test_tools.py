@@ -25,6 +25,7 @@ from agent.probes import FactCatalog, FactSpec, FactType
 from agent.probes.bind_probe import BIND_KEYS
 from agent.probes.nginx_probe import NGINX_KEYS
 from agent.probes.samba_probe import SAMBA_KEYS
+from agent.probes.tomcat_probe import TOMCAT_KEYS
 from agent.results import (
     Finding,
     FixStatus,
@@ -33,6 +34,7 @@ from agent.results import (
     SuppressedResult,
     Unknown,
     UnknownReason,
+    format_report,
 )
 from agent.scan import Evaluator, Scanner
 from agent.servers import Server, ServerError, ServerStore
@@ -225,13 +227,19 @@ def test_the_model_is_told_what_settings_of_programs_mean(parts, call):
     _, facts, _, _ = parts
     facts.all.return_value = [
         FactSpec(f"{probe}.{key}", probe, "", kind, key, choices=("yes",))
-        for probe, keys in (("samba", SAMBA_KEYS), ("nginx", NGINX_KEYS), ("bind", BIND_KEYS))
+        for probe, keys in (
+            ("samba", SAMBA_KEYS),
+            ("nginx", NGINX_KEYS),
+            ("bind", BIND_KEYS),
+            ("tomcat", TOMCAT_KEYS),
+        )
         for key, kind in keys.items()
     ]
     meanings = {fact["name"]: fact["meaning"] for fact in call("list_facts")}
-    assert len(meanings) == 8
+    assert len(meanings) == 10
     assert "HTTP/2 on or off" in meanings["nginx.http2_max_concurrent_streams"]
     assert "only authoritative" in meanings["bind.dnssec_validation"]
+    assert "whatever address" in meanings["tomcat.ajp_without_secret"]
 
 
 def test_text_facts_alone_reach_the_model_as_text(parts):
@@ -430,6 +438,88 @@ def test_a_password_in_a_servers_settings_goes_nowhere(lab, add_model, fact_lang
         [[m.model_dump() for m in messages] for messages in add_model.sent], default=str
     )
     for place in (repr(snapshot), caplog.text, "\n".join(replies), reply.text, sent):
+        assert password not in place
+
+
+TOMCAT_SERVER = """<Server shutdown="hunter2-in-server-xml">
+<Resource name="db" password="hunter2-in-server-xml"/>
+<Service><Connector port="8009" protocol="AJP/1.3"/>
+<Connector port="8010" protocol="AJP/1.3" secret="hunter2-in-server-xml"/>
+<Engine name="Catalina"><Host name="localhost" appBase="webapps"/></Engine></Service>
+</Server>"""
+
+
+@pytest.mark.parametrize(
+    ("server_xml", "verdict"),
+    [
+        (TOMCAT_SERVER, "ajp (version 1): vulnerable"),
+        # Broken off in the middle, and with the password where Tomcat has a name.
+        (TOMCAT_SERVER[:-20], "ajp (version 1): collection failed"),
+        (
+            TOMCAT_SERVER.replace("<Resource", "<hunter2-in-server-xml <"),
+            "ajp (version 1): collection failed",
+        ),
+    ],
+    ids=["read", "cut off", "not XML"],
+)
+def test_a_password_in_tomcats_settings_goes_nowhere(
+    lab, add_model, fact_language, caplog, server_xml, verdict
+):
+    """CHK-06, SEC-04 (#206): not in the snapshot, the logs, the errors, the report or the
+    requests to the model, also if the file cannot be read as XML."""
+    password = "hunter2-in-server-xml"
+    printed = (
+        f"\x1etomcat\tserver.xml\tread\n{server_xml}\n"
+        f"\x1etomcat\tweb.xml\tread\n<web-app><{password}/></web-app>\n"
+    )
+    lab.answers |= {str(commands.tomcat_files()): (0, printed)}
+    facts = create_autospec(FactCatalog, instance=True)
+    facts.all.return_value = [
+        FactSpec(f"tomcat.{key}", "tomcat", "", kind, key) for key, kind in TOMCAT_KEYS.items()
+    ]
+    checks = create_autospec(CheckStore, instance=True)
+    checks.active_for.return_value = [
+        Check("ajp", "tomcat.ajp_without_secret == True", Author.MODEL, 1),
+        Check("put", "tomcat.partial_put_writes == True", Author.MODEL, 1),
+    ]
+    stored = {}
+    snapshots = create_autospec(SnapshotStore, instance=True)
+    snapshots.save.side_effect = lambda saved: stored.update({saved.server: saved})
+    snapshots.latest.side_effect = stored.get
+    matcher = create_autospec(AdvisoryMatcher, instance=True)
+    matcher.match.side_effect = lambda name, found: ServerReport(name, unknowns=found.unknowns)
+    model = add_model(
+        "a", tool_call("scan_server", server="web1"), AIMessage("Tomcat takes AJP on web1.")
+    )
+    caplog.set_level(logging.DEBUG)
+    with lab.serving() as server:
+        servers = create_autospec(ServerStore, instance=True)
+        servers.get.return_value = server
+        servers.all.return_value = [server]
+        scanner = Scanner(
+            servers,
+            Collector(facts, create_autospec(RootGrantStore, instance=True)),
+            snapshots,
+            create_autospec(AdvisoryUpdater, instance=True),
+            Evaluator(matcher, checks, fact_language),
+        )
+        tools = build_tools(servers, facts, checks, scanner)
+        assistant = Assistant(model, tools, Redactor(servers), InMemorySaver())
+        reply = asyncio.run(assistant.ask("t", "Is Tomcat on web1 safe?"))
+
+    # The password did reach the collector.
+    assert str(commands.tomcat_files()) in lab.commands
+    snapshot = stored["web1"]
+    [report] = asyncio.run(scanner.reevaluate(["web1"]))
+    told = format_report(report)
+    assert verdict in told
+    sent = json.dumps(
+        [[m.model_dump() for m in messages] for messages in add_model.sent], default=str
+    )
+    assert "ajp (version 1)" in sent
+    for place in (repr(snapshot), repr(snapshot.missing), repr(report), told, caplog.text):
+        assert password not in place
+    for place in (reply.text, sent):
         assert password not in place
 
 
