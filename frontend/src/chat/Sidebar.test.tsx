@@ -16,7 +16,7 @@ it('shows a list error without saying that the conversations are empty', () => {
       conversations={[]}
       current={null}
       serversOpen={false}
-      failed="목록을 다시 읽어 주세요."
+      failed={new Error('Unreadable')}
       onNew={none}
       onServers={none}
       onOpen={none}
@@ -25,7 +25,7 @@ it('shows a list error without saying that the conversations are empty', () => {
     />,
   )
   const list = within(screen.getByRole('navigation', { name: '대화 목록' }))
-  expect(list.getByText(/목록을 다시 읽어 주세요/)).toBeInTheDocument()
+  expect(list.getByText('대화 목록을 읽지 못했습니다.')).toBeInTheDocument()
   expect(list.getAllByRole('paragraph')).toHaveLength(1)
 })
 

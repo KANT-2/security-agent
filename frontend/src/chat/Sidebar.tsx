@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import { BellOff, CircleUserRound, FileCheck, ListChecks, LogOut, PanelLeftClose, Server, Settings, SquarePen, Trash2, Users, Wrench } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Problem } from '../common/Problem'
 import { Logo } from './Logo'
 
 /** How many conversations the list shows at first, and adds as the user scrolls down. */
@@ -49,7 +50,10 @@ interface Props {
   /** The signed-in user's login, shown with signing out. */
   account?: string | null
   onSignOut?: () => Promise<void>
-  failed: string | null
+  /** Why the conversations could not be read. */
+  failed: Error | null
+  /** Reads them again. */
+  onReload?: () => unknown
   onNew: () => void
   /** The servers page, for administrators only. */
   onServers?: () => void
@@ -191,7 +195,7 @@ export function Sidebar(props: Props) {
         {conversations.length === 0 && !failed && !props.loading && (
           <p className="conversations-empty">{t('sidebar.empty')}</p>
         )}
-        {failed && <p className="conversations-empty">{t('sidebar.failed', { reason: failed })}</p>}
+        {failed && <Problem title={t('sidebar.failed')} error={failed} onRetry={props.onReload} />}
       </nav>
       {/* The user's own things together at the foot: settings, who is signed in, and a note. */}
       <div className="sidebar-foot">

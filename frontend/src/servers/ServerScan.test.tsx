@@ -86,7 +86,7 @@ it('says why a scan could not start', async () => {
 
 it('never shows a failed scan or one without an end as finished (CHK-04)', async () => {
   show([{ state: 'failed', failure: 'DatabaseError', started_at: AT, root_files: [] }])
-  expect(await screen.findByRole('alert')).toHaveTextContent('오류 종류: DatabaseError')
+  expect(await screen.findByRole('alert')).toHaveTextContent('데이터베이스에 연결하지 못했습니다')
   expect(screen.queryByText(/점검 끝남/)).toBeNull()
 })
 

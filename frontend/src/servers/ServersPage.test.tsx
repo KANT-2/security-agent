@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CheckSummary, ConnectionTest, ServerSummary } from '../api/client'
 import { ServersPage } from './ServersPage'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const WEB1: ServerSummary = { name: 'web1', user: 'scan', address: '192.0.2.10', port: 22 }
 const HOST_KEY = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:abcdef', server_file: '/etc/ssh/ssh_host_ed25519_key.pub' }
@@ -192,7 +195,7 @@ it('shows why a server could not be registered, and lets the form be changed', a
   await user.click(screen.getByRole('button', { name: '호스트 키 받기' }))
   await user.click(await screen.findByRole('button', { name: '같습니다. 등록' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(`등록하지 못했습니다. ${refused}`)
+  expect(await screen.findByRole('alert')).toHaveTextContent(`등록하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 400: ${refused}`)
   expect(screen.queryByRole('article')).toBeNull()
   expect(screen.getByLabelText('이름')).toBeEnabled()
 })
@@ -276,7 +279,7 @@ it('keeps asking about the checks not applied when one is refused', async () => 
   await user.click(within(card).getByRole('button', { name: '고른 점검 적용' }))
 
   expect(await within(card).findByRole('alert')).toHaveTextContent(
-    'telnet_open 점검을 적용하지 못했습니다. No server is registered under that name',
+    'telnet_open 점검을 적용하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 400: No server is registered under that name',
   )
   // The one applied leaves the list; the other can be tried again or left.
   expect(within(card).queryByRole('checkbox', { name: 'ports 2버전' })).toBeNull()
@@ -305,9 +308,9 @@ it('says when the checks to ask about could not be read, and reads them again', 
   await register(user)
 
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('web2에 적용할지 물을 점검 목록을 읽지 못했습니다. Database unavailable')
+  expect(alert).toHaveTextContent('web2에 적용할지 물을 점검 목록을 읽지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 503: Database unavailable')
   refused = false
-  await user.click(within(alert).getByRole('button', { name: '다시 읽기' }))
+  await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
   expect(await screen.findByRole('article', { name: 'web2에 적용할 점검' })).toBeInTheDocument()
 })
 
@@ -319,15 +322,14 @@ it('removes a server after asking', async () => {
       return new Response(null, { status: 204 })
     }
   })
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   const user = userEvent.setup()
   show()
   await user.click(await screen.findByRole('button', { name: 'web1 등록 삭제' }))
-  expect(confirm).toHaveBeenCalledWith('“web1” 서버의 등록을 지울까요? 이 서버에만 적용한 점검 활성화도 함께 지워집니다.')
+  expect(confirm).toHaveBeenCalledWith('“web1” 서버의 등록을 지울까요? 이 서버에만 적용한 점검 활성화도 함께 지워집니다.', expect.any(String))
   expect(calls(fetch, 'DELETE', '/api/servers/web1')).toHaveLength(0)
 
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   await user.click(screen.getByRole('button', { name: 'web1 등록 삭제' }))
   expect(await screen.findByText('아직 등록된 서버가 없습니다. 아래에서 등록하세요.')).toBeInTheDocument()
   expect(calls(fetch, 'DELETE', '/api/servers/web1')).toHaveLength(1)
@@ -424,10 +426,10 @@ it('says why a decision on sshd records was not saved', async () => {
   show()
   const panel = sudoPanel(await screen.findByRole('listitem', { name: 'web1' }))
   await user.click(within(panel).getByText('sudo 규칙'))
-  expect(await within(panel).findByText('규칙을 받지 못했습니다. The user of web1 cannot be named in a sudo rule')).toBeInTheDocument()
+  expect(await within(panel).findByRole('alert')).toHaveTextContent('규칙을 받지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 400: The user of web1 cannot be named in a sudo rule')
   const sshd = within(panel).getByRole('region', { name: '정기 점검에서 sshd 인증 기록 읽기' })
   await user.click(within(sshd).getByRole('button', { name: '거부' }))
-  expect(await within(sshd).findByText('결정을 저장하지 못했습니다. Service unavailable')).toBeInTheDocument()
+  expect(await within(sshd).findByRole('alert')).toHaveTextContent('결정을 저장하지 못했습니다. 처리하는 동안 문제가 생겼습니다.자세히HTTP 503: Service unavailable')
 })
 
 it('lets every scan read the packages of containers with one decision (CHK-07, SRV-05)', async () => {

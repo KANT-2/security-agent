@@ -23,7 +23,7 @@ export type AgentTurn = {
   parts: Part[]
   reports: ServerReport[]
   contradicts?: boolean
-  error: string | null
+  error: Error | null
   /** When something last arrived, to tell how long the agent has been quiet. */
   heardAt?: number
 }

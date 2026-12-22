@@ -4,6 +4,7 @@ import { getJson, type InUseSummary } from '../api/client'
 import { IN_USE } from './checkLists'
 import { InUseRow } from './InUseRow'
 import { Notice } from './Notice'
+import { Problem } from '../common/Problem'
 
 interface Props {
   /** What the last decision on this list came to. */
@@ -22,9 +23,7 @@ export function InUseList({ notice, onDecided }: Props) {
       <Notice text={notice} />
       {checks.isPending && <p className="page-note">{t('inUse.loading')}</p>}
       {checks.isError && (
-        <p role="alert" className="page-error">
-          {t('inUse.loadFailed', { reason: checks.error.message })}
-        </p>
+        <Problem title={t('inUse.loadFailed')} error={checks.error} onRetry={() => checks.refetch()} retrying={checks.isFetching} />
       )}
       {checks.isSuccess && checks.data.length === 0 && <p className="page-note">{t('inUse.empty')}</p>}
       {checks.isSuccess && checks.data.length > 0 && (

@@ -4,6 +4,7 @@ import { getJson, type SuppressionSummary } from '../api/client'
 import { Notice } from '../checks/Notice'
 import { InForceRow } from './InForceRow'
 import { IN_FORCE } from './suppressionLists'
+import { Problem } from '../common/Problem'
 
 interface Props {
   /** What the last decision on this list came to. */
@@ -22,9 +23,7 @@ export function InForceList({ notice, onDecided }: Props) {
       <Notice text={notice} />
       {hidden.isPending && <p className="page-note">{t('suppressions.loading')}</p>}
       {hidden.isError && (
-        <p role="alert" className="page-error">
-          {t('suppressions.inForce.loadFailed', { reason: hidden.error.message })}
-        </p>
+        <Problem title={t('suppressions.inForce.loadFailed')} error={hidden.error} onRetry={() => hidden.refetch()} retrying={hidden.isFetching} />
       )}
       {hidden.isSuccess && hidden.data.length === 0 && <p className="page-note">{t('suppressions.inForce.empty')}</p>}
       {hidden.isSuccess && hidden.data.length > 0 && (

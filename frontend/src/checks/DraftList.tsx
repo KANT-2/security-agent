@@ -4,6 +4,7 @@ import { type DraftSummary, getJson } from '../api/client'
 import { DRAFTS } from './checkLists'
 import { DraftRow } from './DraftRow'
 import { Notice } from './Notice'
+import { Problem } from '../common/Problem'
 
 interface Props {
   /** What the last decision on this list came to. */
@@ -27,9 +28,7 @@ export function DraftList({ notice, onDecided }: Props) {
       <Notice text={notice} />
       {drafts.isPending && <p className="page-note">{t('drafts.loading')}</p>}
       {drafts.isError && (
-        <p role="alert" className="page-error">
-          {t('drafts.loadFailed', { reason: drafts.error.message })}
-        </p>
+        <Problem title={t('drafts.loadFailed')} error={drafts.error} onRetry={() => drafts.refetch()} retrying={drafts.isFetching} />
       )}
       {drafts.isSuccess && drafts.data.length === 0 && <p className="page-note">{t('drafts.empty')}</p>}
       {drafts.isSuccess && drafts.data.length > 0 && (

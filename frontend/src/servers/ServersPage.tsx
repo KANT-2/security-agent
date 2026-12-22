@@ -14,6 +14,9 @@ import {
 import { RegisterServer } from './RegisterServer'
 import type { RootUse } from './SudoRules'
 import { ServerRow, type TestState } from './ServerRow'
+import { Problem } from '../common/Problem'
+import { askConfirm } from '../common/askConfirm'
+import { asError } from '../common/asError'
 
 /**
  * The registered servers: the only ones the agent connects to (SRV-01, SEC-02). The administrator
@@ -35,18 +38,17 @@ export function ServersPage() {
       const result = await postJson<ConnectionTest>(`/api/servers/${encodeURIComponent(name)}/test`)
       next = { state: 'done', result }
     } catch (e) {
-      next = { state: 'failed', message: t('servers.result.failed', { reason: e instanceof Error ? e.message : String(e) }) }
+      next = { state: 'failed', title: t('servers.result.failed'), error: asError(e) }
     }
     setTests((current) => ({ ...current, [name]: next }))
   }
 
   async function remove(name: string) {
-    if (!window.confirm(t('servers.confirmDelete', { name }))) return
+    if (!(await askConfirm(t('servers.confirmDelete', { name }), t('confirm.delete')))) return
     try {
       await deleteJson(`/api/servers/${encodeURIComponent(name)}`)
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
-      setTests((current) => ({ ...current, [name]: { state: 'failed', message: t('servers.deleteFailed', { reason: error }) } }))
+      setTests((current) => ({ ...current, [name]: { state: 'failed', title: t('servers.deleteFailed'), error: asError(e) } }))
       return
     }
     setTests((current) => {
@@ -95,9 +97,7 @@ export function ServersPage() {
         </div>
         {servers.isPending && <p className="page-note">{t('servers.loading')}</p>}
         {servers.isError && (
-          <p role="alert" className="page-error">
-            {t('servers.failed', { reason: servers.error.message })}
-          </p>
+          <Problem title={t('servers.failed')} error={servers.error} onRetry={() => servers.refetch()} retrying={servers.isFetching} />
         )}
         {servers.isSuccess && servers.data.length === 0 && <p className="page-note">{t('servers.empty')}</p>}
         {servers.isSuccess && servers.data.length > 0 && (

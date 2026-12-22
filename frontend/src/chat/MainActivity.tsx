@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { ScanActivity } from '../api/client'
 import { formatTime } from './resultText'
+import { failureWords } from '../common/failureWords'
 
 /** What the scheduled scan does, in one line above the main conversation (WEB-02, OPS-01). */
 export function MainActivity({ activity }: { activity: ScanActivity }) {
@@ -21,7 +22,7 @@ export function MainActivity({ activity }: { activity: ScanActivity }) {
   if (activity.last_ended_at) {
     parts.push(
       activity.last_failure
-        ? t('main.activity.lastFailed', { time: time(activity.last_ended_at), failure: activity.last_failure })
+        ? t('main.activity.lastFailed', { time: time(activity.last_ended_at), reason: failureWords(activity.last_failure) })
         : t('main.activity.last', { time: time(activity.last_ended_at) }),
     )
   } else if (!activity.last_started_at) {

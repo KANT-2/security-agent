@@ -4,6 +4,7 @@ import { getJson, type LoweringSummary } from '../api/client'
 import { Notice } from '../checks/Notice'
 import { InForceRow } from './InForceRow'
 import { LOWERED } from './suppressionLists'
+import { Problem } from '../common/Problem'
 
 interface Props {
   /** What the last decision on this list came to. */
@@ -22,9 +23,7 @@ export function LoweredList({ notice, onDecided }: Props) {
       <p className="page-note check-list-lead">{t('suppressions.lowered.lead')}</p>
       <Notice text={notice} />
       {lowered.isError && (
-        <p role="alert" className="page-error">
-          {t('suppressions.lowered.loadFailed', { reason: lowered.error.message })}
-        </p>
+        <Problem title={t('suppressions.lowered.loadFailed')} error={lowered.error} onRetry={() => lowered.refetch()} retrying={lowered.isFetching} />
       )}
       {lowered.data && lowered.data.length > 0 && (
         <ul className="server-list">

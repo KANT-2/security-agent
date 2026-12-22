@@ -9,6 +9,7 @@ import { WorkBar } from '../chat/WorkBar'
 import { RunbookDetails } from './RunbookDetails'
 import { useWorkConversation } from './useWorkConversation'
 import { workAccountQuery } from './workAccountQuery'
+import { Problem } from '../common/Problem'
 
 /** How many vulnerabilities are listed before there is a box to look for one. */
 const SEARCHED = 10
@@ -58,18 +59,14 @@ export function RunbookPage({ server, advisory = null, onShell }: Props) {
         </div>
         <p className="page-lead">{t('runbook.lead')}</p>
         {work.error && (
-          <p role="alert" className="page-error">
-            {work.error}
-          </p>
+          <Problem {...work.error} />
         )}
       </div>
       <WorkBar server={server} runbook onShell={onShell} />
       <section>
         <h2>{t('runbook.vulnerabilities')}</h2>
         {list.isError && (
-          <p role="alert" className="page-error">
-            {t('runbook.failed', { reason: list.error.message })}
-          </p>
+          <Problem title={t('runbook.failed')} error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
         )}
         {list.isPending && <p className="page-note">{t('runbook.loading')}</p>}
         {list.data?.unsettled && (

@@ -6,6 +6,8 @@ import { formatTime } from '../chat/resultText'
 import { Verdict } from '../chat/Verdict'
 import { DRAFTS } from './checkLists'
 import { trialsKey } from './trialsKey'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 interface Props {
   check: string
@@ -29,7 +31,7 @@ export function TryCheck({ check, version, servers, server, onChoose, seen }: Pr
   const queries = useQueryClient()
   const field = useId()
   const [running, setRunning] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   /** A run that judged nothing, which the server does not keep. */
   const [failed, setFailed] = useState<CheckTrial | null>(null)
 
@@ -44,7 +46,7 @@ export function TryCheck({ check, version, servers, server, onChoose, seen }: Pr
       // The list of drafts counts the verdicts too.
       await queries.invalidateQueries({ queryKey: DRAFTS })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setRunning(false)
     }
@@ -81,9 +83,7 @@ export function TryCheck({ check, version, servers, server, onChoose, seen }: Pr
         {failed && <Trial trial={failed} />}
       </ul>
       {error && (
-        <p role="alert" className="ask-error">
-          {t('activation.try.failed', { reason: error })}
-        </p>
+        <Problem title={t('activation.try.failed')} error={error} />
       )}
     </section>
   )

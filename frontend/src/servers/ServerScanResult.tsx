@@ -1,4 +1,4 @@
-import { ChevronRight, CircleAlert, CircleHelp, LoaderCircle } from 'lucide-react'
+import { ChevronRight, CircleHelp, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { postJson, type RootDecision, type RootGrantSummary, type ServerScanView } from '../api/client'
@@ -6,6 +6,8 @@ import { ReportView } from '../chat/ReportView'
 import { RootRequestCard } from '../chat/RootRequestCard'
 import { formatTime } from '../chat/resultText'
 import { Verdict } from '../chat/Verdict'
+import { Problem } from '../common/Problem'
+import { failureWords } from '../common/failureWords'
 
 interface Props {
   server: string
@@ -46,10 +48,7 @@ export function ServerScanResult({ server, scan, open, onAgain }: Props) {
   return (
     <>
       {scan.state === 'failed' ? (
-        <p role="alert" className="server-result server-result-error">
-          <CircleAlert size={16} aria-hidden="true" />
-          {t('servers.scan.failed', { started: by, failure: scan.failure })}
-        </p>
+        <Problem title={t('servers.scan.failed', { started: by })} error={failureWords(scan.failure)} />
       ) : (
         <p role="status" className="server-result server-scan-done">
           <span>{t('servers.scan.done', { started: by })}</span>

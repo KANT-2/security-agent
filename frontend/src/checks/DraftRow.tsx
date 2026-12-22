@@ -10,6 +10,7 @@ import { AdvisoryIds } from './AdvisoryIds'
 import { CHECK_LISTS } from './checkLists'
 import { decideCheck } from './decideCheck'
 import { tally } from './tally'
+import { Problem } from '../common/Problem'
 
 /**
  * One draft in the list, and once opened the card an administrator decides on it with. The name
@@ -80,9 +81,7 @@ export function DraftRow({ draft, onDecided }: { draft: DraftSummary; onDecided:
             onDecide={decide}
           />
         ) : detail.isError ? (
-          <p role="alert" className="ask-error">
-            {t('checks.detailFailed', { reason: detail.error.message })}
-          </p>
+          <Problem title={t('checks.detailFailed')} error={detail.error} onRetry={() => detail.refetch()} retrying={detail.isFetching} />
         ) : (
           <p className="server-key-lead">{t('checks.detailLoading')}</p>
         )}

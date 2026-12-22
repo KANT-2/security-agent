@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type NewConversation, postJson } from '../api/client'
 import { leaveDraft } from '../chat/drafts'
+import { asError } from '../common/asError'
 
 /**
  * Makes a remediation conversation for a server and opens it (REM-01). Its first message is
@@ -10,7 +11,7 @@ import { leaveDraft } from '../chat/drafts'
 export function useWorkConversation(server: string, advisory?: string | null) {
   const { t } = useTranslation()
   const [starting, setStarting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ title: string; error: Error } | null>(null)
 
   async function start() {
     setStarting(true)
@@ -20,7 +21,7 @@ export function useWorkConversation(server: string, advisory?: string | null) {
       leaveDraft(id, advisory ? t('chat.workDraft.advisory', { advisory }) : t('chat.workDraft.server'))
       window.location.hash = `#/c/${id}`
     } catch (e) {
-      setError(t('servers.work.startFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setError({ title: t('servers.work.startFailed'), error: asError(e) })
       setStarting(false)
     }
   }

@@ -4,6 +4,7 @@ import { Fold } from '../chat/Fold'
 import { formatTime } from '../chat/resultText'
 import { fixLink } from '../chat/useRoute'
 import { Verdict } from '../chat/Verdict'
+import { failureWords } from '../common/failureWords'
 
 /** More changes than this are folded, as the first scan of a server can have hundreds. */
 const FOLD_AFTER = 5
@@ -28,7 +29,7 @@ export function HistoryScanItem({ server, scan }: { server: string; scan: Histor
           {scan.reason && ` (${t(`history.reason.${scan.reason}`)})`}
         </p>
       )}
-      {scan.failure && <p className="history-note history-failed">{t('history.scanFailed', { failure: scan.failure })}</p>}
+      {scan.failure && <p className="history-note history-failed">{t('history.scanFailed', { reason: failureWords(scan.failure) })}</p>}
       {!scan.ended && <p className="history-note">{t('history.noEnd')}</p>}
       <Changes title={t('history.appeared')} changes={appeared} fixes={server} />
       <Changes title={t('history.gone')} changes={gone} />

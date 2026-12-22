@@ -25,8 +25,8 @@ it.each([
     '서버에 접속하지 못했습니다(시간 초과). 주소와 포트가 맞는지, 서버가 켜져 있는지 확인해 주세요.',
   ],
   ['a form that does not fit', json({ detail: [{ loc: ['body', 'port'], msg: 'Input should be a valid integer' }] }, 422), '입력한 값의 형식이 맞지 않습니다. 빠진 값이 없는지 확인해 주세요.'],
-  ['a page of the proxy', async () => new Response('<html>502 Bad Gateway</html>', { status: 502 }), '에이전트가 지금 응답하지 못합니다. 잠시 뒤에 다시 시도해 주세요. (HTTP 502)'],
-  ['a refusal that is not the agent’s', async () => new Response('Forbidden', { status: 403 }), '요청을 받아들이지 않았습니다. 페이지를 새로 고친 뒤 다시 시도해 주세요. (HTTP 403)'],
+  ['a page of the proxy', async () => new Response('<html>502 Bad Gateway</html>', { status: 502 }), '에이전트가 지금 응답하지 못합니다. 잠시 뒤에 다시 시도해 주세요.'],
+  ['a refusal that is not the agent’s', async () => new Response('Forbidden', { status: 403 }), '에이전트가 요청을 받아들이지 않았습니다. 페이지를 새로 고친 뒤 다시 시도해 주세요.'],
   ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), '에이전트에 연결하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤에 다시 시도해 주세요.'],
 ])('tells %s in its own words', async (_, answer, said) => {
   const error = await failure(answer)

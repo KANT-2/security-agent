@@ -7,6 +7,7 @@ import { ReportView } from '../chat/ReportView'
 import { formatTime } from '../chat/resultText'
 import { HistoryScanItem } from './HistoryScanItem'
 import { historyEntries } from './historyEntries'
+import { Problem } from '../common/Problem'
 
 /**
  * What the scans of one server found over time, for administrators (#209). Code made all of it from
@@ -48,9 +49,7 @@ export function HistoryPage({ server }: { server: string }) {
         <h2 id="history-now">{t('history.now')}</h2>
         {stored.isPending && <p className="page-note">{t('history.loading')}</p>}
         {stored.isError && (
-          <p role="alert" className="page-error">
-            {t('history.nowFailed', { reason: stored.error.message })}
-          </p>
+          <Problem title={t('history.nowFailed')} error={stored.error} onRetry={() => stored.refetch()} retrying={stored.isFetching} />
         )}
         {stored.isSuccess && !stored.data.report && <p className="page-note">{t('history.neverJudged')}</p>}
         {stored.data?.report && stored.data.judged_at && (
@@ -76,9 +75,7 @@ export function HistoryPage({ server }: { server: string }) {
           )}
         </ol>
         {history.isError && (
-          <p role="alert" className="page-error">
-            {t('history.failed', { reason: history.error.message })}
-          </p>
+          <Problem title={t('history.failed')} error={history.error} onRetry={() => history.refetch()} retrying={history.isFetching} />
         )}
         {history.hasNextPage && (
           <button

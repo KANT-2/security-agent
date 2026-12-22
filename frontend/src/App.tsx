@@ -6,6 +6,7 @@ import { SignInPage } from './auth/SignInPage'
 import { ChatApp } from './chat/ChatApp'
 import { goTarget } from './chat/goLink'
 import { RedirectWarning } from './chat/RedirectWarning'
+import { Problem } from './common/Problem'
 
 const PREVIEW = import.meta.env.DEV && new URLSearchParams(location.search).has('preview')
 
@@ -60,9 +61,7 @@ function Gate() {
   if (session.isPending) return <p className="gate-note">{t('auth.checking')}</p>
   if (session.isError) {
     return (
-      <p role="alert" className="gate-note page-error">
-        {t('auth.sessionFailed', { reason: session.error.message })}
-      </p>
+      <Problem title={t('auth.sessionFailed')} error={session.error} onRetry={() => session.refetch()} retrying={session.isFetching} />
     )
   }
   const { production, user } = session.data

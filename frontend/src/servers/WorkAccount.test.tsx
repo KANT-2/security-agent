@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WorkAccountSummary } from '../api/client'
 import { WorkAccount } from './WorkAccount'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const PATH = '/api/servers/web1/work-account'
 const NONE: WorkAccountSummary = { user: null, authorized_key: null, unlocked: false }
@@ -58,13 +61,12 @@ it('registers a work account and shows only its public key (REM-01)', async () =
 
 it('removes a work account only after asking', async () => {
   const fetch = show(MADE)
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   const user = userEvent.setup()
   await user.click(screen.getByText('작업 계정', { selector: 'summary' }))
   await user.click(await screen.findByRole('button', { name: '작업 계정 삭제' }))
   expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   await user.click(screen.getByRole('button', { name: '작업 계정 삭제' }))
   expect(await screen.findByRole('button', { name: '작업 계정 등록' })).toBeInTheDocument()
 })

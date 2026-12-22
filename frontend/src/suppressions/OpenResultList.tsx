@@ -5,6 +5,7 @@ import { getJson, type OpenResultSummary } from '../api/client'
 import { Notice } from '../checks/Notice'
 import { OpenResultRow } from './OpenResultRow'
 import { OPEN_RESULTS } from './suppressionLists'
+import { Problem } from '../common/Problem'
 
 /** How many results are shown at first, and added by the button: a server can have hundreds. */
 export const RESULT_PAGE = 50
@@ -35,9 +36,7 @@ export function OpenResultList({ notice, onDecided }: Props) {
       <Notice text={notice} />
       {results.isPending && <p className="page-note">{t('suppressions.loading')}</p>}
       {results.isError && (
-        <p role="alert" className="page-error">
-          {t('suppressions.open.loadFailed', { reason: results.error.message })}
-        </p>
+        <Problem title={t('suppressions.open.loadFailed')} error={results.error} onRetry={() => results.refetch()} retrying={results.isFetching} />
       )}
       {results.isSuccess && results.data.length === 0 && <p className="page-note">{t('suppressions.open.empty')}</p>}
       {results.isSuccess && results.data.length > 0 && (

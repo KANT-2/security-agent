@@ -87,7 +87,7 @@ it('tells what a scan did, why, and what it changed (#209)', async () => {
 it('folds scans that changed nothing, but never one that failed (CHK-04)', async () => {
   show([{ scans: [scan(12), scan(9), scan(6, { failure: 'OSError' }), scan(3)] }])
   const quiet = await screen.findByRole('button', { name: /바뀐 것 없는 정기 점검 2번/ })
-  expect(screen.getByText('끝내지 못함. 오류 종류: OSError')).toBeInTheDocument()
+  expect(screen.getByText('끝내지 못했습니다. 알 수 없는 오류가 났습니다 (OSError).')).toBeInTheDocument()
   expect(screen.getAllByText('정기 점검')).toHaveLength(2)
   await userEvent.click(quiet)
   expect(screen.getAllByText('정기 점검')).toHaveLength(4)

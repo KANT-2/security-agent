@@ -6,6 +6,9 @@ import type { CheckTrial, DraftSummary, InUseSummary } from '../api/client'
 import { ChatApp } from '../chat/ChatApp'
 import { formatTime } from '../chat/resultText'
 import { ChecksPage } from './ChecksPage'
+import { askConfirm } from '../common/askConfirm'
+
+vi.mock('../common/askConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 
 const AUTO: DraftSummary = {
   name: 'auto-CVE-2026-1',
@@ -248,19 +251,18 @@ it('tells where each check is used, and where a newer version is (SRV-04)', asyn
 
 it('asks before turning a check off, and tells which version is used instead', async () => {
   const user = userEvent.setup()
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(false)
   const fetch = serve([], undefined, { inUse: [NEWER, OLDER], after: [{ ...OLDER, servers: ['db1', 'web1'], replaced: {} }] })
   show(<ChecksPage />)
   const row = await manage(user, 'telnet 2버전')
   const off = within(row).getByRole('button', { name: 'web1에서 끄기' })
   await user.click(off)
   // The older version is active there too, and comes back.
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('telnet 2버전을 web1에서 끌까요?'))
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('그 버전을 다시 씁니다: web1 1버전.'))
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('telnet 2버전을 web1에서 끌까요?'), expect.any(String))
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('그 버전을 다시 씁니다: web1 1버전.'), expect.any(String))
   expect(calls(fetch, 'POST', '/api/checks/telnet/2/deactivate')).toHaveLength(0)
 
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   await user.click(off)
   await waitFor(() => expect(screen.queryByRole('listitem', { name: 'telnet 2버전' })).toBeNull())
   const said = screen.getAllByRole('status')[1]
@@ -275,8 +277,7 @@ it('asks before turning a check off, and tells which version is used instead', a
 
 it('turns a check off on every server at once, and applies no more of one with a newer version', async () => {
   const user = userEvent.setup()
-  const confirm = vi.fn(() => true)
-  vi.stubGlobal('confirm', confirm)
+  const confirm = vi.mocked(askConfirm).mockResolvedValue(true)
   const fetch = serve([], undefined, { inUse: [NEWER, OLDER], after: [NEWER] })
   show(<ChecksPage />)
   const row = await manage(user, 'telnet 1버전')
@@ -286,7 +287,7 @@ it('turns a check off on every server at once, and applies no more of one with a
   await user.click(within(row).getByRole('button', { name: '모든 서버에서 끄기' }))
   await waitFor(() => expect(screen.queryByRole('listitem', { name: 'telnet 1버전' })).toBeNull())
   // Nothing older is under it.
-  expect(confirm).toHaveBeenCalledWith('telnet 1버전을 모든 서버에서 끌까요? 정기 판정과 알림에서 빠집니다.')
+  expect(confirm).toHaveBeenCalledWith('telnet 1버전을 모든 서버에서 끌까요? 정기 판정과 알림에서 빠집니다.', expect.any(String))
   const [[, sent]] = calls(fetch, 'POST', '/api/checks/telnet/1/deactivate')
   expect(JSON.parse(String(sent?.body))).toEqual({})
 })
@@ -310,7 +311,7 @@ it('applies a check in use to one more server', async () => {
 
 it('tells the last decision only, as the one before may no longer be true', async () => {
   const user = userEvent.setup()
-  vi.stubGlobal('confirm', vi.fn(() => true))
+  vi.mocked(askConfirm).mockResolvedValue(true)
   serve([ASKED], undefined, { inUse: [NEWER] })
   show(<ChecksPage />)
   const draft = await review(user, 'ports 3버전')
@@ -338,7 +339,7 @@ it('applies no more of a check nobody has tried, but turns it off', async () => 
 
 it('keeps a check in use and says why when the server refuses to turn it off', async () => {
   const user = userEvent.setup()
-  vi.stubGlobal('confirm', vi.fn(() => true))
+  vi.mocked(askConfirm).mockResolvedValue(true)
   serve([], json({ detail: 'Try again later', code: 'database_unavailable' }, 503), { inUse: [NEWER] })
   show(<ChecksPage />)
   const row = await manage(user, 'telnet 2버전')

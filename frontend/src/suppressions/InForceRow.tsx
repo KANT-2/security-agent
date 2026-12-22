@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { type LoweringSummary, postEmpty, type SuppressionSummary } from '../api/client'
 import { SeverityTag } from '../chat/SeverityTag'
 import { formatDate, SUPPRESSION_LISTS } from './suppressionLists'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
+import { askConfirm } from '../common/askConfirm'
 
 interface Props {
   suppression: SuppressionSummary | LoweringSummary
@@ -15,13 +18,13 @@ export function InForceRow({ suppression, onDecided }: Props) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const { id, kind, target, servers } = suppression
   const lowered = 'severity' in suppression ? suppression : null
   const words = lowered ? 'suppressions.lowered' : 'suppressions.inForce'
 
   async function revoke() {
-    if (!window.confirm(t(`${words}.confirmRevoke`, { target, servers: servers.join(', ') }))) return
+    if (!(await askConfirm(t(`${words}.confirmRevoke`, { target, servers: servers.join(', ') }), t(`${words}.revoke`)))) return
     setSaving(true)
     setError(null)
     try {
@@ -29,7 +32,7 @@ export function InForceRow({ suppression, onDecided }: Props) {
       onDecided(t(`${words}.revoked`, { target }))
       await client.invalidateQueries({ queryKey: SUPPRESSION_LISTS })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -79,9 +82,7 @@ export function InForceRow({ suppression, onDecided }: Props) {
         </div>
       </dl>
       {error && (
-        <p role="alert" className="page-error">
-          {t(`${words}.revokeFailed`, { reason: error })}
-        </p>
+        <Problem title={t(`${words}.revokeFailed`)} error={error} />
       )}
     </li>
   )

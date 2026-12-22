@@ -163,5 +163,5 @@ async function apiError(response: Response): Promise<ApiError> {
     // Not JSON, so not the agent's answer: a proxy in front of it, whose page says nothing useful.
   }
   const { status } = response
-  return new ApiError(status, i18n.t(status >= 500 ? 'errors.down' : 'errors.refused', { status }), { explained: true })
+  return new ApiError(status, i18n.t(status >= 500 ? 'errors.down' : 'errors.refused'), { explained: true })
 }

@@ -1,9 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, PenLine, RotateCcw } from 'lucide-react'
+import { PenLine, RotateCcw } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ClassificationSummary, type DecisionSummary, postEmpty, postJson, type Triage } from '../api/client'
 import { answeredByCode, TRIAGES } from './labels'
+import { askConfirm } from '../common/askConfirm'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
 
 /** What an administrator's decision came to, said once for the whole page. */
 export type Notice = { text: string; focus: boolean } | null
@@ -38,7 +41,7 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
   const chosen = picked ?? standing
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<'decide' | 'ask' | null>(null)
-  const [failure, setFailure] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ title: string; error: Error } | null>(null)
   const name = useId()
   const decideTitle = useId()
   const noteId = useId()
@@ -66,14 +69,14 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
       // Refreshes the list and every open detail.
       await client.invalidateQueries({ queryKey: ['classifications'] })
     } catch (e) {
-      setFailure(t('classifications.decideFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setFailure({ title: t('classifications.decideFailed'), error: asError(e) })
     } finally {
       setBusy(null)
     }
   }
 
   async function askAgain() {
-    if (!window.confirm(t('classifications.confirmAskAgain', { id }))) return
+    if (!(await askConfirm(t('classifications.confirmAskAgain', { id }), t('confirm.askAgain')))) return
     setBusy('ask')
     setFailure(null)
     onNotice(null)
@@ -90,7 +93,7 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
       if (listed?.some((other) => other.advisory_id === id)) await client.invalidateQueries({ queryKey: ['classifications', id] })
       else onNotice({ text: said, focus: true })
     } catch (e) {
-      setFailure(t('classifications.askAgainFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setFailure({ title: t('classifications.askAgainFailed'), error: asError(e) })
     } finally {
       setBusy(null)
     }
@@ -158,10 +161,7 @@ export function ClassificationControls({ row, onNotice }: { row: ClassificationS
         </div>
       </section>
       {failure && (
-        <p role="alert" className="ask-error classification-outcome">
-          <CircleAlert size={15} aria-hidden="true" />
-          <span>{failure}</span>
-        </p>
+        <Problem {...failure} />
       )}
     </div>
   )

@@ -7,6 +7,9 @@ import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
 import { useWorkConversation } from './useWorkConversation'
 import { workAccountPath, workAccountQuery } from './workAccountQuery'
+import { Problem } from '../common/Problem'
+import { askConfirm } from '../common/askConfirm'
+import { asError } from '../common/asError'
 
 // The server asks for the same (REM-01).
 const SHORTEST = 12
@@ -20,7 +23,7 @@ export function WorkAccount({ server }: { server: string }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ title: string; error: Error } | null>(null)
   const [busy, setBusy] = useState(false)
   const work = useWorkConversation(server)
   const path = workAccountPath(server)
@@ -28,13 +31,13 @@ export function WorkAccount({ server }: { server: string }) {
   const account = useQuery({ queryKey: key, queryFn, enabled: open })
 
   async function remove() {
-    if (!window.confirm(t('servers.work.confirmRemove', { name: server }))) return
+    if (!(await askConfirm(t('servers.work.confirmRemove', { name: server }), t('confirm.delete')))) return
     setBusy(true)
     setError(null)
     try {
       await deleteJson(path)
     } catch (e) {
-      setError(t('servers.work.removeFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setError({ title: t('servers.work.removeFailed'), error: asError(e) })
     } finally {
       setBusy(false)
       await client.invalidateQueries({ queryKey: key })
@@ -49,9 +52,7 @@ export function WorkAccount({ server }: { server: string }) {
       </summary>
       <p className="server-key-lead">{t('servers.work.lead')}</p>
       {account.isError ? (
-        <p role="alert" className="ask-error">
-          {t('servers.work.failed', { reason: account.error.message })}
-        </p>
+        <Problem title={t('servers.work.failed')} error={account.error} onRetry={() => account.refetch()} retrying={account.isFetching} />
       ) : !account.isSuccess ? (
         <p className="server-key-lead">{t('servers.work.loading')}</p>
       ) : account.data.user ? (
@@ -69,11 +70,8 @@ export function WorkAccount({ server }: { server: string }) {
       ) : (
         <Register server={server} path={path} onSaved={(saved) => client.setQueryData(key, saved)} />
       )}
-      {(error ?? work.error) && (
-        <p role="alert" className="ask-error">
-          {error ?? work.error}
-        </p>
-      )}
+      {error && <Problem {...error} />}
+      {!error && work.error && <Problem {...work.error} />}
     </details>
   )
 }
@@ -123,13 +121,13 @@ function Register({ server, path, onSaved }: RegisterProps) {
   const [passphrase, setPassphrase] = useState('')
   const [again, setAgain] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ title: string; error?: Error } | null>(null)
 
   async function save(event: FormEvent) {
     event.preventDefault()
     // A mistyped passphrase could never open the key it locks.
     if (passphrase !== again) {
-      setError(t('servers.work.different'))
+      setError({ title: t('servers.work.different') })
       return
     }
     setSaving(true)
@@ -137,7 +135,7 @@ function Register({ server, path, onSaved }: RegisterProps) {
     try {
       onSaved(await postJson<WorkAccountSummary>(path, { user: user.trim(), passphrase }))
     } catch (e) {
-      setError(t('servers.work.saveFailed', { reason: e instanceof Error ? e.message : String(e) }))
+      setError({ title: t('servers.work.saveFailed'), error: asError(e) })
       setSaving(false)
     }
   }
@@ -180,9 +178,7 @@ function Register({ server, path, onSaved }: RegisterProps) {
         </button>
       </div>
       {error && (
-        <p role="alert" className="page-error">
-          {error}
-        </p>
+        <Problem {...error} />
       )}
     </form>
   )

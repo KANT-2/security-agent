@@ -3,6 +3,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, postJson, type SetupCodeInfo, type UserSummary } from '../api/client'
 import { CopyText } from '../servers/CopyText'
+import { Problem } from '../common/Problem'
+import { askConfirm } from '../common/askConfirm'
+import { asError } from '../common/asError'
 
 type Action = 'approve' | 'disable' | 'admin' | 'user' | 'setup-code'
 
@@ -16,13 +19,13 @@ export function UsersPage({ me }: { me: string | null }) {
   const client = useQueryClient()
   const users = useQuery({ queryKey: ['users'], queryFn: () => getJson<UserSummary[]>('/api/users') })
   const [busy, setBusy] = useState<number | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ title: string; error: Error } | null>(null)
   const [setup, setSetup] = useState<SetupCodeInfo | null>(null)
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' })
 
   async function act(user: UserSummary, action: Action) {
-    if (action === 'disable' && !window.confirm(t('users.confirmDisable', { login: user.login }))) return
-    if (action === 'user' && user.login === me && !window.confirm(t('users.confirmDemoteSelf'))) return
+    if (action === 'disable' && !(await askConfirm(t('users.confirmDisable', { login: user.login }), t('confirm.disable')))) return
+    if (action === 'user' && user.login === me && !(await askConfirm(t('users.confirmDemoteSelf'), t('confirm.change')))) return
     setBusy(user.id)
     setFailed(null)
     try {
@@ -37,7 +40,7 @@ export function UsersPage({ me }: { me: string | null }) {
       // Their own role may have changed what the page shows them.
       if (user.login === me) await client.invalidateQueries({ queryKey: ['session'] })
     } catch (e) {
-      setFailed(t('users.failed', { login: user.login, reason: e instanceof Error ? e.message : String(e) }))
+      setFailed({ title: t('users.failed', { login: user.login }), error: asError(e) })
     } finally {
       setBusy(null)
     }
@@ -67,15 +70,11 @@ export function UsersPage({ me }: { me: string | null }) {
         </section>
       )}
       {failed && (
-        <p role="alert" className="page-error">
-          {failed}
-        </p>
+        <Problem {...failed} />
       )}
       {users.isPending && <p className="page-note">{t('users.loading')}</p>}
       {users.isError && (
-        <p role="alert" className="page-error">
-          {t('users.loadFailed', { reason: users.error.message })}
-        </p>
+        <Problem title={t('users.loadFailed')} error={users.error} onRetry={() => users.refetch()} retrying={users.isFetching} />
       )}
       {users.isSuccess && (
         <ul className="server-list user-list">

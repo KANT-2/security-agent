@@ -6,6 +6,7 @@ import { Seconds } from './Seconds'
 import { toolName, toolWork } from './toolNames'
 import { VerdictCard } from './VerdictCard'
 import type { AgentTurn, Part } from './conversation'
+import { Problem } from '../common/Problem'
 
 /** States written out beside the tool, so an empty result or a failure is not told by colour alone. */
 const SHOWN = new Set(['empty', 'failed'])
@@ -82,9 +83,7 @@ export function AgentTurnView({ turn, writing }: { turn: AgentTurn; writing: boo
         </p>
       )}
       {turn.error && (
-        <p role="alert" className="turn-error">
-          {t('turn.failed', { reason: turn.error })}
-        </p>
+        <Problem title={t('turn.failed')} error={turn.error} />
       )}
     </>
   )

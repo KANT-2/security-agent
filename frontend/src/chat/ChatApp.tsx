@@ -26,6 +26,7 @@ import { markSeen, seenResult, useMainConversation } from './useMainConversation
 import { type Route, useRoute } from './useRoute'
 import { Welcome } from './Welcome'
 import { WorkBar } from './WorkBar'
+import { askConfirm } from '../common/askConfirm'
 
 const WIDE = '(min-width: 52rem)'
 const ADMIN_PAGES: Route['page'][] = ['servers', 'fix', 'history', 'collected', 'users', 'classifications', 'checks', 'suppressions']
@@ -135,8 +136,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
     return () => window.removeEventListener('keydown', close)
   }, [sidebar])
 
-  function openShell(server: string) {
-    if (shell && shell !== server && !window.confirm(t('terminal.confirmClose'))) return
+  async function openShell(server: string) {
+    if (shell && shell !== server && !(await askConfirm(t('terminal.confirmClose'), t('confirm.close')))) return
     setShell(server)
   }
 
@@ -156,7 +157,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
   }
 
   async function remove(id: string, title: string) {
-    if (!window.confirm(t('chat.confirmDelete', { title }))) return
+    if (!(await askConfirm(t('chat.confirmDelete', { title }), t('confirm.delete')))) return
     await chat.remove(id)
     if (id === current) navigate(null)
   }
@@ -190,7 +191,8 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
             onSuppressions={admin ? () => show('suppressions') : undefined}
             account={user?.login ?? null}
             onSignOut={onSignOut}
-            failed={listed.isError ? listed.error.message : null}
+            failed={listed.error}
+            onReload={() => listed.refetch()}
             loading={listed.isPending}
             onNew={() => navigate(null)}
             onServers={admin ? () => show('servers') : undefined}
@@ -218,12 +220,12 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
           </header>
           {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
           {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
-          {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} onShell={openShell} />}
+          {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} onShell={(server) => void openShell(server)} />}
           <div className="scroll">
             {route.page === 'servers' ? (
               <ServersPage />
             ) : route.page === 'fix' ? (
-              <RunbookPage key={`${route.server} ${route.advisory}`} server={route.server} advisory={route.advisory} onShell={openShell} />
+              <RunbookPage key={`${route.server} ${route.advisory}`} server={route.server} advisory={route.advisory} onShell={(server) => void openShell(server)} />
             ) : route.page === 'history' ? (
               <HistoryPage key={route.server} server={route.server} />
             ) : route.page === 'collected' ? (

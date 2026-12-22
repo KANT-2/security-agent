@@ -3,6 +3,7 @@ import { type ClipboardEvent, type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type PageSession, postJson } from '../api/client'
 import { refusal } from './refusal'
+import { Problem } from '../common/Problem'
 
 /**
  * A login, a password and a code from the authenticator app or a recovery code (WEB-01). The saved
@@ -87,9 +88,7 @@ export function SignInForm() {
         </p>
       </div>
       {error && (
-        <p role="alert" className="page-error">
-          {error}
-        </p>
+        <Problem title={error} />
       )}
       <div className="form-actions">
         <button type="submit" className="button button-primary" disabled={sending}>

@@ -3,6 +3,9 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { postJson, type SuppressionSummary } from '../api/client'
 import { daysFromNow, formatDate, MAX_DAYS, SUPPRESSION_LISTS } from './suppressionLists'
+import { Problem } from '../common/Problem'
+import { asError } from '../common/asError'
+import { askConfirm } from '../common/askConfirm'
 
 /** The part of ko.json with the words of the form: hiding a result, or lowering a severity. */
 type Words = 'suppressions.form' | 'suppressions.lower'
@@ -34,7 +37,7 @@ export function DecisionForm({ words, target, servers, path, body, confirm, chil
   const [reason, setReason] = useState('')
   const [days, setDays] = useState('30')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const reasonId = useId()
   const daysId = useId()
   const hintId = useId()
@@ -48,7 +51,7 @@ export function DecisionForm({ words, target, servers, path, body, confirm, chil
   async function decide(event: FormEvent) {
     event.preventDefault()
     if (!ready) return
-    if (confirm && !window.confirm(confirm(chosen.join(', ')))) return
+    if (confirm && !(await askConfirm(confirm(chosen.join(', ')), t(`${words}.submit`)))) return
     setSaving(true)
     setError(null)
     try {
@@ -58,7 +61,7 @@ export function DecisionForm({ words, target, servers, path, body, confirm, chil
       setReason('')
       await client.invalidateQueries({ queryKey: SUPPRESSION_LISTS })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(asError(e))
     } finally {
       setSaving(false)
     }
@@ -122,9 +125,7 @@ export function DecisionForm({ words, target, servers, path, body, confirm, chil
         {t(saving ? 'suppressions.form.saving' : `${words}.submit`)}
       </button>
       {error && (
-        <p role="alert" className="page-error">
-          {t(`${words}.failed`, { reason: error })}
-        </p>
+        <Problem title={t(`${words}.failed`)} error={error} />
       )}
     </form>
   )

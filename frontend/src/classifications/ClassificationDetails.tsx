@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, CircleAlert, History, UserRoundCheck } from 'lucide-react'
+import { ChevronRight, History, UserRoundCheck } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type AttemptSummary, type ClassificationDetail, type ClassificationSummary, getJson } from '../api/client'
 import { formatTime } from '../chat/resultText'
 import { ClassificationControls, type Notice } from './ClassificationControls'
+import { Problem } from '../common/Problem'
 
 /**
  * The details of one vulnerability, fetched only when opened: the answer an administrator set and
@@ -76,10 +77,7 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
             </section>
           </>
         ) : detail.isError ? (
-          <p role="alert" className="ask-error classification-outcome">
-            <CircleAlert size={15} aria-hidden="true" />
-            <span>{t('classifications.detailFailed', { reason: detail.error.message })}</span>
-          </p>
+          <Problem title={t('classifications.detailFailed')} error={detail.error} onRetry={() => detail.refetch()} retrying={detail.isFetching} />
         ) : (
           <p className="server-key-lead">{t('classifications.detailLoading')}</p>
         )}

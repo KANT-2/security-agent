@@ -1,6 +1,7 @@
 import { SquareTerminal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { askConfirm } from '../common/askConfirm'
 
 type State = { state: 'opening' | 'open' } | { state: 'over'; reason: string; error: string | null }
 
@@ -52,8 +53,8 @@ export function TerminalPanel({ server, onClose }: { server: string; onClose: ()
     setAttempt((n) => n + 1)
   }
 
-  function leave() {
-    if (state.state === 'over' || window.confirm(t('terminal.confirmClose'))) onClose()
+  async function leave() {
+    if (state.state === 'over' || (await askConfirm(t('terminal.confirmClose'), t('confirm.close')))) onClose()
   }
 
   const reason = state.state === 'over' ? REASONS.find((known) => known === state.reason) : undefined
@@ -64,7 +65,7 @@ export function TerminalPanel({ server, onClose }: { server: string; onClose: ()
         <h2>
           <Trans i18nKey="terminal.title" components={{ server: <code>{server}</code> }} />
         </h2>
-        <button type="button" className="icon-button" aria-label={t('terminal.close')} onClick={leave}>
+        <button type="button" className="icon-button" aria-label={t('terminal.close')} onClick={() => void leave()}>
           <X size={18} aria-hidden="true" />
         </button>
       </header>
