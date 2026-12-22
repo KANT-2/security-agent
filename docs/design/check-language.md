@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-18과 2026-12-21에 정했다. [만드는 순서](#만드는-순서)를 모두 만들었다. 자동 작성(AGT-05)도 만들었다. 프로그램 설정은 Samba와 nginx를 읽고, sudoers, Tomcat, httpd, BIND가 남았다 |
+| 상태 | 2026-12-18과 2026-12-21, 2026-12-22에 정했다. [만드는 순서](#만드는-순서)를 모두 만들었다. 자동 작성(AGT-05)도 만들었다. 프로그램 설정은 Samba, nginx, BIND를 읽고, Tomcat이 남았다. httpd와 sudoers는 하지 않는다 |
 | 관련 요구사항 | [CHK-03](../requirements/CHK-03-check-language.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [CHK-06](../requirements/CHK-06-facts-and-snapshots.md), [AGT-04](../requirements/AGT-04-model-check-limits.md), [SRV-04](../requirements/SRV-04-check-activation.md) |
 | 관련 이슈 | #8(점검 언어), #33(점검 작성), #99(점검 모양) |
 
@@ -299,22 +299,35 @@ literal = "true" | "false" | NUMBER | STRING
 | CVE-2021-44142 | Samba가 `fruit`를 기본 저장 방식으로 쓰는 공유가 있다 | `samba.fruit_default_options` |
 | CVE-2017-7494 | Samba의 `nt pipe support`가 켜져 있다 | `samba.nt_pipe_support` |
 | CVE-2020-1472 | Samba의 `server schannel`이 `yes`가 아니다 | `samba.server_schannel` |
-| CVE-2019-18634, CVE-2019-14287 | sudoers의 `pwfeedback`, root만 뺀 Runas | sudoers 파서 |
-| CVE-2020-1938, CVE-2025-24813 | Tomcat의 AJP 포트와 비밀, 쓰기를 켠 기본 서블릿 | Tomcat 설정 파서 |
-| CVE-2021-41773(CVE-2021-42013) | httpd가 문서 폴더 밖을 막지 않는다 | httpd 설정 파서 |
+| CVE-2019-18634, CVE-2019-14287 | sudoers의 `pwfeedback`, root만 뺀 Runas | 하지 않음 |
+| CVE-2020-1938 | Tomcat에 비밀을 적지 않은 AJP 커넥터가 있다 | `tomcat.ajp_without_secret` (만들기 전) |
+| CVE-2025-24813 | Tomcat에 쓰기와 부분 PUT을 함께 받는 기본 서블릿이 있다 | `tomcat.partial_put_writes` (만들기 전) |
+| CVE-2021-41773(CVE-2021-42013) | httpd가 문서 폴더 밖을 막지 않는다 | 하지 않음 |
 | CVE-2022-41741 | nginx가 `mp4`를 쓴다 | `nginx.mp4` |
 | CVE-2023-44487 | nginx가 HTTP/2를 받고 동시 스트림 수가 기본값보다 크다 | `nginx.http2`, `nginx.http2_max_concurrent_streams` |
 | CVE-2019-11043 | nginx가 파일을 확인하지 않고 PHP-FPM에 넘긴다 | `nginx.php_unchecked_path_info` |
-| CVE-2023-50387 | BIND가 DNSSEC을 검증한다 | BIND 설정 파서 |
+| CVE-2023-50387 | BIND가 재귀 질의를 받으면서 DNSSEC을 검증한다 | `named.dnssec_validation` |
 
 알게 된 것:
 
 - **언어는 작아도 된다.** 26개 중 17개는 사실 하나만 본다. 어려운 것은 언어가 아니라 사실을 모으는 쪽이다.
-- **취약점 점검은 사실이 있어야 돈다.** 처음에는 22개 중 돌릴 수 있는 것이 없었다. 5단계에서 항목 12개를 더해 11개(나중에 더한 CVE-2022-23222 포함)를, Samba와 nginx의 설정 7개를 더해 17개를 돌릴 수 있다. 나머지 6개는 sudoers, Tomcat, httpd, BIND의 설정이 필요하다.
+- **취약점 점검은 사실이 있어야 돈다.** 처음에는 22개 중 돌릴 수 있는 것이 없었다. 5단계에서 항목 12개를 더해 11개(나중에 더한 CVE-2022-23222 포함)를, Samba와 nginx의 설정 7개를 더해 17개를, BIND의 설정 1개를 더해 18개를 돌릴 수 있다. 나머지 5개 중 2개는 Tomcat의 설정이 필요하고, sudoers의 2개와 httpd의 1개는 [하지 않는다](#tomcat-httpd-bind-sudoers-206).
 - **항목은 효력이 있는 값을 담아야 한다.** Samba의 `server schannel`은 버전에 따라 기본값이 다르다. 설정 파일에 적힌 글자가 아니라 프로그램이 실제로 쓰는 값을 담으면, 점검이 버전을 몰라도 된다. `sshd -T`와 `testparm`이 그런 예다.
 - **여러 줄에 걸친 관계는 수집기가 정리한다.** sudoers 규칙 한 줄이나 nginx의 `location` 하나 안의 관계는 점검이 볼 수 없다. 참·거짓 항목 하나로 만들어 담는다.
 
 한계: 사례는 직접 골랐으므로 모든 취약점을 대표하지 않는다. 사실 이름과 값은 읽을 수 있다고 가정한 것이다. nginx의 동시 스트림 기준 128은 nginx의 기본값이고 취약점 공지의 기준이 아니다. CVE-2020-1472는 도메인 컨트롤러에서만 문제인데, 점검은 Samba가 그 역할인지 보지 않는다.
+
+### Tomcat, httpd, BIND, sudoers (#206)
+
+2026-12-22에 정했다. 만드는 순서는 BIND, Tomcat이다.
+
+- **BIND: `named.dnssec_validation`.** `view` 중 하나라도 재귀 질의를 받고 DNSSEC 검증을 끄지 않았으면 `예`다. `view`가 없으면 `options`만 본다. 둘 다 적지 않으면 켜진 것이다(9.11부터 9.20까지 기본값이 그렇다).
+  - 재귀를 모두 끈 권한 서버는 `아니오`다. 클라이언트의 질의로는 다른 이름을 조회하지 않기 때문이다. 서버가 스스로 하는 조회(NOTIFY를 보낼 주소 등)는 남지만, BIND는 이 주소를 검증 없이 조회한다. 9.11.37, 9.16.48, 9.18.24, 9.20.0의 소스(`lib/dns/adb.c`의 `DNS_FETCHOPT_NOVALIDATE`)에서 확인했다. BIND 9.20.30을 재귀를 끄고 돌려 보니 검증한 이름은 루트뿐이었고, 켜면 물어본 이름까지 검증했다.
+  - `recursion`만 본다. `allow-recursion { none; }`으로 막은 서버와, 신뢰 앵커 없이 `dnssec-validation yes`만 적어 실제로는 검증하지 않는 서버도 `예`가 된다.
+- **Tomcat: `tomcat.ajp_without_secret`, `tomcat.partial_put_writes`.** 커넥터나 서블릿 하나 안의 관계라서 수집기가 참·거짓 하나로 만든다. `server.xml`은 nginx의 설정처럼 수집기 메모리에서 필요한 값만 꺼내고 바로 버린다. 가짜 비밀번호를 넣은 파일로, 해석에 실패할 때까지 포함해 스냅숏, 로그, 오류 메시지, 보고서에 그 값이 없는지 시험한다. `/opt`에 직접 설치한 Tomcat은 #199에서 다룬다.
+- **점검 계정이 읽지 못하는 서버는 `확인 불가 (권한 없음)`다.** `named.conf`는 RHEL 계열에서, Tomcat의 설정은 Debian 계열에서 그룹만 읽을 수 있다. `named-checkconf`를 sudo 규칙에 더하지 않는다.
+- **httpd는 하지 않는다.** CVE-2021-41773과 CVE-2021-42013은 2.4.49와 2.4.50에만 있고, Debian과 Ubuntu의 안정판, Red Hat의 제품은 해당하지 않는다.
+- **sudoers는 하지 않는다.** root만 읽을 수 있다. 점검 계정의 `sudo -l`에는 그 계정의 규칙만 나와서, 다른 사용자의 Runas는 볼 수 없고 `pwfeedback`이 없다고도 할 수 없다.
 
 ## 코드에서 바뀌는 것
 
@@ -334,11 +347,11 @@ literal = "true" | "false" | NUMBER | STRING
 2. `CheckLanguage`에 잇기, 격리, 예시 검증 — 완료(2026-12-21)
 3. 취약점 번호와 `Evaluator` — 완료(2026-12-21)
 4. 관리자의 초안 돌려 보기, 모델의 `run_check` 좁히기 — 완료(2026-12-21)
-5. 사실 넓히기: sshd, pkexec, cups-browsed, hosts.equiv와 커널 설정·모듈 12개(CHK-06) — 완료(2026-12-21). Samba와 nginx의 설정 7개도 완료(2026-12-21). sudoers, Tomcat, httpd, BIND는 남음
+5. 사실 넓히기: sshd, pkexec, cups-browsed, hosts.equiv와 커널 설정·모듈 12개(CHK-06) — 완료(2026-12-21). Samba와 nginx의 설정 7개도 완료(2026-12-21). BIND의 설정 1개도 완료(2026-12-22). Tomcat은 남음(#206)
 6. 대화에서 점검 작성(#33) — 완료(2026-12-21). 5단계보다 먼저 했다
 7. 새 취약점의 점검 자동 작성(AGT-05, #52) — 완료(2026-12-21). [이벤트 수신과 분류 설계](event-classification.md#점검-자동-작성-52)
 
 ## 정하지 않은 것
 
-1. **사실 목록에 더할 다음 항목** (CHK-06). sudoers, Tomcat, httpd, BIND의 설정은 프로그램마다 읽는 방법이 필요하다. sudoers는 root만 읽을 수 있어, 파일 내용을 root로 읽지 않는 지금 규칙으로는 읽지 못한다. KISA나 CIS 기준의 커널 설정은 점검 기준을 먼저 정한다.
+1. **사실 목록에 더할 다음 항목** (CHK-06). Tomcat까지는 정했다([위](#tomcat-httpd-bind-sudoers-206)). KISA나 CIS 기준의 커널 설정은 점검 기준을 먼저 정한다.
 2. **에이전트 서버의 배포 방식.** 더 강한 격리를 어떻게 걸지가 여기에 달려 있다.

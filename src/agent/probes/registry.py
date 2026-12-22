@@ -1,5 +1,6 @@
 """The available probes and how to select one."""
 
+from agent.probes.bind_probe import BindProbe
 from agent.probes.file_probe import FileProbe
 from agent.probes.http_probe import HttpProbe
 from agent.probes.kernel_probe import KernelProbe
@@ -21,6 +22,7 @@ PROBES: dict[str, Probe] = {
         KernelProbe(),
         SambaProbe(),
         NginxProbe(),
+        BindProbe(),
     )
 }
 

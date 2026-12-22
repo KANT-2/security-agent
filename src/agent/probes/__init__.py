@@ -7,6 +7,7 @@ Other code depends only on Probe. Each *_probe.py file handles one kind of fact.
 To add one, implement Probe in a new file and add it to PROBES in registry.py.
 """
 
+from agent.probes.bind_probe import BIND_MEANINGS
 from agent.probes.fact_catalog import FactCatalog
 from agent.probes.fact_error import FactError
 from agent.probes.fact_spec import FactSpec, Value
@@ -19,6 +20,7 @@ from agent.probes.samba_probe import SAMBA_MEANINGS
 from agent.probes.sshd_probe import SSHD_ALIASES
 
 __all__ = [
+    "BIND_MEANINGS",
     "KERNEL_MEANINGS",
     "NGINX_MEANINGS",
     "PROBES",

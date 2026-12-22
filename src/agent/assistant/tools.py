@@ -21,6 +21,7 @@ from agent.checks import (
     CheckStore,
 )
 from agent.probes import (
+    BIND_MEANINGS,
     KERNEL_MEANINGS,
     NGINX_MEANINGS,
     SAMBA_MEANINGS,
@@ -37,7 +38,12 @@ from agent.servers import ServerError, ServerStore
 from agent.users import PREFERENCE_CHOICES, PreferenceStore, UserError
 
 # What the values of an entry mean, by its probe and key, where a name alone may mislead.
-MEANINGS = {"kernel": KERNEL_MEANINGS, "samba": SAMBA_MEANINGS, "nginx": NGINX_MEANINGS}
+MEANINGS = {
+    "kernel": KERNEL_MEANINGS,
+    "samba": SAMBA_MEANINGS,
+    "nginx": NGINX_MEANINGS,
+    "bind": BIND_MEANINGS,
+}
 
 
 def has_tool_result_in_user_turn(messages: Sequence[AnyMessage]) -> bool:
