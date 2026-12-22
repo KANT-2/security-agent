@@ -114,7 +114,7 @@ def create_app(
         settings_router(application, scan_hours, scan_channels, access), dependencies=signed_in
     )
     app.include_router(check_router(application, access), dependencies=signed_in)
-    app.include_router(server_router(application, access), dependencies=admin)
+    app.include_router(server_router(application, access, scan_channels), dependencies=admin)
     app.include_router(model_router(availability), dependencies=signed_in)
     app.include_router(user_router(application, access), dependencies=admin)
     app.include_router(classification_router(application, access), dependencies=admin)

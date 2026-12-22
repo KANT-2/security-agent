@@ -24,6 +24,8 @@ function serve(servers: ServerSummary[], route: Route = () => undefined) {
     const response = route(path, init)
     if (response) return response
     if (path === '/api/servers' && !init?.method) return json(servers)
+    // No administrator has scanned a server unless a test says so (#209).
+    if (path.endsWith('/scan') && !init?.method) return json(null)
     // No check is applied to all servers unless a test says so (SRV-04).
     if (path === '/api/checks/all-servers' && !init?.method) return json([])
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${path}`)

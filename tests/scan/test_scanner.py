@@ -66,6 +66,28 @@ def test_scan_keeps_the_snapshots_and_matches_their_ecosystems(scanner):
     scanner.evaluator.matcher.match.assert_called_with("db1", found["db1"])
 
 
+def test_an_administrators_scan_collects_a_server_that_is_still_trusted(scanner):
+    """#209: it shows the server as it is now, whatever its latest snapshot is worth."""
+    scanner.snapshots.latest.return_value = Snapshot("web1", COLLECTED_AT)
+    scanner.collector.changed_since.return_value = None
+    scanner.collector.collect.side_effect = lambda server, scheduled: Snapshot(
+        server.name, COLLECTED_AT, inventory=Inventory((OPENSSH,))
+    )
+
+    snapshot = asyncio.run(scanner.collect_now("web1"))
+    [collected] = scanner.collector.collect.call_args_list
+    # Not a scheduled one: a file allowed for once is read as root (SRV-05).
+    assert collected.args[0].name == "web1" and collected.kwargs == {"scheduled": False}
+    scanner.collector.changed_since.assert_not_called()
+    scanner.snapshots.save.assert_called_once_with(snapshot)
+
+    report = asyncio.run(scanner.judge(snapshot))
+    scanner.updater.update.assert_awaited_once_with({"Debian:12"})
+    assert (report.server, report.collected_at) == ("web1", COLLECTED_AT)
+    with pytest.raises(ServerError):
+        asyncio.run(scanner.collect_now("10.0.0.1"))
+
+
 def test_outdated_advisories_make_every_report_unknown(scanner):
     scanner.updater.update.side_effect = AdvisoryError("download failed")
     reports = asyncio.run(scanner.scan(["web1", "db1"]))

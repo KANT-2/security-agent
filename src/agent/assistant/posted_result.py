@@ -8,10 +8,10 @@ from agent.scan import build_alert
 
 @dataclass(frozen=True)
 class PostedResult:
-    """What a scheduled job posted in a main conversation (WEB-02).
+    """What a scan or a scheduled job posted in a main conversation (WEB-02).
 
     Code made everything but `summary`: `reports` hold what the scan's alert told, and `failure`
-    is the error's type when the scan failed (AGT-03). `summary` is what a model wrote about the
+    is the error's type when the scheduled scan failed (AGT-03). `summary` is what a model wrote about the
     reports for the user, shown apart from them, and `note` says why there is none.
 
     `classification` is what classifying new vulnerabilities did, as code wrote it

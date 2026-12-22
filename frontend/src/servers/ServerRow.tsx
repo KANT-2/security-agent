@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next'
 import type { ConnectionTest, RootDecision, ServerSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
 import { CopyText } from './CopyText'
+import { ServerScanResult } from './ServerScanResult'
 import { type RootUse, SudoRules } from './SudoRules'
+import { useServerScan } from './useServerScan'
 import { WorkAccount } from './WorkAccount'
 
 export type TestState =
@@ -23,12 +25,13 @@ interface Props {
 }
 
 /**
- * One registered server, with its connection test. Names, systems and kernels come from the
+ * One registered server, with its connection test and the scan an administrator starts (#209). Names, systems and kernels come from the
  * registration and the server: they are shown as plain text, never as markup (SEC-06).
  */
 export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDecideRoot }: Props) {
   const { t } = useTranslation()
   const running = test?.state === 'running'
+  const scan = useServerScan(server.name)
   return (
     <li className="server-row" aria-label={server.name}>
       <div className="server-head">
@@ -39,6 +42,9 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
           </code>
         </div>
         <div className="server-actions">
+          <button type="button" className="button" disabled={scan.busy} onClick={() => void scan.start()}>
+            {scan.busy ? t('servers.scan.busy') : t('servers.scan.start')}
+          </button>
           <a className="button" href={`#/fix/${server.name}`} aria-label={t('runbook.title', { server: server.name })}>
             {t('servers.fix')}
           </a>
@@ -56,6 +62,26 @@ export function ServerRow({ server, test, fresh = false, onTest, onDelete, onDec
           </button>
         </div>
       </div>
+      {scan.refused && (
+        <p role="alert" className="server-result server-result-error">
+          <CircleAlert size={16} aria-hidden="true" />
+          {t('servers.scan.refused', { reason: scan.refused })}
+        </p>
+      )}
+      {scan.unread && (
+        <p role="alert" className="server-result server-result-error">
+          <CircleAlert size={16} aria-hidden="true" />
+          {t('servers.scan.unread', { reason: scan.unread })}
+        </p>
+      )}
+      {scan.scan && (
+        <ServerScanResult
+          server={server.name}
+          scan={scan.scan}
+          open={scan.mine}
+          onAgain={() => void scan.start()}
+        />
+      )}
       {server.authorized_key && <AuthorizedKey user={server.user} line={server.authorized_key} open={fresh} />}
       <SudoRules
         server={server.name}

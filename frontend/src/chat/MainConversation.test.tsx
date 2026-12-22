@@ -126,7 +126,7 @@ it('keeps the main conversation at the top of the list, marked while it has unse
   await userEvent.click(main)
 
   expect(await screen.findByRole('heading', { name: '에이전트' })).toBeInTheDocument()
-  await screen.findByRole('article', { name: '정기 점검 결과' })
+  await screen.findByRole('article', { name: '점검 결과 알림' })
   expect(screen.queryByRole('status', { name: '새 결과가 있습니다' })).not.toBeInTheDocument()
   expect(localStorage.getItem('vuln-agent.main-seen')).toBe('7')
 })
@@ -136,7 +136,7 @@ it('shows the verdicts code made apart from the summary the model wrote', async 
   serve(MAIN, () => [FOUND])
   window.history.pushState(null, '', '#/c/main1')
   show()
-  const card = await screen.findByRole('article', { name: '정기 점검 결과' })
+  const card = await screen.findByRole('article', { name: '점검 결과 알림' })
   expect(within(card).getByText('아래 판정은 모델 없이 코드가 만들었습니다.')).toBeInTheDocument()
   expect(within(card).getByText('web1')).toBeInTheDocument()
   expect(within(card).getByText('취약')).toBeInTheDocument()
@@ -183,7 +183,7 @@ it('adds a result posted while the page is open without reloading', async () => 
   const fetch = serve(MAIN, () => entries)
   window.history.pushState(null, '', '#/c/main1')
   show()
-  await screen.findByRole('article', { name: '정기 점검 결과' })
+  await screen.findByRole('article', { name: '점검 결과 알림' })
   await waitFor(() => expect(Source.all).toHaveLength(1))
   const [source] = Source.all
   expect(source.url).toBe('/api/chat/main/events')
@@ -193,7 +193,7 @@ it('adds a result posted while the page is open without reloading', async () => 
 
   expect(await screen.findByText('정기 점검이 실패했습니다')).toBeInTheDocument()
   expect(screen.getByText(/오류 종류: OSError/)).toBeInTheDocument()
-  expect(screen.getAllByRole('article', { name: '정기 점검 결과' })).toHaveLength(2)
+  expect(screen.getAllByRole('article', { name: '점검 결과 알림' })).toHaveLength(2)
   expect(fetch.mock.calls.filter(([path]) => path === '/api/chat/main1').length).toBeGreaterThanOrEqual(2)
 })
 

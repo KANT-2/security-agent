@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -21,22 +22,30 @@ from agent.web.connection_test import ConnectionTest
 from agent.web.host_key_summary import HostKeySummary
 from agent.web.page_access import PageAccess
 from agent.web.root_choice import RootChoice
+from agent.web.root_file import RootFile
 from agent.web.root_grant_summary import RootGrantSummary
 from agent.web.server_form import ServerForm
 from agent.web.server_registration import ServerRegistration
+from agent.web.server_scan_state import ServerScanState
+from agent.web.server_scan_view import ServerScanView
 from agent.web.server_summary import ServerSummary
 from agent.web.sudo_rules_text import SudoRulesText
 
 
-def server_router(application: Application, access: PageAccess | None = None) -> APIRouter:
-    """Registered servers: registering, testing and removing them (SRV-01, SRV-02), and what
-    they may read as root (SRV-05).
+def server_router(
+    application: Application,
+    access: PageAccess | None = None,
+    scan_channels: Sequence[str] = (),
+) -> APIRouter:
+    """Registered servers: registering, testing, scanning and removing them (SRV-01, SRV-02,
+    #209), and what they may read as root (SRV-05).
 
     These are the administrator's decisions, and no tool of the model reaches them: the app
     serves them to administrators only, and the history records which one made each (WEB-01). In
     development, the first administrator the page stands for. Registering is the one place an
     address is taken from the browser: everything else names a registered server (SEC-02).
-    Without `access` the page is in development.
+    Without `access` the page is in development. `scan_channels` also tell what a scan started here
+    newly found, as they do for the scheduled scan.
     """
     page = access or PageAccess(application, production=False)
 
@@ -120,6 +129,50 @@ def server_router(application: Application, access: PageAccess | None = None) ->
         return ConnectionTest(
             server=server, connected=True, system=system.label, kernel=system.running_kernel
         )
+
+    def scan_view(name: str) -> ServerScanView | None:
+        server = application.servers.get(name).name
+        scan = application.server_scans.latest(server)
+        if scan is None:
+            return None
+        stage = None
+        if scan.ended_at is None and application.server_scans.stage(scan.scan) is None:
+            # It may have ended after its record was read: its end is recorded before its stage goes.
+            scan = application.server_scans.latest(server) or scan
+        files = []
+        if scan.ended_at is None:
+            stage = application.server_scans.stage(scan.scan)
+            state = ServerScanState.LOST if stage is None else ServerScanState.RUNNING
+        elif scan.failure:
+            state = ServerScanState.FAILED
+        else:
+            state = ServerScanState.FINISHED
+            files = application.scanner.root_requests(server)
+        return ServerScanView(
+            state=state,
+            stage=stage,
+            started_by=scan.started_by,
+            started_at=scan.started_at,
+            ended_at=scan.ended_at,
+            verdict=scan.verdict or None,
+            failure=scan.failure or None,
+            report=application.server_scans.report(scan),
+            root_files=[RootFile(fact=each.fact, path=each.path) for each in files],
+        )
+
+    @router.get("/{name}/scan")
+    def read_scan(name: str) -> ServerScanView | None:
+        """The latest scan an administrator started of a server, running or ended (#209)."""
+        return scan_view(name)
+
+    @router.post("/{name}/scan", status_code=202)
+    async def start_scan(name: str, admin: Actor) -> ServerScanView | None:
+        """Scan a server now, without a model. The answer comes while it runs (#209).
+
+        It only reads the server, as every scan does (SEC-01).
+        """
+        await application.server_scans.start(name, scan_channels, actor=admin)
+        return await run_in_threadpool(scan_view, name)
 
     @router.delete("/{name}", status_code=204)
     def unregister(name: str, admin: Actor) -> None:

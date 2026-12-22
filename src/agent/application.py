@@ -82,6 +82,8 @@ from agent.scan import (
     ScanRunLog,
     ScanTimer,
     ScheduledScan,
+    ServerScanLog,
+    ServerScans,
     SuppressionStore,
 )
 from agent.servers import (
@@ -200,6 +202,8 @@ class Application:
             ),
         )
         self.scan_runs = ScanRunLog(database)
+        # The scans of one server that administrators start from the page (#209).
+        self.server_scans = ServerScans(database, self.scheduled_scan, ServerScanLog(database))
         # What fixing a vulnerability takes, read from stored findings (#34). A runtime setting
         # that cannot be used leaves simulations unknown with its reason, and stops nothing else.
         try:

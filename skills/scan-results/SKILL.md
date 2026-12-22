@@ -33,6 +33,23 @@ Words in bold are the labels of the web screen, in Korean. Quote them exactly as
   number of servers, the next and the last scan. It says
   **이 대화로 결과를 받지 않음** when this user turned results off.
 
+## Scan one server now (administrators)
+
+An administrator can scan a server without waiting for the schedule and without a model. Other
+users do not see the page.
+
+1. Open **서버** in the sidebar.
+2. Press **지금 점검** on the server. It can take minutes, and goes on if the page is left.
+3. **찾은 것** lists the result. If files need root, the list under it asks for each. After allowing
+   one, press **다시 점검**.
+
+- The server is always collected again. What is newly found is also posted in the **에이전트**
+  conversation and sent to the alert channels, once, as a scheduled scan's is.
+- It does not start while the same server or a scheduled scan is being scanned, or while three
+  servers are.
+- A scan you run in a conversation is not stored: it tells only that conversation, and a scheduled
+  scan tells the result to the others later.
+
 ## New vulnerabilities classified
 
 Apart from the scheduled scan, new vulnerabilities on the servers are classified and, where a
@@ -117,7 +134,8 @@ its settings file (`.env`). There is no screen for them.
 - A scan's alert carries what the scan posts: malicious packages, new vulnerabilities, checks that
   found a server vulnerable, what could newly not be checked, and failures. Software that was not
   checked at all is listed in the report, not in alerts.
-- To run a scheduled scan now, an administrator runs `vuln-agent scheduled-scan`, adding
+- To scan one server now without a model, an administrator presses **지금 점검** on **서버**.
+- To run a scheduled scan of every server now, an administrator runs `vuln-agent scheduled-scan`, adding
   `--notify email` for each channel to tell.
 - To classify new vulnerabilities now, an administrator runs `vuln-agent classify`. It tells only
   the channels given with `--notify`, such as `vuln-agent classify --notify email`.
