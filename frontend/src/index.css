@@ -2401,6 +2401,43 @@ textarea {
   color: var(--alarm);
 }
 
+.server-scan-running svg {
+  animation: server-scan-turn 1.2s linear infinite;
+}
+
+@keyframes server-scan-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-scan-running svg {
+    animation: none;
+  }
+}
+
+.server-scan-done {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.server-scan-note {
+  display: block;
+  font-size: var(--step--1);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.server-scan-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.6rem 0;
+  font-size: var(--step--1);
+}
+
 .server-detail {
   display: block;
   font-family: var(--mono);

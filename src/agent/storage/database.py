@@ -81,8 +81,11 @@ class Database:
             raise DatabaseError("No database connection became free in time") from None
 
     @contextmanager
-    def try_lock(self, key: int) -> Iterator[bool]:
+    def try_lock(self, key: int, *, beside: int | None = None) -> Iterator[bool]:
         """Hold the advisory lock `key` for the block, if no other session holds it.
+
+        With `beside`, hold that lock too, shared: any number of sessions may, but nobody can
+        take it with `key` meanwhile, and it is not taken while somebody has it so.
 
         Yields whether it was taken; the block runs either way and should do nothing without it.
         The lock belongs to a connection kept out of the pool for the block, with no transaction
@@ -92,13 +95,23 @@ class Database:
         self.open()
         try:
             with self._pool.connection() as connection:
-                (taken,) = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()
+                held = []
+                for wanted, shared in ((key, ""), (beside, "_shared")):
+                    if wanted is None:
+                        continue
+                    (taken,) = connection.execute(
+                        f"SELECT pg_try_advisory_lock{shared}(%s)", (wanted,)
+                    ).fetchone()
+                    if not taken:
+                        break
+                    held.append((wanted, shared))
                 connection.commit()
                 try:
                     yield taken
                 finally:
-                    if taken and not connection.closed:
-                        connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+                    if held and not connection.closed:
+                        for wanted, shared in held:
+                            connection.execute(f"SELECT pg_advisory_unlock{shared}(%s)", (wanted,))
                         connection.commit()
         except PoolTimeout:
             raise DatabaseError("No database connection became free in time") from None

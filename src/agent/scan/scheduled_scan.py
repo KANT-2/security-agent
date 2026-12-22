@@ -76,37 +76,68 @@ class ScheduledScan:
                 reports = await self.scanner.refresh(names)
             else:
                 reports = await self.scanner.reevaluate(names)
-            new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]
-            alert = build_alert(new)
-            if alert is not None and self.chat is not None:
-                await self.chat.deliver(told_reports(new))
+            new = await self._posted(reports)
         except Exception as error:
             await self._failed(channels, error)
             raise
-        unrecorded = None
-        if alert is not None:
-            items = _items(new)
-            deliveries = await self._deliver(channels, alert, items)
-            # The alert went out: a log that cannot be written must not keep the results unsaved,
-            # or every later scan would send the same alert again.
-            try:
-                self._record(deliveries, items)
-            except Exception as error:  # noqa: BLE001 - raised again once the results are saved.
-                unrecorded = error
-        # Save after the alert went out: if sending fails, the next scan reports the results again.
-        # One server that cannot be saved does not keep the others from being saved (OPS-01).
-        unsaved = None
-        for report in reports:
-            try:
-                self.reports.save(report)
-            except Exception as error:  # noqa: BLE001 - reported and raised below.
-                unsaved = unsaved or error
+        unrecorded = await self._sent(channels, new)
+        unsaved = self._saved(reports)
         if unsaved is not None:
             await self._failed(channels, unsaved)
             raise unsaved
         if unrecorded is not None:
             raise unrecorded
         return reports
+
+    async def tell(self, reports: Sequence[ServerReport], channels: Iterable[str]) -> None:
+        """Tell what is new in reports collected apart from the schedule, and save them, as a
+        scheduled scan does with its own (#209).
+
+        For the scan an administrator started, who sees how it ended: a failure is raised and told
+        to nobody else. Results that could not be told are not saved, so the next scan tells them.
+        """
+        new = await self._posted(reports)
+        unrecorded = await self._sent(list(channels), new)
+        if (error := self._saved(reports) or unrecorded) is not None:
+            raise error
+
+    async def _posted(self, reports: Sequence[ServerReport]) -> list[ServerReport]:
+        """What is new in the reports, once it is posted in the chat."""
+        new = [self.reports.only_new(r, self._suppressions(r.server)) for r in reports]
+        if build_alert(new) is not None and self.chat is not None:
+            await self.chat.deliver(told_reports(new))
+        return new
+
+    async def _sent(self, channels: list[str], new: Sequence[ServerReport]) -> Exception | None:
+        """Send what is new to the channels. Returns the error if it could not be recorded.
+
+        The alert went out: a log that cannot be written must not keep the results unsaved, or
+        every later scan would send the same alert again.
+        """
+        alert = build_alert(new)
+        if alert is None:
+            return None
+        items = _items(new)
+        deliveries = await self._deliver(channels, alert, items)
+        try:
+            self._record(deliveries, items)
+        except Exception as error:  # noqa: BLE001 - raised by the caller once results are saved.
+            return error
+        return None
+
+    def _saved(self, reports: Iterable[ServerReport]) -> Exception | None:
+        """Save the results. Returns the first error, if any.
+
+        Call it after the alert went out: if sending fails, the next scan reports the results
+        again. One server that cannot be saved does not keep the others from being saved (OPS-01).
+        """
+        unsaved = None
+        for report in reports:
+            try:
+                self.reports.save(report)
+            except Exception as error:  # noqa: BLE001 - told and raised by the caller.
+                unsaved = unsaved or error
+        return unsaved
 
     def can_tell(self, channels: Sequence[str]) -> bool:
         """Whether anyone would hear of the results: a channel, or someone to post to in the chat."""

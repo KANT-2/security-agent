@@ -33,7 +33,7 @@ class Scanner:
     others still get their reports, and it is unknown with the type of the error (SEC-06, OPS-01).
     Only a database that cannot be reached ends the scan, as then nothing can be kept.
 
-    With suppressions, the reports people ask for (`scan`, `check_report`) tell what administrators
+    With suppressions, the reports people ask for (`scan`, `judge`, `check_report`) tell what administrators
     suppressed on the server (AGT-04). Those of `refresh` and `reevaluate` do not: scheduled scans
     save every result, and leave the suppressed ones out of the alert themselves.
     """
@@ -70,6 +70,19 @@ class Scanner:
         )
         reports = await self._evaluate([self._kept(snapshot) for snapshot in collected])
         return [self._with_suppressed(report) for report in reports]
+
+    async def collect_now(self, name: str) -> Snapshot:
+        """Collect a new snapshot of a server, whatever its latest is worth, and keep it (#209).
+
+        For an administrator who asked: a file allowed for once is read as root (SRV-05).
+        """
+        server = self.servers.get(name)
+        return self._kept(await self._collected(server, scheduled=False))
+
+    async def judge(self, snapshot: Snapshot) -> ServerReport:
+        """Report on one snapshot, as `scan` does on those it collected."""
+        [report] = await self._evaluate([snapshot])
+        return self._with_suppressed(report)
 
     async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on each server, collecting again only where the snapshot is no longer trusted.

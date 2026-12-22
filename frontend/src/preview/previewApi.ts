@@ -477,6 +477,9 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
     const user = workAccounts.get(name)
     return json({ user: user ?? null, authorized_key: user ? `${LINE.replace('restrict', 'restrict,pty')}-work` : null, unlocked: unlocked.has(name) })
   }
+  // web1 has a finished scan; a scan started here collects, then judges, and ends (#209).
+  const scanned = /^\/api\/servers\/([^/]+)\/scan$/.exec(path)
+  if (scanned) return json(serverScan(decodeURIComponent(scanned[1]), method === 'POST'))
   const server = /^\/api\/servers\/([^/]+)(\/test)?$/.exec(path)
   if (server && method === 'DELETE') {
     servers = servers.filter((s) => s.name !== decodeURIComponent(server[1]))
@@ -630,6 +633,23 @@ const ROOT_FILES = [
   { fact: 'sudoers.nopasswd', path: '/etc/sudoers' },
 ]
 let rootDecisions: Record<string, string> = {}
+
+/** When a scan was started here, by server. Each stage takes a few seconds (#209). */
+const scans = new Map<string, number>([['web1', Date.now() - 5 * 60_000]])
+
+function serverScan(server: string, start: boolean) {
+  if (start) scans.set(server, Date.now())
+  const at = scans.get(server)
+  if (at === undefined) return null
+  const passed = Date.now() - at
+  const base = { stage: null, started_by: 'admin', started_at: new Date(at).toISOString(), ended_at: null, verdict: null, failure: null, report: null, root_files: [] }
+  if (passed < 9000) return { ...base, state: 'running', stage: passed < 5000 ? 'collecting' : 'judging' }
+  const ended = { ...base, ended_at: new Date(at + 9000).toISOString() }
+  // mail1 stands for a server whose results could not be saved.
+  if (server === 'mail1') return { ...ended, state: 'failed', failure: 'DatabaseError' }
+  const found = report(server, [['ssh_password_login', 3, 'vulnerable'], ['telnet_open', 1, 'ok']], [['sshd.password_authentication', 'root required']])
+  return { ...ended, state: 'finished', verdict: 'vulnerable', report: found, root_files: ROOT_FILES.filter((f) => !rootDecisions[f.fact]) }
+}
 
 function rootTurn(text: string): Event[] {
   rootDecisions = {}

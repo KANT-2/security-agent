@@ -582,6 +582,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{name}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Scan
+         * @description The latest scan an administrator started of a server, running or ended (#209).
+         */
+        get: operations["read_scan_api_servers__name__scan_get"];
+        put?: never;
+        /**
+         * Start Scan
+         * @description Scan a server now, without a model. The answer comes while it runs (#209).
+         *
+         *     It only reads the server, as every scan does (SEC-01).
+         */
+        post: operations["start_scan_api_servers__name__scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{name}": {
         parameters: {
             query?: never;
@@ -1855,10 +1881,10 @@ export interface components {
         };
         /**
          * PostedResult
-         * @description What a scheduled job posted in a main conversation (WEB-02).
+         * @description What a scan or a scheduled job posted in a main conversation (WEB-02).
          *
          *     Code made everything but `summary`: `reports` hold what the scan's alert told, and `failure`
-         *     is the error's type when the scan failed (AGT-03). `summary` is what a model wrote about the
+         *     is the error's type when the scheduled scan failed (AGT-03). `summary` is what a model wrote about the
          *     reports for the user, shown apart from them, and `note` says why there is none.
          *
          *     `classification` is what classifying new vulnerabilities did, as code wrote it
@@ -1966,6 +1992,16 @@ export interface components {
          * @enum {string}
          */
         RootDecision: "once" | "always" | "deny";
+        /**
+         * RootFile
+         * @description A file of the fact catalog a scan could not read without the user's leave (SRV-05).
+         */
+        RootFile: {
+            /** Fact */
+            fact: string;
+            /** Path */
+            path: string;
+        };
         /**
          * RootGrantSummary
          * @description A saved decision on reading a file as root, with the file it applies to (SRV-05).
@@ -2113,6 +2149,12 @@ export interface components {
             paused: boolean;
         };
         /**
+         * ScanStage
+         * @description What a running scan of one server is doing (#209).
+         * @enum {string}
+         */
+        ScanStage: "collecting" | "judging" | "telling";
+        /**
          * ServerChoice
          * @description One registered server, by its name (SEC-02).
          */
@@ -2216,6 +2258,44 @@ export interface components {
              * @default []
              */
             suppressed: components["schemas"]["SuppressedResult"][];
+        };
+        /**
+         * ServerScanState
+         * @description How far a scan an administrator started is (#209).
+         *
+         *     LOST has no end recorded and does not run in this web process: whether it ended is not known.
+         * @enum {string}
+         */
+        ServerScanState: "running" | "finished" | "failed" | "lost";
+        /**
+         * ServerScanView
+         * @description The latest scan an administrator started of a server (#209).
+         *
+         *     `report` is what it found, made by code (AGT-03). It is None while it runs, and once the web
+         *     server was started again: the verdict stays. `failure` is the type of the error, never its
+         *     message. `root_files` could only be read with the user's leave (SRV-05).
+         */
+        ServerScanView: {
+            state: components["schemas"]["ServerScanState"];
+            stage?: components["schemas"]["ScanStage"] | null;
+            /** Started By */
+            started_by?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at?: string | null;
+            verdict?: components["schemas"]["Status"] | null;
+            /** Failure */
+            failure?: string | null;
+            report?: components["schemas"]["ServerReport"] | null;
+            /**
+             * Root Files
+             * @default []
+             */
+            root_files: components["schemas"]["RootFile"][];
         };
         /**
          * ServerSummary
@@ -3621,6 +3701,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_scan_api_servers__name__scan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerScanView"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_scan_api_servers__name__scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerScanView"] | null;
                 };
             };
             /** @description Validation Error */

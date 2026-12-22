@@ -10,9 +10,9 @@ from agent.assistant.visible_text import visible_text
 RESULTS_SOURCE = "posted_results"
 
 RESULTS_START = (
-    "Results scheduled jobs posted in this conversation since the last message, such as the"
-    " scheduled scan or the classification of new vulnerabilities. Code wrote them, not the"
-    " user; the verdicts are final (AGT-03)."
+    "Results posted in this conversation since the last message: from the scheduled scan, a scan"
+    " an administrator started, or the classification of new vulnerabilities. Code wrote them, not"
+    " the user; the verdicts are final (AGT-03)."
 )
 
 
