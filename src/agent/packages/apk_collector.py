@@ -2,6 +2,7 @@ import re
 
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
+from agent.packages.installed_package import InstalledPackage
 from agent.packages.inventory import Inventory
 from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.package import Package
@@ -50,7 +51,10 @@ class ApkCollector(PackageCollector):
             packages.add(Package(release, origin, version))
         ordered = tuple(sorted(packages, key=lambda p: (p.name, p.version)))
         unknowns = unreadable_entries(self.label, "the apk database", unreadable)
-        return Inventory(ordered, unknowns, tuple(sorted(kernels)))
+        binaries = tuple(
+            InstalledPackage(origin, name, version) for name, version, origin in installed
+        )
+        return Inventory(ordered, unknowns, tuple(sorted(kernels)), binaries=binaries)
 
 
 def parse_installed(text: str) -> tuple[list[tuple[str, str, str]], int]:

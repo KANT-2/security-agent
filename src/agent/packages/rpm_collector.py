@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from agent.access import OperatingSystem, Target, commands
 from agent.ecosystems import distro_ecosystem
+from agent.packages.installed_package import InstalledPackage
 from agent.packages.inventory import Inventory
 from agent.packages.listing_error import empty_listing, listing_error, unreadable_entries
 from agent.packages.outside_package import OutsidePackage
@@ -105,6 +106,12 @@ class RpmCollector(PackageCollector):
             unknowns,
             kernels,
             tuple(sorted(outside, key=lambda p: (p.name, p.version))),
+            tuple(
+                InstalledPackage(
+                    ecosystem.normalize(rpm.source if by_source else rpm.name), rpm.name, rpm.evr
+                )
+                for rpm in installed
+            ),
         )
 
 

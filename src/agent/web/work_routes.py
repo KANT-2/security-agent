@@ -15,6 +15,7 @@ from agent.remediation import (
     RunbookCommand,
     RunbookStep,
     ServerImpact,
+    Simulation,
     SimulationOutcome,
     WorkCommand,
     WorkCommandState,
@@ -36,6 +37,7 @@ from agent.web.runbook_explanation_form import RunbookExplanationForm
 from agent.web.runbook_list import RunbookList
 from agent.web.runbook_step_view import RunbookStepView
 from agent.web.runbook_target import RunbookTarget
+from agent.web.runbook_together import RunbookTogether
 from agent.web.runbook_view import RunbookView
 from agent.web.work_account_form import WorkAccountForm
 from agent.web.work_account_summary import WorkAccountSummary
@@ -301,10 +303,23 @@ def _effect(step: RunbookStep, impact: ServerImpact) -> RunbookEffect:
         installed=list(simulation.installed),
         upgraded=list(simulation.upgraded),
         removed=list(simulation.removed),
+        together=_together(step.test.together),
         restart=impact.restart,
         services=list(impact.services),
         reboot_pending=impact.reboot_pending,
         unknowns=list(impact.unknowns),
+    )
+
+
+def _together(simulation: Simulation | None) -> RunbookTogether | None:
+    if simulation is None:
+        return None
+    return RunbookTogether(
+        outcome=simulation.outcome,
+        untested="not_run" if simulation.reason == NOT_IN_CONVERSATION else None,
+        reason=simulation.reason,
+        removed=list(simulation.removed),
+        left_out=len(simulation.left_out),
     )
 
 

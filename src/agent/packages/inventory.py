@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from agent.packages.installed_package import InstalledPackage
 from agent.packages.outside_package import OutsidePackage
 from agent.packages.package import Package
 from agent.results import Unknown
@@ -19,9 +20,13 @@ class Inventory:
     `outside` are the packages of other repositories than the distribution's, with their
     versions, so they can be matched against NVD (#108). They are among the not covered unknowns
     too, which stay as before for what is not matched.
+
+    `binaries` are all the distribution's package manager has installed, by their own names, or
+    None if they were not read. Nothing is judged from them (#209).
     """
 
     packages: tuple[Package, ...] = ()
     unknowns: tuple[Unknown, ...] = ()
     kernels: tuple[str, ...] | None = None
     outside: tuple[OutsidePackage, ...] = ()
+    binaries: tuple[InstalledPackage, ...] | None = None

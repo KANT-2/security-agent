@@ -3,7 +3,7 @@ from agent.remediation.simulation_outcome import SimulationOutcome
 from agent.remediation.upgrade_target import UpgradeTarget
 from agent.storage import Database
 
-_COLUMNS = "outcome, installed, upgraded, removed, reason, image, tested_at"
+_COLUMNS = "outcome, installed, upgraded, removed, reason, image, tested_at, left_out"
 
 
 class UpgradeTestStore:
@@ -20,12 +20,12 @@ class UpgradeTestStore:
         with self.database.transaction() as connection:
             row = connection.execute(
                 f"SELECT {_COLUMNS} FROM upgrade_tests"
-                " WHERE ecosystem = %s AND package = %s AND version = %s",
-                (target.ecosystem, target.package, target.version),
+                " WHERE ecosystem = %s AND package = %s AND version = %s AND alongside = %s",
+                (target.ecosystem, target.package, target.version, target.alongside),
             ).fetchone()
         if row is None:
             return None
-        outcome, installed, upgraded, removed, reason, image, tested_at = row
+        outcome, installed, upgraded, removed, reason, image, tested_at, left_out = row
         return Simulation(
             SimulationOutcome(outcome),
             tuple(installed),
@@ -34,6 +34,7 @@ class UpgradeTestStore:
             reason,
             image,
             tested_at,
+            tuple(left_out),
         )
 
     def add(self, target: UpgradeTarget, simulation: Simulation) -> None:
@@ -47,13 +48,14 @@ class UpgradeTestStore:
             raise ValueError("A kept simulation names its image and when it ran")
         with self.database.transaction() as connection:
             connection.execute(
-                "INSERT INTO upgrade_tests (ecosystem, package, version, "
-                f"{_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                " ON CONFLICT (ecosystem, package, version) DO NOTHING",
+                "INSERT INTO upgrade_tests (ecosystem, package, version, alongside, "
+                f"{_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (ecosystem, package, version, alongside) DO NOTHING",
                 (
                     target.ecosystem,
                     target.package,
                     target.version,
+                    target.alongside,
                     simulation.outcome,
                     list(simulation.installed),
                     list(simulation.upgraded),
@@ -61,5 +63,6 @@ class UpgradeTestStore:
                     simulation.reason,
                     simulation.image,
                     simulation.tested_at,
+                    list(simulation.left_out),
                 ),
             )

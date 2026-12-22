@@ -5,6 +5,7 @@ To add one, implement PackageCollector in a new file and add it to COLLECTORS in
 """
 
 from agent.packages.container_collector import CONTAINER
+from agent.packages.installed_package import InstalledPackage
 from agent.packages.inventory import Inventory
 from agent.packages.outside_package import PROGRAM, OutsidePackage
 from agent.packages.package import Package
@@ -19,6 +20,7 @@ __all__ = [
     "CONTAINER",
     "PROGRAM",
     "UNMANAGED",
+    "InstalledPackage",
     "Inventory",
     "OutsidePackage",
     "Package",

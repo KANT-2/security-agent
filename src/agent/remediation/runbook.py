@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 
 from agent.remediation.change_kind import ChangeKind
 from agent.remediation.runbook_step import RunbookStep
+from agent.remediation.simulation import Simulation
 from agent.remediation.simulation_outcome import SimulationOutcome
 
 _CHANGES = {
@@ -87,6 +88,8 @@ def _step(step: RunbookStep) -> list[str]:
     ):
         if names:
             lines.append(f"- {label}: {', '.join(names)}")
+    if step.test.together is not None:
+        lines.append(f"- With this server's other packages: {_together(step.test.together)}")
     lines += [f"- {note}" for note in step.notes]
     for title, commands in (
         ("Upgrade", step.upgrade),
@@ -114,6 +117,18 @@ def _simulation(step: RunbookStep) -> str:
     where = f" in {simulation.image}" if simulation.image else ""
     reason = f": {_plain(simulation.reason)}" if simulation.reason else ""
     return f"{simulation.outcome}{where}{reason}"
+
+
+def _together(simulation: Simulation) -> str:
+    if simulation.outcome is SimulationOutcome.UNKNOWN:
+        return f"unknown: {_plain(simulation.reason)}"
+    told = "can be installed together" if not simulation.reason else _plain(simulation.reason)
+    parts = [f"{simulation.outcome}: {told}"]
+    if simulation.removed:
+        parts.append(f"would remove {', '.join(simulation.removed)}")
+    if simulation.left_out:
+        parts.append(f"{len(simulation.left_out)} not in the test's repositories, so not known")
+    return "; ".join(parts)
 
 
 def _commands(commands: tuple[str, ...]) -> list[str]:

@@ -16,7 +16,7 @@ from agent.access import (
     SshSession,
     Target,
 )
-from agent.packages import Inventory, OutsidePackage, Package, collectors_for
+from agent.packages import InstalledPackage, Inventory, OutsidePackage, Package, collectors_for
 from agent.probes import FactCatalog, FactSpec, Value, get_probe
 from agent.results import Unknown, UnknownError, UnknownReason, is_plain
 from agent.servers import Server
@@ -160,6 +160,8 @@ class Collector:
         packages: list[Package] = []
         unknowns: list[Unknown] = []
         outside: list[OutsidePackage] = []
+        # None until the distribution's packages are read (#209).
+        binaries: list[InstalledPackage] | None = None
         # None until a collector reads the installed kernels (#59).
         kernels: set[str] | None = None
         for collector in collectors_for(system):
@@ -190,10 +192,20 @@ class Collector:
                 if len(plain) > room or len(kept) > outside_room:
                     detail = f"the server has more than {MOST_PACKAGES} packages"
                     unknowns.append(Unknown(collector.label, incomplete, detail))
+                if found.binaries is not None:
+                    # Those left out here are counted above already, as packages.
+                    named_binaries = [each for each in found.binaries if each.plain]
+                    binaries = [*(binaries or ()), *named_binaries][:MOST_PACKAGES]
                 if found.kernels is not None:
                     kernels = (kernels or set()) | set(named)
         installed = tuple(sorted(kernels)) if kernels is not None else None
-        return Inventory(tuple(packages), tuple(unknowns), installed, tuple(outside))
+        return Inventory(
+            tuple(packages),
+            tuple(unknowns),
+            installed,
+            tuple(outside),
+            tuple(binaries) if binaries is not None else None,
+        )
 
     async def _facts(
         self, target: Target, specs: list[FactSpec]

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RunbookCommandView, RunbookExplanation, RunbookList, RunbookView, WorkCommandSummary } from '../api/client'
@@ -13,7 +13,7 @@ const LIST: RunbookList = {
   unsettled: null,
 }
 const EFFECT: RunbookView['steps'][number]['effect'] = {
-  change: 'patch', outcome: 'unknown', untested: 'not_run', reason: 'not simulated', installed: [], upgraded: [], removed: [],
+  change: 'patch', outcome: 'unknown', untested: 'not_run', reason: 'not simulated', installed: [], upgraded: [], removed: [], together: null,
   restart: 'services', services: [{ name: 'ssh', running: true }], reboot_pending: null,
   unknowns: [{ subject: 'sshd', reason: 'not collected', detail: 'no service fact' }],
 }
@@ -135,7 +135,25 @@ it('names what a tested upgrade changes along with it, and that only a new syste
   const effects = await screen.findByLabelText('파급효과')
   expect(effects).toHaveTextContent('지워짐 1개: old-lib')
   expect(effects).toHaveTextContent('업그레이드됨 2개: libssl3, curl')
-  expect(effects).toHaveTextContent(/이 서버에 깔린 다른 패키지에 미치는 것은 알 수 없습니다/)
+  expect(effects).toHaveTextContent(/새로 설치한 시스템에서 시험한 결과라/)
+  expect(effects).not.toHaveTextContent('이 서버에 깔린 다른 패키지')
+})
+
+it('tells whether the fix can be had with the other packages of the server (#209)', async () => {
+  const told = async (together: RunbookView['steps'][number]['effect']['together']) => {
+    const book = { ...BOOK, steps: [{ ...BOOK.steps[0], effect: { ...EFFECT, together } }] }
+    show(LIST, { advisory: 'CVE-2026-1', book })
+    const text = (await screen.findByLabelText('파급효과')).textContent
+    cleanup()
+    return text
+  }
+  const failed = await told({ outcome: 'failed', untested: null, reason: 'E: held broken packages', removed: ['old-app'], left_out: 2 })
+  expect(failed).toContain('함께 설치하지 못했습니다. E: held broken packages')
+  expect(failed).toContain('지워짐 1개: old-app')
+  expect(failed).toContain('2개는 시험에 쓴 저장소에 없어서')
+  const unknown = await told({ outcome: 'unknown', untested: null, reason: 'scan again', removed: [], left_out: 0 })
+  expect(unknown).toContain('확인 불가: scan again')
+  expect(unknown).not.toContain('함께 설치할 수 있습니다')
 })
 
 it('lists the other servers that have it, and those nobody knows of (CHK-04)', async () => {
