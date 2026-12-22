@@ -70,8 +70,10 @@ SUDO_PATH = re.compile(r"/[A-Za-z0-9._+/-]*")
 # How long one command run as root may take.
 ROOT_FILE_TIMEOUT_SECONDS = 10.0
 
-# How long reading the package lists of all containers may take, or asking for their names (#200).
-CONTAINERS_TIMEOUT_SECONDS = 60.0
+# How long reading the package lists of all containers may take: a walk over all of their folders, as
+# long as a library search. Asking for their names takes less (#200, SEC-03).
+CONTAINERS_TIMEOUT_SECONDS = 300.0
+CONTAINER_NAMES_TIMEOUT_SECONDS = 30.0
 
 # Where the roots of running containers are mounted: Docker's overlay2 driver, Docker with
 # containerd's image store, containerd itself, as under Kubernetes, and Podman run by root.
@@ -969,20 +971,20 @@ def docker_containers() -> ReadCommand:
     Their commands and environment, which can hold secrets, are not asked for (SEC-04).
     """
     rule = (DOCKER, "ps", "--no-trunc", "--format", _CONTAINER_FORMAT)
-    return ReadCommand(_as_root(rule), CONTAINERS_TIMEOUT_SECONDS, rule)
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
 
 
 def podman_containers() -> ReadCommand:
     """The same as docker_containers for the containers root runs with Podman."""
     rule = (PODMAN, "ps", "--no-trunc", "--format", _CONTAINER_FORMAT)
-    return ReadCommand(_as_root(rule), CONTAINERS_TIMEOUT_SECONDS, rule)
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
 
 
 def podman_mounts() -> ReadCommand:
     """List, as root, the ID of each Podman container with a mounted root, and where it is. Without
     a container's name, `podman mount` only lists."""
     rule = (PODMAN, "mount")
-    return ReadCommand(_as_root(rule), CONTAINERS_TIMEOUT_SECONDS, rule)
+    return ReadCommand(_as_root(rule), CONTAINER_NAMES_TIMEOUT_SECONDS, rule)
 
 
 # What awk keeps of sshd's records: the time of the first, then the time and key of each login.

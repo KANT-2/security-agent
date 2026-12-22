@@ -221,7 +221,7 @@ Go와 Rust는 라이브러리를 실행 파일 안에 넣어 빌드하므로, �
 | 배포판 밖 저장소의 deb | 설치된 버전을 준 저장소의 Release 파일 Origin이 Debian, Ubuntu, UbuntuESM, UbuntuESMApps가 아니다. 저장소에서 사라진 버전(보안 수정으로 바뀐 옛 버전)은 같은 패키지의 다른 버전을 준 저장소로 판단한다. 어느 저장소에도 없으면 파일로 설치한 것이다. Debian Backports는 보안 추적에서 빠져 있어 점검하지 않는다 | `apt-cache policy`, 60초 |
 | 배포판 밖 vendor의 rpm | Vendor가 배포판의 것이 아니다. EPEL의 "Fedora Project", Docker, 직접 빌드한 "(none)" 등이다. 실행 중인 커널이 ELRepo 같은 다른 vendor의 것이어도 여기에 나온다 | rpm 목록에 `%{VENDOR}`, 60초 |
 | 패키지 관리자 밖의 프로그램 | `/opt/*`, `/usr/local/bin/*`, `/usr/local/sbin/*` 중 `dpkg-query --search`, `rpm --query --file`, `apk info --who-owns`가 주인을 모르는 것. NVD로 대조한 [직접 설치한 프로그램](nvd-matching.md#직접-설치한-프로그램)은 빠진다 | 30초 (2026-12-17 정함) |
-| 컨테이너 | `/var/lib/docker`, `/var/lib/containers`, containerd 소켓과 overlay 마운트가 있다. sudo 규칙과 허락이 있으면 실행 중인 컨테이너의 패키지를 [대조하고](#컨테이너-안의-패키지), 찾지 못하는 것만 이 목록에 남는다 | 런타임과 마운트 목록, 10초. 저장소마다 root로 60초 |
+| 컨테이너 | `/var/lib/docker`, `/var/lib/containers`, containerd 소켓과 overlay 마운트가 있다. sudo 규칙과 허락이 있으면 실행 중인 컨테이너의 패키지를 [대조하고](#컨테이너-안의-패키지), 찾지 못하는 것만 이 목록에 남는다 | 런타임과 마운트 목록, 10초. 저장소마다 root로 5분 |
 | snap, flatpak | `/var/lib/snapd/snaps/*.snap`, `/var/lib/flatpak/app/*`의 이름 | 위와 같은 명령 |
 | 네트워크 드라이브 | 라이브러리 탐색이 건너뛴 마운트 지점 | 라이브러리 탐색 |
 
