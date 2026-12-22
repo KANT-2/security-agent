@@ -238,6 +238,7 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     )
     # A Spring Boot jar: the log4j-core jar in it is known by its name, and its groupId by the
     # one package in the data with its artifactId (#13).
+    lab.answers[str(commands.find_known_programs(roots))] = (0, searched)
     shop, jar = "/srv/shop/shop.jar", "log4j-core-2.14.1.jar"
     lab.answers[str(commands.find_java_packages(roots))] = (
         0,
@@ -313,6 +314,7 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         str(commands.find_dotnet_packages(roots)),
         str(commands.find_programs(roots)),
         str(commands.find_java_packages(roots)),
+        str(commands.find_known_programs(roots)),
         str(commands.list_unmanaged_software()),
     ]
     # Nothing about the server went to OSV (VUL-01).
@@ -426,6 +428,7 @@ def _vulnerable_openssh(app, lab, osv):
         commands.find_dotnet_packages,
         commands.find_programs,
         commands.find_java_packages,
+        commands.find_known_programs,
     ):
         lab.answers[str(search(roots))] = (0, searched)
     fixed = "1:9.2p1-2+deb12u3"

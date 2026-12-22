@@ -79,6 +79,7 @@ def answers(npm=SEARCHED, state=STATE, system=SYSTEM):
         commands.find_dotnet_packages(ROOTS): SEARCHED,
         commands.find_programs(ROOTS): SEARCHED,
         commands.find_java_packages(ROOTS): SEARCHED,
+        commands.find_known_programs(ROOTS): SEARCHED,
         commands.login_sessions(): "",
     }
     return {str(command): (0, output) for command, output in given.items()}
