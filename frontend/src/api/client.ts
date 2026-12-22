@@ -18,6 +18,7 @@ export type RootGrantSummary = components['schemas']['RootGrantSummary']
 export type SudoRulesText = components['schemas']['SudoRulesText']
 export type WorkAccountSummary = components['schemas']['WorkAccountSummary']
 export type WorkCommandSummary = components['schemas']['WorkCommandSummary']
+export type WorkOutputText = components['schemas']['WorkOutputText']
 export type ServerForm = components['schemas']['ServerForm']
 export type ServerRegistration = components['schemas']['ServerRegistration']
 export type HostKeySummary = components['schemas']['HostKeySummary']
@@ -98,8 +99,8 @@ export async function deleteJson(path: string): Promise<void> {
 }
 
 /** POST for an answer with no body, such as signing out. */
-export async function postEmpty(path: string): Promise<void> {
-  const response = await post(path, {})
+export async function postEmpty(path: string, body: unknown = {}): Promise<void> {
+  const response = await post(path, body)
   if (!response.ok) throw await apiError(response)
 }
 

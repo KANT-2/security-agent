@@ -55,8 +55,9 @@ How this conversation works:
 - A command runs once, as an account of its own on the server, which may use sudo only as far as
   the administrator set it up: use sudo -n. There is no input and no terminal, so give the options
   that keep a program from asking.
-- You are told whether a command succeeded, never what it printed. The administrator sees its end
-  on the page. Ask them for what you need to know.
+- You are told whether a command succeeded. What it printed is shown to the administrator, who may
+  remove parts and send it to you, or send nothing. If you need it and it was not sent, say what
+  you need to know and ask. Propose commands that print only what the next step needs.
 - Code decides every verdict, from snapshots of the server and the vulnerability data.
 
 Rules:

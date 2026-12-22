@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CircleAlert, CircleCheck, CircleHelp, Clock, Terminal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getJson, postJson, type WorkAccountSummary, type WorkCommandSummary } from '../api/client'
 import type { CommandRequest } from '../api/events'
+import { CommandOutput } from './CommandOutput'
 import { workAccountQuery } from '../servers/workAccountQuery'
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
   /** Whether the conversation went on: nothing is decided here any more. */
   settled: boolean
   canDecide?: boolean
-  /** Called once when a command the administrator decided on here is over. */
+  /** Called when the administrator is done with the command, and the conversation can go on. */
   onSettled: () => void
 }
 
@@ -21,6 +22,7 @@ interface Props {
  * The server, the account and the command are read from the server's record, whose text is what
  * runs: nothing of them comes from the conversation. The command is shown whole. Running it is
  * an administrator's request to the server, never the answer the conversation goes on with (SEC-06).
+ * A command that ran waits for them to send its output, or to go on without it.
  */
 export function CommandCard({ request, settled, canDecide = true, onSettled }: Props) {
   const { t } = useTranslation()
@@ -42,11 +44,15 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
   // Going on by itself is for a command decided on here: opening an old conversation starts nothing.
   const decided = useRef(false)
   const over = !!command && command.state !== 'waiting' && command.state !== 'running'
-  useEffect(() => {
-    if (!over || settled || !decided.current) return
+  const ran = command?.state === 'running' || command?.state === 'finished' || command?.state === 'unknown'
+  const goOnIfDecided = useCallback(() => {
+    if (!decided.current) return
     decided.current = false
     onSettled()
-  }, [over, settled, onSettled])
+  }, [onSettled])
+  useEffect(() => {
+    if (over && !ran && !settled) goOnIfDecided()
+  }, [over, ran, settled, goOnIfDecided])
 
   async function decide(action: 'run' | 'deny') {
     setSaving(true)
@@ -74,7 +80,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
         </span>
         <div className="ask-title">
           <h3>
-            <Trans i18nKey="command.title" components={{ server: <code>{command?.server ?? request.server}</code> }} />
+            <Trans i18nKey={ran ? 'command.titleRan' : 'command.title'} components={{ server: <code>{command?.server ?? request.server}</code> }} />
           </h3>
           {command && (
             <p>
@@ -140,6 +146,15 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
           </p>
         )}
       </div>
+      {ran && (
+        <CommandOutput
+          command={command.id}
+          running={command.state === 'running'}
+          settled={settled}
+          onDone={onSettled}
+          onNothing={goOnIfDecided}
+        />
+      )}
     </article>
   )
 }

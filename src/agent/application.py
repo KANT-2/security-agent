@@ -438,8 +438,9 @@ class Application:
     ) -> Assistant:
         """The assistant of a remediation conversation for one server (REM-01).
 
-        It can propose commands for that server, and is given only what keeps a command and what
-        reads its state: approving and running stay with the administrators' API. Of the usual
+        It can propose commands for that server, and is given only what keeps a command, reads its
+        state and reads what an administrator sent of its output: approving, running and sending
+        stay with the administrators' API. Of the usual
         tools it has a scan, to see whether a fix worked, and those that explain fixes.
         """
         name = self.servers.get(server).name
@@ -447,7 +448,7 @@ class Application:
         tools = [
             *[tool for tool in reading if tool.name == "scan_server"],
             *remediation_tools(self.remediation),
-            *command_tools(name, self.work_commands.propose, self.work.get),
+            *command_tools(name, self.work_commands.propose, self.work.get, self.work.sent),
         ]
         return Assistant(
             model,

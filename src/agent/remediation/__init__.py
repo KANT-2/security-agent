@@ -35,9 +35,10 @@ from agent.remediation.work_command import WorkCommand
 from agent.remediation.work_command_state import WorkCommandState
 from agent.remediation.work_command_store import WorkCommandStore
 from agent.remediation.work_result import WorkResult
-from agent.remediation.work_runner import WorkRunner
+from agent.remediation.work_runner import MOST_SENT, WorkRunner
 
 __all__ = [
+    "MOST_SENT",
     "NOT_IN_CONVERSATION",
     "ChangeKind",
     "ContainerRuntime",

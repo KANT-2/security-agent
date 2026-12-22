@@ -291,6 +291,7 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
         ("POST", "/api/commands/1/run"),
         ("POST", "/api/commands/1/deny"),
         ("GET", "/api/commands/1/output"),
+        ("POST", "/api/commands/1/send"),
     ]
     for method, path in refused:
         assert kim.request(method, path, json={}).status_code == 403, path
