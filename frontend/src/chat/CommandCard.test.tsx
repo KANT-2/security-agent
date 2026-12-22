@@ -21,7 +21,7 @@ const COMMAND: WorkCommandSummary = {
   decided_by: null,
   decided_at: null,
   exit_code: null,
-  ended_at: null,
+  ended_at: null, from_runbook: false,
 }
 
 /** A server with one command. `after` is what it answers to running or denying it, then to reading it again. */

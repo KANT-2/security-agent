@@ -722,7 +722,7 @@ it('checks the server cache when reopening the picker and drops a revoked choice
 })
 
 it('goes on with a remediation conversation once its command is over, with no approval in the answer (REM-01)', async () => {
-  const COMMAND = { id: 7, server: 'web1', account: 'fixer', command: 'id', reason: 'Who', proposed_at: '2026-12-22T01:00:00Z', unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null }
+  const COMMAND = { id: 7, server: 'web1', account: 'fixer', command: 'id', reason: 'Who', proposed_at: '2026-12-22T01:00:00Z', unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null, from_runbook: false }
   let state = 'waiting'
   const fetch = serve(
     (path, init) => {

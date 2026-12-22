@@ -13,18 +13,20 @@ interface Props {
   settled: boolean
   canDecide?: boolean
   /** Called when the administrator is done with the command, and the conversation can go on. */
-  onSettled: () => void
+  onSettled?: () => void
+  /** Whether no conversation waits for it, as with a runbook's command: its output is only shown. */
+  alone?: boolean
 }
 
 /**
- * A command the model proposed, for the administrator to run or deny (REM-01).
+ * A command the model proposed, or one of a runbook, for the administrator to run or deny (REM-01).
  *
  * The server, the account and the command are read from the server's record, whose text is what
  * runs: nothing of them comes from the conversation. The command is shown whole. Running it is
  * an administrator's request to the server, never the answer the conversation goes on with (SEC-06).
  * A command that ran waits for them to send its output, or to go on without it.
  */
-export function CommandCard({ request, settled, canDecide = true, onSettled }: Props) {
+export function CommandCard({ request, settled, canDecide = true, onSettled, alone = false }: Props) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const key = ['work-command', request.command]
@@ -48,7 +50,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
   const goOnIfDecided = useCallback(() => {
     if (!decided.current) return
     decided.current = false
-    onSettled()
+    onSettled?.()
   }, [onSettled])
   useEffect(() => {
     if (over && !ran && !settled) goOnIfDecided()
@@ -115,7 +117,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
             </p>
           )}
           <p className="command-reason">
-            <strong>{t('command.reason')}</strong> {command.reason}
+            <strong>{command.from_runbook ? t('command.fromRunbook') : t('command.reason')}</strong> {command.reason}
           </p>
         </div>
       )}
@@ -151,7 +153,8 @@ export function CommandCard({ request, settled, canDecide = true, onSettled }: P
           command={command.id}
           running={command.state === 'running'}
           settled={settled}
-          onDone={onSettled}
+          alone={alone}
+          onDone={() => onSettled?.()}
           onNothing={goOnIfDecided}
         />
       )}

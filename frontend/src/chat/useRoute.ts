@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 
 /**
  * The open page: a conversation (none for a new one), the servers, the settings, the users, the
- * classifications, the checks or the suppressions.
+ * classifications, the checks, the suppressions, or the runbooks of one server.
  */
 export type Route =
   | { page: 'chat'; conversation: string | null }
   | { page: 'servers' }
+  | { page: 'fix'; server: string }
   | { page: 'settings' }
   | { page: 'users' }
   | { page: 'classifications' }
@@ -15,6 +16,7 @@ export type Route =
 
 const CONVERSATION = /^#\/c\/([\w-]+)$/
 const SERVERS = '#/servers'
+const FIX = /^#\/fix\/([\w.-]+)$/
 const SETTINGS = '#/settings'
 const USERS = '#/users'
 const CLASSIFICATIONS = '#/classifications'
@@ -29,11 +31,14 @@ function read(): Route {
   if (hash === CLASSIFICATIONS) return { page: 'classifications' }
   if (hash === CHECKS) return { page: 'checks' }
   if (hash === SUPPRESSIONS) return { page: 'suppressions' }
+  const fix = FIX.exec(hash)?.[1]
+  if (fix) return { page: 'fix', server: fix }
   return { page: 'chat', conversation: CONVERSATION.exec(hash)?.[1] ?? null }
 }
 
 function hashOf(route: Route): string {
   if (route.page === 'servers') return SERVERS
+  if (route.page === 'fix') return `#/fix/${route.server}`
   if (route.page === 'settings') return SETTINGS
   if (route.page === 'users') return USERS
   if (route.page === 'classifications') return CLASSIFICATIONS
@@ -44,7 +49,7 @@ function hashOf(route: Route): string {
 
 /**
  * The open page, kept in the address so reloading and going back work: #/c/<id> for a
- * conversation, #/servers for the servers, #/settings for the settings, #/users for the users,
+ * conversation, #/servers for the servers, #/fix/<server> for its runbooks, #/settings for the settings, #/users for the users,
  * #/classifications for the classifications, #/checks for the checks, #/suppressions for the
  * suppressions, and nothing for a new conversation.
  */

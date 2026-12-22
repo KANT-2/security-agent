@@ -72,6 +72,9 @@ export function WorkAccount({ server }: { server: string }) {
             <button type="button" className="button button-primary" disabled={busy} onClick={() => void start()}>
               {t('servers.work.start')}
             </button>
+            <a className="button" href={`#/fix/${server}`}>
+              {t('servers.work.runbooks')}
+            </a>
             <button type="button" className="button button-quiet" disabled={busy} onClick={() => void remove()}>
               {t('servers.work.remove')}
             </button>

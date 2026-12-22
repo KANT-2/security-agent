@@ -13,6 +13,9 @@ class PackageManager:
     - `remove`: commands that remove a malicious package and what was built from it.
     - `notes`: what the administrator should know about these commands.
     - `restart_check`: a command that lists services still using an old library, if there is one.
+    - `unasked`: how a command begins, and what it begins with to ask nothing: an approved command
+      runs without input (REM-01).
+    - `in_project`: whether its commands belong in the application's folder or environment.
     """
 
     name: str
@@ -22,6 +25,8 @@ class PackageManager:
     remove: tuple[str, ...]
     notes: tuple[str, ...] = ()
     restart_check: str = ""
+    unasked: tuple[tuple[str, str], ...] = ()
+    in_project: bool = False
 
     def commands(
         self, templates: tuple[str, ...], package: str, version: str, previous: str

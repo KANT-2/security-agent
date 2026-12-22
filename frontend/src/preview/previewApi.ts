@@ -231,7 +231,7 @@ function propose(server: string, command: string, reason: string, rest: object =
   const id = commands.size + 1
   commands.set(id, {
     id, server, account: 'fixer', command, reason, proposed_at: new Date().toISOString(), state: 'waiting',
-    unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null, ...rest,
+    unusual: [], long_gap: false, overdue: false, decided_by: null, decided_at: null, exit_code: null, ended_at: null, from_runbook: false, ...rest,
   })
   return { id: `command-${id}`, type: 'command', command: id, server }
 }
@@ -396,6 +396,29 @@ function answer(path: string, method: string, body: Record<string, unknown>): Re
       return json({ detail: 'A server name is up to 63 letters, digits, dots, dashes and underscores', code: 'server_name_invalid' }, 400)
     }
     return json(HOST_KEY)
+  }
+  const book = /^\/api\/servers\/([^/]+)\/(runbooks|runbook\/commands)$/.exec(path)
+  if (book?.[2] === 'runbooks') {
+    return json({ unsettled: 'incomplete', vulnerabilities: [
+      { advisory_id: 'CVE-2024-13176', packages: ['openssl'], malicious: false, fixable: true, suppressed: false },
+      { advisory_id: 'CVE-2024-2511', packages: ['openssl'], malicious: false, fixable: false, suppressed: true },
+    ] })
+  }
+  if (book) return json(commands.get(propose(decodeURIComponent(book[1]), String(body.text), `${String(body.advisory_id)}: upgrade openssl`, { from_runbook: true }).command))
+  if (/^\/api\/servers\/[^/]+\/runbook$/.test(path)) {
+    const line = (position: number, kind: string, text: string, held: string | null = null) => ({ position, kind, text, held, latest: null })
+    return json({
+      advisory_id: 'CVE-2024-13176', server: 'db1', malicious: false, response: [],
+      steps: [{ package: 'openssl', installed_version: '3.0.14-1~deb12u2', fixed_version: '3.0.15-1~deb12u1',
+        notes: ['Each package built from openssl should show 3.0.15-1~deb12u1 or newer.'],
+        commands: [
+          line(0, 'upgrade', 'sudo -n apt-get update'),
+          line(1, 'upgrade', "sudo -n apt-get -y --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $(dpkg-query -W -f='${binary:Package} ${source:Package}\\n' | awk '$2 == \"openssl\" {print $1}')"),
+          line(2, 'rollback', 'sudo apt-get install --allow-downgrades BINARY_PACKAGE=3.0.14-1~deb12u2', 'fill_in'),
+        ] }],
+      restart_notes: ['Restart every service that loaded the old openssl.'],
+      restart: [],
+    })
   }
   const work = /^\/api\/servers\/([^/]+)\/work-account(?:\/(unlock|lock))?$/.exec(path)
   if (work) {

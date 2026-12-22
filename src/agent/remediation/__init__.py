@@ -9,6 +9,7 @@ from agent.remediation.change_kind import ChangeKind
 from agent.remediation.command_text import check_command, has_long_gap, unusual_characters
 from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
+from agent.remediation.held_back import HeldBack
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
 from agent.remediation.impact_text import format_impact
@@ -20,6 +21,8 @@ from agent.remediation.remediation import Remediation
 from agent.remediation.remediation_error import RemediationError
 from agent.remediation.restart import Restart
 from agent.remediation.runbook import Runbook
+from agent.remediation.runbook_command import RunbookCommand, runbook_commands
+from agent.remediation.runbook_command_kind import RunbookCommandKind
 from agent.remediation.runbook_step import RunbookStep
 from agent.remediation.runbook_writer import RunbookWriter
 from agent.remediation.server_impact import ServerImpact
@@ -43,6 +46,7 @@ __all__ = [
     "ChangeKind",
     "ContainerRuntime",
     "ContainerUpgradeTester",
+    "HeldBack",
     "Impact",
     "ImpactAnalyzer",
     "NoUpgradeTester",
@@ -51,6 +55,8 @@ __all__ = [
     "RemediationError",
     "Restart",
     "Runbook",
+    "RunbookCommand",
+    "RunbookCommandKind",
     "RunbookStep",
     "RunbookWriter",
     "ServerImpact",
@@ -72,6 +78,7 @@ __all__ = [
     "has_long_gap",
     "is_safe_package",
     "package_manager",
+    "runbook_commands",
     "unusual_characters",
     "upgrade_tester",
 ]
