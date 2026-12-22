@@ -331,8 +331,36 @@ def test_what_is_compiled_into_a_program_is_rebuilt():
     )
     for step in book.steps:
         assert (step.upgrade, step.rollback) == ((), ())
-        assert step.notes[0] == "Found in /opt/app/gateway."
+        assert step.notes[0] == "Installed at /opt/app/gateway."
     module, standard, crate = (step.notes[1] for step in book.steps)
     assert "rebuild it with golang.org/x/net 0.17.0 or newer" in module
     assert "rebuild it with Go 1.21.8 or newer" in standard
     assert "rebuild it with smallvec 1.6.1 or newer" in crate
+
+
+def test_java_library_has_no_commands_but_says_which_jar_holds_it():
+    """No package manager installs a jar inside another jar (#13): the note says where it is."""
+    place = "/srv/shop/shop.jar!/BOOT-INF/lib/log4j-core-2.14.1.jar"
+    found = _found(
+        "Maven", "org.apache.logging.log4j:log4j-core", "2.14.1", "2.17.1", location=place
+    )
+    [step] = _runbook(found).steps
+    assert (step.upgrade, step.verify, step.rollback) == ((), (), ())
+    assert step.package == "org.apache.logging.log4j:log4j-core"
+    assert step.notes == (
+        f"Installed at {place}.",
+        "No commands are known for Maven: upgrade it to 2.17.1 as it was installed.",
+    )
+    assert f"Installed at {place}." in _runbook(found).markdown()
+
+
+def test_malicious_java_library_has_no_remove_command():
+    found = _found(
+        "Maven", "com.evil:evil", "1.0", None, fix=FixStatus.NONE, location="/srv/app.jar"
+    )
+    runbook = RunbookWriter(UpgradeAnalyzer(FixedTester())).write_for(
+        Impact("MAL-2026-1", (found,), malicious=True), "web1"
+    )
+    [step] = runbook.steps
+    assert (step.remove, step.verify) == ((), ())
+    assert step.notes[0] == "Installed at /srv/app.jar."

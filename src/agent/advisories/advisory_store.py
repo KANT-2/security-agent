@@ -125,6 +125,19 @@ class AdvisoryStore:
             _advisory(record, osv_ecosystem, package, data) for record, osv_ecosystem, data in rows
         ]
 
+    def package_names(self, ecosystem: str) -> list[str]:
+        """The names of every package an ecosystem has records of, in order, each once.
+
+        One query that reads the package index alone, not the records: Maven's ten thousand or so
+        names take milliseconds.
+        """
+        with self._read() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT package FROM advisories WHERE ecosystem = ? ORDER BY package",
+                (ecosystem,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
     def names(self, record: str) -> bool:
         """Whether a record kept has this id, or names it as an alias, in any release.
 

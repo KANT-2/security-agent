@@ -154,16 +154,20 @@ def test_package_with_shell_characters_is_rejected_untested(package, version):
         ("NuGet", "Microsoft.NETCore.App.Runtime.linux-x64", "8.0.0-rc.1+build"),
         ("Go", "github.com/docker/docker", "20.10.24+incompatible"),
         ("crates.io", "openssl-src", "111.25.0+1.1.1t"),
+        ("Maven", "org.apache.logging.log4j:log4j-core", "2.17.1"),
+        ("Maven", "org.springframework:spring-core", "6.1.0-M1"),
     ],
 )
 def test_names_of_each_ecosystem_are_accepted(ecosystem, package, version):
     assert is_safe_package(ecosystem, package, version)
 
 
-@pytest.mark.parametrize("ecosystem", ["RubyGems", "Packagist", "NuGet", "Go", "crates.io"])
+@pytest.mark.parametrize(
+    "ecosystem", ["RubyGems", "Packagist", "NuGet", "Go", "crates.io", "Maven"]
+)
 def test_ecosystems_without_a_test_image_say_so(ecosystem):
     """Their names pass, so the reason is the missing image, not the characters."""
-    package = "guzzlehttp/guzzle" if ecosystem == "Packagist" else "rack"
+    package = {"Packagist": "guzzlehttp/guzzle", "Maven": "org.example:rack"}.get(ecosystem, "rack")
     impact = _impact(ecosystem, package=package, version="1.0.0", fixed_version="1.0.1")
     test = UpgradeAnalyzer(ContainerUpgradeTester(FakeRuntime())).test(impact)
     assert test.simulation == Simulation.unknown(f"no test image for {ecosystem}")

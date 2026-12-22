@@ -60,6 +60,9 @@ class LibrarySearch:
             else:
                 skipped += 1
         found, denied, failed, network, searched = [], [], [], [], set()
+        # A search may print several lines of one path, as the Java search does of each archive:
+        # a path that cannot be used is counted once.
+        unusable: set[str] = set()
         # Not splitlines(): it also breaks lines at characters that names may hold, such as U+2028.
         for line in "\n".join(between).split("\n"):
             if line == "#skipped":
@@ -74,10 +77,11 @@ class LibrarySearch:
                 if not line.endswith(_HARMLESS):
                     failed.append(_printable(line.removeprefix("find: "))[:120])
             elif line.startswith("/"):
-                if _usable(line.partition("\t")[0]):
+                path = line.partition("\t")[0]
+                if _usable(path):
                     found.append(line)
                 else:
-                    skipped += 1
+                    unusable.add(path)
         return cls(
             tuple(found),
             tuple(files),
@@ -85,7 +89,7 @@ class LibrarySearch:
             tuple(sorted(set(denied))),
             tuple(failed),
             tuple(sorted(set(network))),
-            skipped,
+            skipped + len(unusable),
         )
 
     def unknowns(self, label: str, roots: tuple[str, ...], exit_code: int) -> tuple[Unknown, ...]:

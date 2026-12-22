@@ -93,8 +93,9 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@:+-]*")
 # A package or version from a server that may be shown in text: one word, without Markdown code.
 _SHOWN = re.compile(r"[A-Za-z0-9@~_][A-Za-z0-9._@:+/~^!-]*")
 _ECOSYSTEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:+-]*")
-# A location of a language package that may be shown as it is: a plain absolute path.
-_PATH = re.compile(r"/[A-Za-z0-9._@+/-]*")
+# A location of a language package that may be shown as it is: a plain absolute path. A jar inside
+# a Java archive is at <archive>!/<path in it> (JavaCollector).
+_PATH = re.compile(r"/[A-Za-z0-9._@+/!-]*")
 
 
 class RunbookWriter:
@@ -165,10 +166,12 @@ class RunbookWriter:
             return _with(base, notes=(NO_FIX,))
         manager = package_manager(found.ecosystem)
         if found.ecosystem in _COMPILED:
-            return _with(base, notes=(*_place(found), _compiled(base)))
+            return _with(base, notes=(*_installed_at(found), _compiled(base)))
         if manager is None:
+            # Without commands the place is all there is to go on, such as the jar inside a
+            # Spring Boot jar that holds the library.
             note = NO_MANAGER.format(ecosystem=base.ecosystem, version=base.fixed_version)
-            return _with(base, notes=(note,))
+            return _with(base, notes=(*_installed_at(found), note))
         return _commands(base, manager, found)
 
 
@@ -185,16 +188,17 @@ def _shown(found: ServerImpact, test: UpgradeTest) -> RunbookStep:
     )
 
 
-def _place(found: ServerImpact) -> tuple[str, ...]:
-    if found.location and _PATH.fullmatch(found.location):
-        return (f"Found in {found.location}.",)
-    return ()
-
-
 def _compiled(base: RunbookStep) -> str:
     standard = (base.ecosystem, base.package) == ("Go", "stdlib")
     note = COMPILED_GO if standard else COMPILED
     return note.format(package=base.package, version=base.fixed_version)
+
+
+def _installed_at(found: ServerImpact) -> tuple[str, ...]:
+    """The note on where a language package is, when its place may be shown as it is."""
+    if found.location and _PATH.fullmatch(found.location):
+        return (f"Installed at {found.location}.",)
+    return ()
 
 
 def _package(found: ServerImpact) -> str:
@@ -211,8 +215,7 @@ def _commands(base: RunbookStep, manager: PackageManager, found: ServerImpact) -
         n.format(package=base.package, version=base.fixed_version, previous=base.installed_version)
         for n in manager.notes
     )
-    if found.location and _PATH.fullmatch(found.location):
-        notes = (f"Installed at {found.location}.", *notes)
+    notes = (*_installed_at(found), *notes)
     if not is_safe_package(ecosystem, package, fixed):
         return _with(base, notes=(UNSAFE, *notes))
     previous = found.version
@@ -240,9 +243,7 @@ def _removal(found: ServerImpact) -> RunbookStep:
         Simulation.unknown(MALICIOUS_NOT_TESTED),
     )
     base = _shown(found, test)
-    notes: tuple[str, ...] = ()
-    if found.location and _PATH.fullmatch(found.location):
-        notes = (f"Installed at {found.location}.",)
+    notes = _installed_at(found)
     manager = package_manager(found.ecosystem)
     if manager is None:
         return _with(base, notes=(*notes, NO_REMOVER.format(ecosystem=base.ecosystem)))

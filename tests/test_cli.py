@@ -236,6 +236,13 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         0,
         f"\x1e/opt/app/gateway\n{gateway}\n\x1e\n{searched}",
     )
+    # A Spring Boot jar: the log4j-core jar in it is known by its name, and its groupId by the
+    # one package in the data with its artifactId (#13).
+    shop, jar = "/srv/shop/shop.jar", "log4j-core-2.14.1.jar"
+    lab.answers[str(commands.find_java_packages(roots))] = (
+        0,
+        f"{shop}\tjar\tBOOT-INF/lib/{jar}\n{shop}\tlisted\n{searched}",
+    )
     fixed = "1:9.2p1-2+deb12u3"
     osv.add("Debian", osv.record("DEBIAN-CVE-2024-6387", "Debian:12", "openssh", fixed))
     osv.add("Go", osv.record("GHSA-4374-p667-p6c8", "Go", "golang.org/x/net", "0.17.0"))
@@ -248,6 +255,8 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         osv.record("GHSA-w248-ffj2-4v5q", "Packagist", "guzzlehttp/guzzle", "7.4.4", "7.0.0"),
     )
     osv.add("NuGet", osv.record("GHSA-5crp-9r3c-p9vr", "NuGet", "Newtonsoft.Json", "13.0.1"))
+    log4j = "org.apache.logging.log4j:log4j-core"
+    osv.add("Maven", osv.record("GHSA-jfh8-c2jp-5v3q", "Maven", log4j, "2.15.0", "2.13.0"))
     app.scanner.updater.client = OsvClient(osv.transport)
     with lab.serving() as server:
         app.register(server)
@@ -261,6 +270,8 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         f"    fixed in {fixed}: DEBIAN-CVE-2024-6387",
         "  Go golang.org/x/net 0.16.0 in /opt/app/gateway",
         "    fixed in 0.17.0: GHSA-4374-p667-p6c8",
+        f"  Maven org.apache.logging.log4j:log4j-core 2.14.1 in {shop}!/BOOT-INF/lib/{jar}",
+        "    fixed in 2.15.0: GHSA-jfh8-c2jp-5v3q",
         "  NuGet Newtonsoft.Json 12.0.3 in /srv/api",
         "    fixed in 13.0.1: GHSA-5crp-9r3c-p9vr",
         "  Packagist guzzlehttp/guzzle 7.4.3 in /var/www/shop/vendor",
@@ -292,12 +303,14 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         str(commands.find_php_packages(roots)),
         str(commands.find_dotnet_packages(roots)),
         str(commands.find_programs(roots)),
+        str(commands.find_java_packages(roots)),
         str(commands.list_unmanaged_software()),
     ]
     # Nothing about the server went to OSV (VUL-01).
     assert sorted(osv.paths()) == [
         "/Debian/all.zip",
         "/Go/all.zip",
+        "/Maven/all.zip",
         "/NuGet/all.zip",
         "/Packagist/all.zip",
         "/PyPI/all.zip",
@@ -312,6 +325,8 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
         "lodash",
         "Newtonsoft.Json",
         "nokogiri",
+        # The snapshot keeps what the server showed; the groupId is looked up at each match.
+        "log4j-core",
         "openssh",
         "requests",
         "stdlib",
@@ -370,6 +385,7 @@ def _vulnerable_openssh(app, lab, osv):
         commands.find_php_packages,
         commands.find_dotnet_packages,
         commands.find_programs,
+        commands.find_java_packages,
     ):
         lab.answers[str(search(roots))] = (0, searched)
     fixed = "1:9.2p1-2+deb12u3"

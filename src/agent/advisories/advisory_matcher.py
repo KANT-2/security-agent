@@ -11,6 +11,14 @@ from agent.ecosystems import Ecosystem, get_ecosystem
 from agent.packages import Inventory, OutsidePackage, Package
 from agent.results import Finding, FixStatus, ServerReport, Unknown, UnknownReason
 
+# Maven names are groupId:artifactId. A jar known only by its file name is named by its artifactId
+# alone, and its groupId is looked up in the data (JavaCollector, decided 2026-12-22).
+_MAVEN = "Maven"
+# How many names an unknown lists when several packages have the artifactId, and how many places
+# of the jar (proposals).
+_CANDIDATES = 5
+_PLACES = 3
+
 
 class AdvisoryMatcher:
     """Decides which installed packages are affected. Same input, same result (AGT-03)."""
@@ -29,12 +37,22 @@ class AdvisoryMatcher:
         be compared (CHK-04). Packages of an ecosystem without data share one unknown. Software
         the inventory marks as not covered is reported apart (CHK-07), except the packages of
         other repositories that are matched against NVD (#108).
+
+        A Maven package named by its artifactId alone is matched as the one package of the data
+        with that artifactId. If several have it, it is unknown, and the unknown names them and
+        where the jar is; if none has, nothing is known against it (decided 2026-12-22). This is
+        the one place the matcher knows an ecosystem by name: only Maven's collector finds
+        packages whose full name the server does not tell, and the lookup needs the store.
         """
         findings: list[Finding] = []
         uncovered = UnknownReason.NOT_COVERED
         unknowns = [unknown for unknown in inventory.unknowns if unknown.reason is not uncovered]
         not_covered = [unknown for unknown in inventory.unknowns if unknown.reason is uncovered]
         missing: dict[str, str] = {}
+        # Maven packages by artifactId, read once and only if a package needs them.
+        artifacts: dict[str, list[str]] | None = None
+        # Jars whose artifactId several packages have: their candidates and places.
+        ambiguous: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
         for package in sorted(set(inventory.packages), key=_package_order):
             name = package.ecosystem
             if name not in missing and (absent := self._absent(name)):
@@ -48,6 +66,19 @@ class AdvisoryMatcher:
                 unknowns.append(Unknown(subject, UnknownReason.INCOMPLETE, detail))
                 continue
             ecosystem = get_ecosystem(name)
+            if name == _MAVEN and ":" not in package.name:
+                if artifacts is None:
+                    artifacts = _by_artifact(self.store.package_names(_MAVEN))
+                candidates = artifacts.get(package.name, [])
+                if len(candidates) > 1:
+                    _, places = ambiguous.setdefault(
+                        (package.name, package.version), (candidates, [])
+                    )
+                    if package.location:
+                        places.append(package.location)
+                if len(candidates) != 1:
+                    continue
+                package = replace(package, name=candidates[0])
             advisories = self.store.find(name, ecosystem.normalize(package.name))
             try:
                 findings += _findings(server, package, ecosystem, advisories)
@@ -55,6 +86,10 @@ class AdvisoryMatcher:
                 subject = f"{name} {package.name} {package.version}"
                 detail = "the version cannot be compared"
                 unknowns.append(Unknown(subject, UnknownReason.INCOMPLETE, detail))
+        unknowns += [
+            _ambiguous(artifact, version, candidates, places)
+            for (artifact, version), (candidates, places) in ambiguous.items()
+        ]
         unknowns += [
             Unknown(f"{name} packages", UnknownReason.NO_ADVISORY_DATA, detail)
             for name, detail in sorted(missing.items())
@@ -111,6 +146,36 @@ class AdvisoryMatcher:
         if self.store.count(name) == 0:
             return "OSV has no data for it"
         return ""
+
+
+def _by_artifact(names: list[str]) -> dict[str, list[str]]:
+    """Maven's groupId:artifactId names by their artifactId, each list in order."""
+    found: dict[str, list[str]] = defaultdict(list)
+    for name in names:
+        _, colon, artifact = name.partition(":")
+        if colon:
+            found[artifact].append(name)
+    return found
+
+
+def _ambiguous(artifact: str, version: str, candidates: list[str], places: list[str]) -> Unknown:
+    """A jar whose artifactId several Maven packages of the data have: which one it is cannot be
+    told, so neither can whether it is affected. One unknown for each artifactId and version, which
+    names where the jar was found."""
+    detail = (
+        f"its groupId is not known, and {len(candidates)} packages in the data have the"
+        f" artifactId {artifact}: {_shortened(candidates, _CANDIDATES)}"
+    )
+    if places:
+        detail += f"; found in {_shortened(places, _PLACES)}"
+    return Unknown(f"{_MAVEN} {artifact} {version}", UnknownReason.INCOMPLETE, detail)
+
+
+def _shortened(names: list[str], most: int) -> str:
+    shown = ", ".join(names[:most])
+    if len(names) > most:
+        shown += f" and {len(names) - most} more"
+    return shown
 
 
 def _without(not_covered: list[Unknown], checked: tuple[OutsidePackage, ...]) -> list[Unknown]:

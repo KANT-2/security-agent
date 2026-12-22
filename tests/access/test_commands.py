@@ -15,6 +15,7 @@ LIBRARY_SEARCHES = [
     commands.find_php_packages,
     commands.find_dotnet_packages,
     commands.find_programs,
+    commands.find_java_packages,
 ]
 
 # Every command, with the program it starts, reviewed to only read. None: not written yet.
@@ -31,6 +32,7 @@ REVIEWED = {
     "find_php_packages": "nice",
     "find_dotnet_packages": "nice",
     "find_programs": "nice",
+    "find_java_packages": "nice",
     "server_state": "sh",
     "login_sessions": "sh",
     "sudo_allows": "env",
@@ -162,10 +164,13 @@ def test_library_search_has_low_priority(search):
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)
 def test_library_search_starts_no_language_tools(search):
-    """pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo and rustc are
-    never started, nor is a program that was found."""
+    """pip, npm, python, node, ruby, gem, bundle, php, composer, dotnet, go, cargo, rustc, java, mvn,
+    gradle and jar are never started, nor is a program that was found."""
     script = search(["/srv"]).arguments[7]
-    tools = r"pip3?|npm|npx|python3?|node|ruby|gem|bundler?|php|composer|dotnet|go|cargo|rustc|\"?\$file\"?"
+    tools = (
+        r"pip3?|npm|npx|python3?|node|ruby|gem|bundler?|php|composer|dotnet|go|cargo|rustc"
+        r"|java|mvn|gradle|jar|\"?\$file\"?"
+    )
     starts = re.compile(rf"(^|[;|&(]|\bthen|\bdo|\$\()\s*({tools})\b", re.MULTILINE)
     assert not starts.search(script)
 
@@ -185,11 +190,32 @@ def test_library_search_reads_files_only_in_part(search, read):
     """Searches that read files read at most 1 MiB of each; the others read names only (CHK-06).
 
     The Python search reads the first line of INSTALLER, and the Ruby search only asks whether a
-    gem's .gem file is in the cache.
+    gem's .gem file is in the cache. The Java search reads pom.properties inside archives, at most
+    64 KiB of each (test_java_search_lists_archives_and_reads_only_pom_properties).
     """
     script = search(["/srv"]).arguments[7]
     assert ("head -c 1048576" in script) is read
     assert "cat " not in script
+
+
+def test_java_search_lists_archives_and_reads_only_pom_properties():
+    """unzip only lists an archive (-l) or prints one entry to stdout (-p), never unpacks it, and
+    reads at most 64 KiB of a pom.properties (VUL-03, decided 2026-12-22). Names from the archive
+    reach unzip only after they matched pom.properties of plain names, and the archive only as the
+    file the search opened once, never by its path (SEC-03)."""
+    script = commands.find_java_packages(["/srv"]).arguments[7]
+    # Every place unzip runs: with an option. `command -v unzip` only looks it up.
+    runs = re.findall(r"\bunzip -[^;|\n]*", script)
+    assert runs == [
+        "unzip -l /dev/fd/3 </dev/null 2>/dev/null",
+        'unzip -p /dev/fd/3 "${line#pom }" </dev/null 2>/dev/null',
+    ]
+    assert '3<"$file"' in script
+    assert f"head -c {commands.JAVA_PROPERTIES_BYTES} " in script
+    assert commands.JAVA_PROPERTIES_BYTES == 65_536
+    assert "[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+\\/pom\\.properties$/" in script
+    for place in commands.JAVA_DISTRIBUTION_PLACES:
+        assert f"{place}*" in script
 
 
 @pytest.mark.parametrize("search", LIBRARY_SEARCHES)

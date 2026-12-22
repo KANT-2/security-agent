@@ -39,7 +39,15 @@ CASES = {
     "NuGet": ("NuGet", "Newtonsoft.Json", "12.0.3", "13.0.1"),
     "Go": ("Go", "golang.org/x/text", "0.3.5", "0.3.7"),
     "crates.io": ("crates.io", "smallvec", "1.6.0", "1.6.1"),
+    "Maven": ("Maven", "org.apache.logging.log4j:log4j-core", "2.14.1", "2.15.0"),
 }
+# The groupIds OSV's Log4Shell record names log4j-core under.
+LOG4J_CORE = [
+    "com.guicedee.services:log4j-core",
+    "org.apache.logging.log4j:log4j-core",
+    "uk.co.nichesolutions.logging.log4j:log4j-core",
+]
+FAT_JAR = "/srv/shop/shop.jar"
 
 
 @pytest.fixture
@@ -166,10 +174,10 @@ def test_only_reported_versions_are_malicious(osv, matcher):
     ]
 
 
-@pytest.mark.parametrize("release", ["RubyGems", "NuGet", "Packagist"])
+@pytest.mark.parametrize("release", ["RubyGems", "NuGet", "Packagist", "Maven"])
 def test_malicious_packages_are_found_in_the_other_ecosystems(osv, matcher, release):
-    """OSV has malicious package records for RubyGems and NuGet too (VUL-05)."""
-    name = "evil/evil" if release == "Packagist" else "evil"
+    """OSV has malicious package records for RubyGems, NuGet and Maven too (VUL-05)."""
+    name = {"Packagist": "evil/evil", "Maven": "com.evil:evil"}.get(release, "evil")
     load(osv, matcher, release, osv.record("MAL-2026-3", release, name))
     found = report(matcher, Package(release, name, "1.0.0", "/srv/app"))
     assert [(f.advisory_id, f.malicious, f.location) for f in found.findings] == [
@@ -246,15 +254,11 @@ def test_records_are_kept_for_each_ecosystem_they_name(matcher):
 
 
 def test_records_of_other_ecosystems_are_left_out(osv, matcher):
-    """A record that also names a Maven package, which nothing here reads."""
+    """A record that also names a Hex package, which nothing here reads."""
     record = osv.record("GHSA-2", "npm", "jackson-js", "1.1.0")
-    record["affected"].append(
-        osv.record("X", "Maven", "com.fasterxml.jackson.core:jackson-databind", "2.9.10")[
-            "affected"
-        ][0]
-    )
+    record["affected"].append(osv.record("X", "Hex", "jackson", "1.2.0")["affected"][0])
     load(osv, matcher, "npm", record)
-    assert matcher.store.find("Maven", "com.fasterxml.jackson.core:jackson-databind") == []
+    assert matcher.store.find("Hex", "jackson") == []
     assert [a.id for a in matcher.store.find("npm", "jackson-js")] == ["GHSA-2"]
 
 
@@ -270,6 +274,24 @@ def test_records_of_other_ecosystems_are_left_out(osv, matcher):
             "RubyGems",
             "nokogiri",
             {"1.15.5": "1.15.6", "1.15.6": None, "1.16.1": "1.16.2", "1.16.2": None},
+        ),
+        (
+            "Maven",
+            "org.apache.logging.log4j:log4j-core",
+            {
+                "2.0-beta8": None,
+                "2.0-beta9": "2.3.1",
+                "2.3": "2.3.1",
+                "2.3.1": None,
+                "2.3.2": None,
+                "2.4": "2.12.2",
+                "2.12.1": "2.12.2",
+                "2.12.2": None,
+                "2.13.0-rc1": None,
+                "2.13.0": "2.15.0",
+                "2.14.1": "2.15.0",
+                "2.15.0": None,
+            },
         ),
     ],
 )
@@ -389,3 +411,100 @@ def test_vulnerabilities_found_go_by_their_records_and_the_cves_these_name(match
 
 def test_ids_the_data_does_not_name_are_told(matcher):
     assert matcher.not_named(["CVE-2024-6387", "CVE-2042-6387"]) == ("CVE-2042-6387",)
+
+
+def test_maven_names_keep_their_case(matcher):
+    """Maven repositories find artifacts by path, and OSV compares Maven names as they are."""
+    found = report(matcher, Package("Maven", "org.apache.logging.log4j:Log4j-Core", "2.14.1"))
+    assert found.findings == ()
+    assert found.unknowns == ()
+
+
+def test_a_jar_known_by_its_name_is_matched_with_the_one_group_of_its_artifact(matcher):
+    """BOOT-INF/lib/pax-logging-log4j2-1.11.9.jar: one package in the data has the artifactId,
+    so the jar is taken for it, and its place stays (decided 2026-12-22)."""
+    place = f"{FAT_JAR}!/BOOT-INF/lib/pax-logging-log4j2-1.11.9.jar"
+    found = report(matcher, Package("Maven", "pax-logging-log4j2", "1.11.9", place))
+    assert [
+        (f.advisory_id, f.package, f.version, f.fixed_version, f.location) for f in found.findings
+    ] == [
+        (
+            "GHSA-jfh8-c2jp-5v3q",
+            "org.ops4j.pax.logging:pax-logging-log4j2",
+            "1.11.9",
+            "1.11.10",
+            place,
+        )
+    ]
+    assert found.unknowns == ()
+    assert "CVE-2021-44228" in matcher.names(found.findings)
+
+
+def test_a_jar_whose_artifact_several_groups_have_is_unknown(matcher):
+    """BOOT-INF/lib/log4j-core-2.14.1.jar: OSV names log4j-core under three groupIds, and the
+    jar's name tells none. The unknown names them and where the jar is, once for each version
+    (CHK-04)."""
+    places = [
+        f"{FAT_JAR}!/BOOT-INF/lib/log4j-core-2.14.1.jar",
+        "/srv/api.war!/WEB-INF/lib/log4j-core-2.14.1.jar",
+    ]
+    found = report(matcher, *(Package("Maven", "log4j-core", "2.14.1", place) for place in places))
+    assert found.findings == ()
+    assert found.unknowns == (
+        Unknown(
+            "Maven log4j-core 2.14.1",
+            UnknownReason.INCOMPLETE,
+            "its groupId is not known, and 3 packages in the data have the artifactId"
+            f" log4j-core: {', '.join(LOG4J_CORE)}; found in {places[1]}, {places[0]}",
+        ),
+    )
+    assert found.status is Status.UNKNOWN
+
+
+def test_many_groups_of_an_artifact_are_cut_short(osv, matcher):
+    records = [osv.record(f"GHSA-{n}", "Maven", f"com.group{n}:shared", "2.0") for n in range(8)]
+    load(osv, matcher, "Maven", *records)
+    # Every candidate's record covers 1.0, the first one's too: none is taken for the jar.
+    assert report(matcher, Package("Maven", "com.group0:shared", "1.0")).findings
+    places = [f"/srv/app{n}.jar!/lib/shared-1.0.jar" for n in range(5)]
+    found = report(matcher, *(Package("Maven", "shared", "1.0", place) for place in places))
+    assert found.findings == ()
+    [unknown] = found.unknowns
+    assert unknown.detail.endswith(
+        "artifactId shared: com.group0:shared, com.group1:shared, com.group2:shared,"
+        " com.group3:shared, com.group4:shared and 3 more;"
+        f" found in {places[0]}, {places[1]}, {places[2]} and 2 more"
+    )
+
+
+def test_a_jar_whose_artifact_the_data_does_not_have_adds_nothing(matcher):
+    """No package in the data has the artifactId: no record names it, whatever its group."""
+    found = report(
+        matcher,
+        Package("Maven", "commons-text", "1.9", f"{FAT_JAR}!/BOOT-INF/lib/commons-text-1.9.jar"),
+    )
+    assert found.findings == ()
+    assert found.unknowns == ()
+
+
+def test_a_malicious_jar_known_by_its_name_is_found(osv, matcher):
+    load(osv, matcher, "Maven", osv.record("MAL-2026-5", "Maven", "io.evil:evil-logging"))
+    found = report(
+        matcher,
+        Package(
+            "Maven", "evil-logging", "0.0.1", f"{FAT_JAR}!/BOOT-INF/lib/evil-logging-0.0.1.jar"
+        ),
+    )
+    assert [(f.advisory_id, f.package, f.malicious) for f in found.findings] == [
+        ("MAL-2026-5", "io.evil:evil-logging", True)
+    ]
+
+
+def test_maven_without_data_is_unknown_for_jars_known_by_name_too(osv, tmp_path):
+    """The groupId is never looked up in data that was not downloaded."""
+    found = AdvisoryMatcher(AdvisoryStore(tmp_path / "empty.db")).match(
+        "web1", Inventory((Package("Maven", "log4j-core", "2.14.1"),))
+    )
+    assert found.unknowns == (
+        Unknown("Maven packages", UnknownReason.NO_ADVISORY_DATA, "not downloaded"),
+    )

@@ -3,7 +3,7 @@
 등록한 리눅스 서버에서 알려진 취약점을 찾아 알려 주는 AI 에이전트입니다. 새 취약점(CVE)이 공개되면 어느 서버가 영향을 받는지 찾고, 영향과 조치 방법을 설명합니다.
 
 > [!NOTE]
-> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **Java 앱과 컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
+> 개발 초기 단계입니다. 모델 연결, 알림 전송, 서버 등록과 접속 시험, 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리의 취약점 대조(`vuln-agent scan`)는 동작합니다. 정기 점검은 `vuln-agent web`이 3시간마다 돌립니다. **컨테이너 안은 아직 점검하지 않습니다.** 설정은 사실 목록에 있는 것(파일 권한, 서비스, 포트, sshd, 커널, Samba, nginx)만 읽습니다. 점검하지 못하는 소프트웨어는 보고서의 "Not checked" 목록에 보입니다.
 
 ## 하는 일
 
@@ -15,7 +15,7 @@
 | 구분 | 취약점 대조 대상 |
 |---|---|
 | 리눅스 배포판 | Debian, Ubuntu, RHEL, Rocky Linux, AlmaLinux, SUSE, openSUSE, Alpine |
-| 언어별 패키지 | Python, npm, Ruby(RubyGems), PHP(Composer), .NET(NuGet), Go와 Rust(실행 파일에 적힌 목록) |
+| 언어별 패키지 | Python, npm, Ruby(RubyGems), PHP(Composer), .NET(NuGet), Go와 Rust(실행 파일에 적힌 목록), Java(Maven: jar, war, ear와 그 안의 jar) |
 
 ## 안전 원칙
 
@@ -137,7 +137,7 @@ vuln-agent server add web1 192.0.2.10 --user scan --key ~/.ssh/scan
 vuln-agent server test web1
 
 # 점검. 스냅숏을 새로 수집해 판정합니다. 이름을 생략하면 모든 서버를 점검합니다.
-# 설치된 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
+# 설치된 배포판 패키지와 Python, npm, Ruby, PHP, .NET, Go, Rust, Java 라이브러리를 OSV 자료와 대조합니다. 배포판 지원: Debian,
 # Ubuntu, RHEL, Rocky Linux, AlmaLinux, SLES, openSUSE, Alpine. 배포판 밖 저장소의 패키지,
 # /opt와 /usr/local의 프로그램, 컨테이너는 대조하지 않고 "Not checked"에 보입니다.
 vuln-agent scan web1
@@ -221,6 +221,8 @@ OSV에 없는 소프트웨어는 [NVD](https://nvd.nist.gov)의 기록으로 대
 접속할 때는 저장한 호스트 키와 등록한 키만 씁니다. 비밀번호, ssh-agent, `~/.ssh/config`는 쓰지 않습니다. 접속은 10초, 운영체제 읽기는 10초 안에 끝나지 않으면 `확인 불가 (시간 초과)`로 보고합니다.
 
 점검 계정은 일반 계정이므로 다른 사용자의 홈처럼 읽을 수 없는 디렉터리가 있습니다. 라이브러리 탐색은 그런 디렉터리를 `확인 불가 (permission denied)`로 보여 주고, 점검 계정이 읽을 수 없어 그 안의 라이브러리를 점검하지 못했다는 이유를 함께 적습니다. 그래서 취약점이 없어도 서버 상태가 `확인 불가`일 수 있습니다. 탐색은 `nice`, `ionice`로 낮은 우선순위로 돌고 5분에 끊기며, 그때까지 못 본 위치도 `확인 불가`로 보입니다.
+
+Java 라이브러리는 jar, war, ear 파일의 이름 목록과 그 안의 `pom.properties`를 서버의 `unzip`으로 읽어서 찾습니다. 압축은 풀지 않습니다. 서버에 `unzip`이 없으면 Java 파일이 몇 개인지와 함께 `확인 불가`로 보이니, 점검하려면 `unzip` 패키지를 설치하세요. Spring Boot jar 안에 든 jar의 groupId는 그 jar에 적힌 것을 씁니다. 적혀 있지 않으면 OSV 자료에서 같은 artifactId를 찾아 대조하고, 후보가 여럿이면 후보 이름과 함께 `확인 불가`로 보입니다.
 
 ### 사용자
 

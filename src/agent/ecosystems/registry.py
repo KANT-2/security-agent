@@ -24,6 +24,7 @@ ECOSYSTEMS: dict[str, Ecosystem] = {
         LanguageEcosystem("NuGet"),
         LanguageEcosystem("Go"),
         LanguageEcosystem("crates.io"),
+        LanguageEcosystem("Maven"),
     )
 }
 
