@@ -28,21 +28,24 @@ BINARY_PACKAGE = "BINARY_PACKAGE"
 # Debian, Ubuntu, SUSE and Alpine findings name the source package, as OSV does. The commands find
 # the installed packages built from it, so the administrator need not. A value the commands cannot
 # hold is never replaced with a placeholder in them: BINARY_PACKAGE is a plain word, so a command
-# copied as it is fails instead of reading or writing a file as `<name>` would.
+# copied as it is fails instead of reading or writing a file as `<name>` would. Every deb but a
+# removed one that left its settings counts as installed, as it does for the collector.
 _DPKG_BINARIES = (
     "dpkg-query -W -f='${{db:Status-Status}} ${{binary:Package}} ${{source:Package}}\\n'"
-    ' | awk \'$1 == "installed" && $3 == "{package}" {{print $2}}\''
+    ' | awk \'$1 != "config-files" && $3 == "{package}" {{print $2}}\''
 )
 # Kernel images are signed, and what brings the next kernel is a metapackage: both are built from
 # sources of their own. linux-signed-amd64 on Debian, and linux-signed and linux-meta on Ubuntu, are
-# linux; linux-meta-aws is linux-aws (#237).
+# linux; linux-meta-aws is linux-aws (#237). So are the NVIDIA modules Ubuntu builds for each kernel,
+# from linux-restricted-modules: without them the new kernel starts without the GPU driver.
 _KERNEL_SOURCE = (
-    ' sub(/^linux-(signed|meta)/, "linux", source); sub(/-(amd64|arm64|i386)$/, "", source)}}'
+    ' sub(/^linux-(signed|meta|restricted-modules)/, "linux", source);'
+    ' sub(/-(amd64|arm64|i386)$/, "", source)}}'
 )
 _DPKG_KERNELS = (
     "dpkg-query -W -f='${{db:Status-Status}} ${{binary:Package}} ${{source:Package}}\\n'"
     f" | awk '{{{{source = $3;{_KERNEL_SOURCE}"
-    ' $1 == "installed" && source == "{package}" {{print $2}}\''
+    ' $1 != "config-files" && source == "{package}" {{print $2}}\''
 )
 # SUSE builds its kernels from .nosrc.rpm sources (#236).
 _RPM_BINARIES = (
@@ -75,7 +78,7 @@ _APT = PackageManager(
         (
             "dpkg-query -W"
             " -f='${{db:Status-Status}} ${{binary:Package}} ${{Version}} ${{source:Package}}\\n'"
-            ' | awk \'$1 == "installed" && $4 == "{package}" {{print $2, $3, $4}}\''
+            ' | awk \'$1 != "config-files" && $4 == "{package}" {{print $2, $3, $4}}\''
         ),
     ),
     rollback=("sudo apt-get install --allow-downgrades BINARY_PACKAGE={previous}",),
@@ -108,7 +111,7 @@ _APT_KERNEL = replace(
             "dpkg-query -W"
             " -f='${{db:Status-Status}} ${{binary:Package}} ${{Version}} ${{source:Package}}\\n'"
             f" | awk '{{{{source = $4;{_KERNEL_SOURCE}"
-            ' $1 == "installed" && source == "{package}" {{print $2, $3, $4}}\''
+            ' $1 != "config-files" && source == "{package}" {{print $2, $3, $4}}\''
         ),
     ),
     remove=(_on_found(_DPKG_KERNELS, "sudo apt-get purge"),),

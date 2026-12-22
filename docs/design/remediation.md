@@ -46,7 +46,7 @@
 
 | `Restart` | 언제 |
 |---|---|
-| `REBOOT` | 커널 패키지. Debian·Ubuntu의 `linux`, `linux-signed*`, `linux-aws*`, `linux-azure*`, `linux-gcp*`, `linux-hwe*`, `linux-oem*`, `linux-lowlatency*`, `linux-raspi*`, `linux-oracle*`, `linux-ibm*`, `linux-gke*`, `linux-nvidia*`, `linux-kvm*`, `linux-6.1` 같은 버전이 붙은 이름, `linux-image-*`. Red Hat·SUSE의 `kernel`, `kernel-*`(`kernel-firmware*`, `kernel-livepatch*` 제외). Alpine의 `linux-lts`, `linux-virt`, `linux-edge`, `linux-stable`, `linux-rpi*` |
+| `REBOOT` | 커널 패키지. Debian·Ubuntu의 `linux`, `linux-signed*`, `linux-aws*`, `linux-azure*`, `linux-gcp*`, `linux-hwe*`, `linux-oem*`, `linux-lowlatency*`, `linux-raspi*`, `linux-oracle*`, `linux-ibm*`, `linux-gke*`, `linux-nvidia*`, `linux-kvm*`, `linux-vmware*`, `linux-realtime*`, `linux-6.1` 같은 버전이 붙은 이름, `linux-image-*`. Red Hat·SUSE의 `kernel`, `kernel-*`(`kernel-firmware*`, `kernel-livepatch*` 제외). Alpine의 `linux-lts`, `linux-virt`, `linux-edge`, `linux-stable`, `linux-rpi*` |
 | `SERVICES` | 표에 있는 서버 프로그램(`openssh-server` → `ssh`, `sshd` 등) |
 | `LIBRARY_USERS` | 공유 라이브러리(`openssl`, `libc6` 등). 쓰는 서비스를 다시 시작하라고 안내한다 |
 | `APPLICATION` | 언어별 패키지. 그 위치의 애플리케이션 |
@@ -178,8 +178,8 @@ Debian·Ubuntu, SUSE, Alpine의 발견은 OSV처럼 소스 패키지 이름이�
 
 - Go와 crates.io의 패키지는 프로그램 안에 들어 있어 서버에서 따로 올릴 수 없다. 지시서에는 프로그램의 위치와 함께, 프로그램의 새 버전을 설치하거나 고친 버전으로 다시 빌드하라는 안내를 넣는다 (2026-12-22).
 - RubyGems, Packagist, NuGet(2026-12-20에 대조를 더함)과 Maven(2026-12-22에 대조를 더함)은 아직 명령이 없다. Maven은 jar를 바꾸는 패키지 관리자가 서버에 없어서 명령을 만들 수 없다. 대신 위치(`Installed at /srv/shop/shop.jar!/BOOT-INF/lib/log4j-core-2.14.1.jar.`)를 안내에 넣어 어느 jar를 바꿔야 하는지 보인다. 명령이 없는 생태계에도 위치를 보인다 **(제안)**. 지시서에는 위치와, 설치한 방법대로 고친 버전으로 올리라는 안내(`No commands are known for …`)가 들어간다. 모의 실행을 켜도 이미지가 없어 `확인 불가 (no test image for …)`다.
-- 소스로 찾은 패키지는 `packages=$(…); sudo zypper update ${packages:?none is installed}`처럼 넘긴다. 이름 없는 `zypper update`와 `apk upgrade`는 서버 전체를 올리므로, 찾은 것이 없으면 셸이 명령을 시작하지 않고 실패로 끝낸다. 설정만 남은 Debian 패키지(`rc`)는 설치된 것으로 치지 않는다 (#236, 2026-12-22).
-- 커널은 이미지와 새 커널을 데려오는 패키지의 소스가 다르다. Debian·Ubuntu에서는 `linux-signed-amd64`, `linux-signed`, `linux-meta`도 `linux`로 보고(`linux-meta-aws`는 `linux-aws`) 함께 올린다. 새 커널은 옛 커널 옆에 설치되며, `linux-image-amd64`나 `linux-generic` 같은 패키지가 없는 서버에는 새 커널이 저절로 오지 않는다는 안내를 넣는다. SUSE 커널의 소스는 `.nosrc.rpm`으로 끝난다 (#236, #237, 2026-12-22).
+- 소스로 찾은 패키지는 `packages=$(…); sudo zypper update ${packages:?none is installed}`처럼 넘긴다. 이름 없는 `zypper update`와 `apk upgrade`는 서버 전체를 올리므로, 찾은 것이 없으면 셸이 명령을 시작하지 않고 실패로 끝낸다. 설정만 남은 Debian 패키지(`rc`)는 설치된 것으로 치지 않는다 (#236, 2026-12-22). 설치가 끝나지 않은 패키지(`half-configured` 등)는 수집기와 같이 설치된 것으로 본다.
+- 커널은 이미지와 새 커널을 데려오는 패키지의 소스가 다르다. Debian·Ubuntu에서는 `linux-signed-amd64`, `linux-signed`, `linux-meta`도 `linux`로 보고(`linux-meta-aws`는 `linux-aws`) 함께 올린다. Ubuntu가 커널마다 만드는 NVIDIA 모듈(`linux-restricted-modules`)도 같다. 빠지면 새 커널로 켰을 때 GPU 드라이버가 없다. 새 커널은 옛 커널 옆에 설치되며, `linux-image-amd64`나 `linux-generic` 같은 패키지가 없는 서버에는 새 커널이 저절로 오지 않는다는 안내를 넣는다. SUSE 커널의 소스는 `.nosrc.rpm`으로 끝난다 (#236, #237, 2026-12-22).
 - 어느 명령도 `-y`를 붙이지 않는다. 관리자가 함께 바뀌는 패키지를 보고 고른다.
 - 소스 이름과 origin은 정규식이 아니라 `awk`의 칸 비교로 찾는다. `libstdc++`의 `+`가 정규식 문자로 읽히지 않게 하기 위해서다.
 - 되돌리기의 `BINARY_PACKAGE`는 확인 명령이 보여 주는 패키지마다 바꿔 쓴다. 셸 문법이 아닌 낱말이라, 그대로 복사해 실행해도 파일을 읽거나 만들지 않고 패키지를 찾지 못해 끝난다.

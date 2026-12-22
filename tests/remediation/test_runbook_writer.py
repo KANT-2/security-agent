@@ -78,10 +78,10 @@ def _runbook(*found, advisory="CVE-2024-0001", simulation=None):
             (
                 "packages=$(dpkg-query -W"
                 " -f='${db:Status-Status} ${binary:Package} ${source:Package}\\n'"
-                ' | awk \'$1 == "installed" && $3 == "openssl" {print $2}\');'
+                ' | awk \'$1 != "config-files" && $3 == "openssl" {print $2}\');'
                 " sudo apt-get install --only-upgrade ${packages:?none is installed}"
             ),
-            'awk \'$1 == "installed" && $4 == "openssl" {print $2, $3, $4}\'',
+            'awk \'$1 != "config-files" && $4 == "openssl" {print $2, $3, $4}\'',
             "sudo apt-get install --allow-downgrades BINARY_PACKAGE=3.0.11-1~deb12u2",
         ),
         (
