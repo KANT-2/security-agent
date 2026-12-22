@@ -8,6 +8,7 @@ import asyncssh
 from agent.access.command_output import CommandOutput
 from agent.access.command_result import CommandResult
 from agent.access.read_command import ReadCommand
+from agent.access.registered_host_key import RegisteredHostKey
 from agent.results import UnknownError, UnknownReason
 from agent.servers import Server
 
@@ -129,8 +130,10 @@ class SshSession:
                     server.address,
                     server.port,
                     username=server.user,
-                    # Only the stored host key is trusted.
-                    known_hosts=([host_key], [], []),
+                    # Only the stored host key is trusted. No other key is known: these empty
+                    # lists also keep asyncssh from reading ~/.ssh/known_hosts.
+                    client_factory=lambda: RegisteredHostKey(host_key),
+                    known_hosts=([], [], []),
                     server_host_key_algs=algorithms,
                     x509_trusted_certs=None,
                     client_keys=client_keys,

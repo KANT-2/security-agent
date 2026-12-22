@@ -52,7 +52,7 @@
 
 남는 일은 그 모델이 그 강도를 지원하는지 보는 것이다. `ModelProvider.effort_settings()`가 한다.
 
-- `HostedProvider`: 모델 프로필(`model.profile["reasoning_effort_levels"]`)에 그 강도가 있을 때만 보낸다. 프로필이 비어 있는 모델(예: `claude-haiku-5-5`, `gpt-4.1`)과 일부 단계만 있는 모델(예: `gemini-3-pro-preview`는 `low`, `high`만)은 없는 단계를 보내지 않는다.
+- `HostedProvider`: 모델 프로필(`model.profile["reasoning_effort_levels"]`)에 그 강도가 있을 때만 보낸다. 프로필에 강도가 없는 모델(예: `gpt-4.1`)과 일부 단계만 있는 모델(예: `gemini-3-pro-preview`는 `low`, `high`만)은 없는 단계를 보내지 않는다.
 - `OpenAICompatibleProvider`: vLLM, Ollama 같은 서버는 이 옵션을 모를 수 있다. `OPENAI_COMPATIBLE_REASONING_EFFORT=true`일 때만 보낸다.
 - 새 제공사는 기본 구현(`{}`)을 그대로 두면 강도 없이 불린다.
 

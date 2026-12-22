@@ -70,11 +70,28 @@ def test_server_with_another_host_key_is_not_logged_in_to(lab):
     assert lab.attempts == [] and lab.commands == []
 
 
-def test_host_key_of_another_type_is_a_mismatch(lab):
+@pytest.mark.parametrize("algorithm", ["ecdsa-sha2-nistp256", "ssh-rsa"])
+def test_host_key_of_another_type_is_a_mismatch(lab, algorithm):
     """A server that no longer has a key of the stored type is refused the same way (SRV-02)."""
-    other = _public(asyncssh.generate_private_key("ecdsa-sha2-nistp256"))
+    other = _public(asyncssh.generate_private_key(algorithm))
     unknown = lab.run(lambda server: _failure(replace(server, host_key=other)))
     assert unknown.reason is UnknownReason.HOST_KEY_MISMATCH
+    assert lab.attempts == []
+
+
+def test_a_key_the_account_knows_is_not_trusted(lab, monkeypatch, tmp_path):
+    """Only the registered key counts, not ~/.ssh/known_hosts of the account that runs this."""
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path))
+    other = _public(asyncssh.generate_private_key("ssh-ed25519"))
+
+    async def body(server):
+        (tmp_path / ".ssh").mkdir()
+        known = f"[{server.address}]:{server.port} {server.host_key}\n"
+        (tmp_path / ".ssh/known_hosts").write_text(known)
+        return await _failure(replace(server, host_key=other))
+
+    assert lab.run(body).reason is UnknownReason.HOST_KEY_MISMATCH
     assert lab.attempts == []
 
 

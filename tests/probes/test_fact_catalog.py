@@ -177,7 +177,10 @@ def test_attributes_and_service_states_are_kept_in_their_shapes(catalog):
     ]
     for spec in specs:
         catalog.add(spec)
-    assert catalog.all() == sorted(specs, key=lambda spec: spec.name)
+    # Whether "ssh.kind" or "sshd.max_auth_tries" comes first is up to the database's collation.
+    assert sorted(catalog.all(), key=lambda spec: spec.name) == sorted(
+        specs, key=lambda spec: spec.name
+    )
 
 
 def test_attributes_of_secret_files_can_be_read(catalog):

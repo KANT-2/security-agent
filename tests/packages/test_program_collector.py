@@ -17,6 +17,7 @@ import pytest
 from agent.access import CommandResult, OperatingSystem, RootReader, SshSession, Target, commands
 from agent.packages import COLLECTORS, Package
 from agent.results import Unknown, UnknownReason
+from agent.servers import Server
 
 DEBIAN = OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64")
 LABEL = "Go and Rust packages"
@@ -288,8 +289,9 @@ def test_a_program_with_a_misleading_name_is_unknown(openssh, tmp_path):
 def test_places_not_searched_in_time_are_reported():
     session = create_autospec(SshSession, instance=True)
     session.run.return_value = CommandResult(124, "#searched\t/srv\n", "")
-    server = create_autospec(Target, instance=True)
-    server.session, server.server.library_roots = session, ("/srv", "/home")
-    inventory = asyncio.run(COLLECTORS["programs"].collect(server, DEBIAN))
+    roots = ("/srv", "/home")
+    server = Server("web1", "web1.internal", "scan", "/keys/scan", "ssh-ed25519 AAAA", 22, roots)
+    target = Target(server, session, create_autospec(RootReader, instance=True))
+    inventory = asyncio.run(COLLECTORS["programs"].collect(target, DEBIAN))
     detail = "not searched within 5 minutes"
     assert inventory.unknowns == (Unknown(f"{LABEL} in /home", UnknownReason.INCOMPLETE, detail),)
