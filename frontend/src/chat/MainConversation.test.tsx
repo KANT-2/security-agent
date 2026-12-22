@@ -44,6 +44,7 @@ const FOUND = {
         not_covered: [],
         nvd_checked: [],
         only_checks: false,
+        suppressed: [],
       },
     ],
     failure: '',

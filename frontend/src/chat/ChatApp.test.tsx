@@ -404,6 +404,7 @@ const REPORT = {
   not_covered: [{ subject: '/opt/app/bin/app', reason: 'not covered', detail: 'installed outside a package manager' }],
   nvd_checked: [],
   only_checks: false,
+  suppressed: [],
 }
 
 it('shows the verdicts code made under the answer, whatever the model wrote (AGT-03)', async () => {

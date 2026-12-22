@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 
+from agent.results import SuppressedResult
 from agent.scan.suppression import Suppression
 from agent.scan.suppression_target import SuppressionTarget
 from agent.servers import ServerError
@@ -134,6 +135,23 @@ class SuppressionStore:
                 f"v.revoked_at IS NULL AND s.expires_at > coalesce(%s, clock_timestamp()) AND {_COVERS}",
                 (at, server),
             )
+
+    def notes_for(self, server: str) -> list[SuppressedResult]:
+        """What is suppressed on a server now, for its reports: until when, why and by whom.
+
+        Of several suppressions of one result, the one that ends last.
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT ON (s.target_kind, s.target)"
+                " s.target_kind, s.target, s.expires_at, s.reason, u.login"
+                " FROM suppressions s JOIN users u ON u.id = s.created_by"
+                " LEFT JOIN suppression_revocations v ON v.suppression_id = s.id"
+                f" WHERE v.revoked_at IS NULL AND s.expires_at > clock_timestamp() AND {_COVERS}"
+                " ORDER BY s.target_kind, s.target, s.expires_at DESC, s.id DESC",
+                (server,),
+            ).fetchall()
+        return [SuppressedResult(*row) for row in rows]
 
     def for_server(self, server: str) -> list[Suppression]:
         """Every suppression made for a server as it is registered now, ended ones included.

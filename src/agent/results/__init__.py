@@ -17,6 +17,7 @@ from agent.results.formatting import format_report
 from agent.results.plain_text import is_plain, one_line
 from agent.results.server_report import ServerReport
 from agent.results.status import Status
+from agent.results.suppressed_result import SuppressedResult
 from agent.results.unknown import Unknown
 from agent.results.unknown_error import UnknownError
 from agent.results.unknown_reason import UnknownReason
@@ -28,6 +29,7 @@ __all__ = [
     "FixStatus",
     "ServerReport",
     "Status",
+    "SuppressedResult",
     "Unknown",
     "UnknownError",
     "UnknownReason",

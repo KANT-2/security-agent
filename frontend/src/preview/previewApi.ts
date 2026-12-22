@@ -212,6 +212,7 @@ function report(server: string, checks: [string, number, string, string?][], unk
     not_covered: [],
     nvd_checked: [],
     only_checks: false,
+    suppressed: [],
   }
 }
 
@@ -273,7 +274,33 @@ const conversations = new Map<string, PreviewConversation>([
             ['tool', 'scan_server'],
             ['text', 'db1의 최신 스냅숏에서 `PermitRootLogin`이 `yes`라서 **취약**입니다. root로 바로 로그인할 수 있으니 `no`나 `prohibit-password`로 바꾸기를 권합니다.'],
           ),
-          reports: [report('db1', [['sshd_root_login', 1, 'vulnerable'], ['sshd_password_auth', 1, 'ok']])],
+          reports: [
+            {
+              ...report('db1', [['sshd_root_login', 1, 'vulnerable'], ['sshd_password_auth', 1, 'ok']]),
+              findings: [
+                {
+                  server: 'db1',
+                  advisory_id: 'CVE-2024-6387',
+                  ecosystem: 'Debian:12',
+                  package: 'openssh',
+                  version: '1:9.2p1-2+deb12u2',
+                  fix: 'available',
+                  fixed_version: '1:9.2p1-2+deb12u3',
+                  location: null,
+                  malicious: false,
+                },
+              ],
+              suppressed: [
+                {
+                  kind: 'advisory',
+                  target: 'CVE-2024-6387',
+                  until: new Date(Date.now() + 27 * DAY).toISOString(),
+                  reason: '외부에서 접속할 수 없는 서버이고, 다음 점검일에 업데이트합니다.',
+                  suppressed_by: 'admin',
+                },
+              ],
+            },
+          ],
         },
       ],
     },

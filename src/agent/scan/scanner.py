@@ -10,6 +10,7 @@ from agent.checks import Check, CheckLanguage, CheckTrial
 from agent.packages import Inventory
 from agent.results import CheckResult, ServerReport, Status, Unknown, UnknownReason
 from agent.scan.evaluator import Evaluator
+from agent.scan.suppression_store import SuppressionStore
 from agent.servers import Server, ServerStore
 from agent.snapshots import (
     Collector,
@@ -31,6 +32,10 @@ class Scanner:
     Each server stands alone: whatever its data does to the code that reads, keeps or judges it, the
     others still get their reports, and it is unknown with the type of the error (SEC-06, OPS-01).
     Only a database that cannot be reached ends the scan, as then nothing can be kept.
+
+    With suppressions, the reports people ask for (`scan`, `check_report`) tell what administrators
+    suppressed on the server (AGT-04). Those of `refresh` and `reevaluate` do not: scheduled scans
+    save every result, and leave the suppressed ones out of the alert themselves.
     """
 
     def __init__(
@@ -40,12 +45,14 @@ class Scanner:
         snapshots: SnapshotStore,
         updater: AdvisoryUpdater,
         evaluator: Evaluator,
+        suppressions: SuppressionStore | None = None,
     ) -> None:
         self.servers = servers
         self.collector = collector
         self.snapshots = snapshots
         self.updater = updater
         self.evaluator = evaluator
+        self.suppressions = suppressions
 
     @property
     def language(self) -> CheckLanguage:
@@ -61,7 +68,8 @@ class Scanner:
         collected = await asyncio.gather(
             *(self._collected(server, scheduled=scheduled) for server in servers)
         )
-        return await self._evaluate([self._kept(snapshot) for snapshot in collected])
+        reports = await self._evaluate([self._kept(snapshot) for snapshot in collected])
+        return [self._with_suppressed(report) for report in reports]
 
     async def refresh(self, names: Iterable[str]) -> list[ServerReport]:
         """Report on each server, collecting again only where the snapshot is no longer trusted.
@@ -128,12 +136,21 @@ class Scanner:
         if snapshot is None:
             result = _never_collected(check, server.name)
             return ServerReport(server.name, check_results=(result,), only_checks=True)
-        return ServerReport(
+        report = ServerReport(
             server.name,
             check_results=(self.evaluator.run_if_found(check, snapshot),),
             collected_at=snapshot.collected_at,
             only_checks=True,
         )
+        return self._with_suppressed(report)
+
+    def _with_suppressed(self, report: ServerReport) -> ServerReport:
+        """Add which of the report's results are suppressed. No verdict changes (AGT-04)."""
+        if self.suppressions is None or report.status is not Status.VULNERABLE:
+            return report
+        results = (*report.findings, *report.check_results)
+        notes = self.suppressions.notes_for(report.server)
+        return replace(report, suppressed=tuple(n for n in notes if any(map(n.covers, results))))
 
     async def _trusted_or_new(self, server: Server) -> Snapshot:
         latest = self.snapshots.latest(server.name)

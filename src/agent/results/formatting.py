@@ -7,6 +7,7 @@ from agent.results.fix_status import FixStatus
 from agent.results.plain_text import one_line
 from agent.results.server_report import ServerReport
 from agent.results.status import Status
+from agent.results.suppressed_result import SuppressedResult
 from agent.results.unknown import Unknown
 
 # What NVD's findings say besides OSV's (#108).
@@ -15,6 +16,7 @@ NOT_IN_REPOSITORY = "which the repository may not have yet"
 NO_RANGE = "NVD gives no version range, so every version is taken as affected"
 # In place of a status, when a check was run by itself.
 ONLY_CHECKS = "only this check was run, so this is not a verdict on the server"
+SUPPRESSED = "Suppressed by an administrator, still vulnerable:"
 
 
 def format_report(report: ServerReport) -> str:
@@ -24,7 +26,8 @@ def format_report(report: ServerReport) -> str:
     then the software nothing here can check (CHK-07). Show when the snapshot was collected, and
     the version of each check. Each line stays one line, whatever a server named its files (SEC-06).
     Packages matched against NVD get one note on what NVD misses (#108). A check run by itself is
-    not told as the status of the server (CHK-04).
+    not told as the status of the server (CHK-04). What an administrator suppressed is listed
+    apart from the rest, and counts for the status all the same (AGT-04).
     """
     if report.collected_at is None:
         taken = "no snapshot"
@@ -32,8 +35,9 @@ def format_report(report: ServerReport) -> str:
         taken = f"snapshot taken {report.collected_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
     status = ONLY_CHECKS if report.only_checks else report.status
     lines = [f"{report.server}: {status} ({taken})"]
-    malicious = [finding for finding in report.findings if finding.malicious]
-    vulnerable = [finding for finding in report.findings if not finding.malicious]
+    shown = [finding for finding in report.findings if not _is_suppressed(finding, report)]
+    malicious = [finding for finding in shown if finding.malicious]
+    vulnerable = [finding for finding in shown if not finding.malicious]
     if malicious:
         lines += ["", "Malicious packages:"]
         lines += [f"  {_package(group[0])}: {_ids(group)}" for group in _by_package(malicious)]
@@ -42,7 +46,11 @@ def format_report(report: ServerReport) -> str:
         for group in _by_package(vulnerable):
             lines.append(f"  {_package(group[0])}")
             lines += [f"    {fix}: {_ids(findings)}" for fix, findings in _by_fix(group)]
-    known = [result for result in report.check_results if result.status is not Status.UNKNOWN]
+    known = [
+        result
+        for result in report.check_results
+        if result.status is not Status.UNKNOWN and not _is_suppressed(result, report)
+    ]
     if known:
         lines += ["", "Checks:"]
         lines += [f"  {_check(result)}: {_verdict(result)}" for result in _sorted(known)]
@@ -55,6 +63,13 @@ def format_report(report: ServerReport) -> str:
     if unknowns:
         lines += ["", "Could not check:"]
         lines += [f"  {line}" for line in unknowns]
+    hidden = [(each, _covered(each, report)) for each in report.suppressed]
+    if any(covered for _, covered in hidden):
+        lines += ["", SUPPRESSED]
+        for suppressed, covered in hidden:
+            if covered:
+                lines.append(f"  {_suppression(suppressed)}")
+                lines += [f"    {line}" for line in covered]
     if report.nvd_checked:
         lines += ["", f"Checked against NVD: {', '.join(report.nvd_checked)}"]
         lines.append(f"  {NVD_NOTE}")
@@ -62,6 +77,27 @@ def format_report(report: ServerReport) -> str:
         lines += ["", "Not checked:"]
         lines += [f"  {_not_covered(item)}" for item in report.not_covered]
     return "\n".join(one_line(line) for line in lines)
+
+
+def _is_suppressed(result: Finding | CheckResult, report: ServerReport) -> bool:
+    return any(suppressed.covers(result) for suppressed in report.suppressed)
+
+
+def _suppression(suppressed: SuppressedResult) -> str:
+    until = f"until {suppressed.until.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    by = f", by {suppressed.suppressed_by}" if suppressed.suppressed_by else ""
+    reason = f": {suppressed.reason}" if suppressed.reason else ""
+    return f"{suppressed.kind} {suppressed.target} ({until}{by}){reason}"
+
+
+def _covered(suppressed: SuppressedResult, report: ServerReport) -> list[str]:
+    """What a suppression hides, a line for each package or check."""
+    lines = []
+    for group in _by_package([f for f in report.findings if suppressed.covers(f)]):
+        mark = "malicious" if group[0].malicious else _by_fix(group)[0][0]
+        lines.append(f"{_package(group[0])}: {mark}")
+    checks = [result for result in report.check_results if suppressed.covers(result)]
+    return lines + [f"{_check(result)}: {_verdict(result)}" for result in _sorted(checks)]
 
 
 def _by_package(findings: list[Finding]) -> list[list[Finding]]:
