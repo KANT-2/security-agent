@@ -140,8 +140,14 @@ def test_a_summary_that_calls_safe_what_the_results_did_not_is_left_out(
     assert (summary.text, summary.note) == ("", SAFETY_CLAIM)
 
 
-def test_a_summary_may_say_what_makes_a_server_safe(summarizer, add_model):
-    text = "Upgrade openssh-server on 2 servers. Once a new scan shows it fixed, they are safe."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Upgrade openssh-server on 2 servers. Once a new scan shows it fixed, they are safe.",
+        "서버 2대에 취약점이 있고, 지금 고칠 수 있는 취약점은 없습니다.",
+    ],
+)
+def test_a_summary_may_speak_of_fixes(summarizer, add_model, text):
     add_model("a", answer(text))
     assert asyncio.run(summarizer("a:m1").summarize(REPORTS)).text == text
 

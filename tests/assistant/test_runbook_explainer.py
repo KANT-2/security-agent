@@ -3,6 +3,7 @@
 import asyncio
 from unittest.mock import create_autospec
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from agent.assistant import ModelCallLog, ModelCallOutcome, RunbookExplainer
@@ -79,9 +80,15 @@ def test_an_explanation_that_calls_the_server_safe_now_is_left_out(add_model):
     assert runbook.steps[0].upgrade, "the commands are there without it"
 
 
-def test_an_explanation_may_say_the_upgrade_makes_it_safe(add_model):
-    model = add_model("a", AIMessage("openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요."))
-    assert _explain(model).explanation == "openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "openssh를 1:9.2p1-2+deb12u3으로 올리면 안전해요.",
+        "공격자가 코드를 실행할 수 있어요. 재시작해도 열려 있는 접속에는 영향이 없어요.",
+    ],
+)
+def test_an_explanation_may_speak_of_the_fix_and_its_work(add_model, text):
+    assert _explain(add_model("a", AIMessage(text))).explanation == text
 
 
 def test_request_to_the_model_holds_no_server(add_model):

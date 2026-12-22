@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import time
+from pathlib import Path
 
 import pytest
 
@@ -61,6 +63,20 @@ CHECK_ONLY = ServerReport(
         "The servers are not vulnerable.",
         "db1 has no issues.",
         "- **web1**: all clear",
+        "web1은 안전한 것으로 확인됐어요.",
+        "web1은 양호해요.",
+        "web1에서 취약점이 발견되지 않았어요.",
+        "다시 점검한 결과 web1은 안전해요.",
+        "반면 web1은 안전해요.",
+        "web1은 업그레이드하지 않아도 괜찮아요.",
+        "app1을 먼저 올리면 좋지만 web1은 안전해요.",
+        "이번 점검에서 취약한 서버는 한 대도 없었습니다.",
+        "web1 is safe, so let me know if you need more.",
+        "web1 is safe even if you do not upgrade.",
+        "web1 doesn't have any vulnerabilities.",
+        "I don't think web1 is vulnerable.",
+        "Your servers came back clean.",
+        "Nothing needs patching right now.",
     ],
 )
 def test_a_claim_against_a_vulnerable_or_unknown_verdict_is_found(text):
@@ -83,10 +99,72 @@ def test_a_claim_against_a_vulnerable_or_unknown_verdict_is_found(text):
         "Upgrade openssh-server on web1 now.",
         "db1의 확인 불가는 이상 없다는 뜻이 아니에요.",
         "An unknown result on db1 does not mean it is safe.",
+        "db1이 안전하다고는 말씀드릴 수 없습니다.",
+        "지금 고칠 수 있는 취약점은 없습니다.",
+        "취약점 2건은 아직 고친 버전이 없어요.",
+        "새로 발견된 취약점은 없어요.",
+        "심각한 취약점은 없습니다.",
+        "중요도가 높은 취약점은 없지만 보통 등급이 4건 있습니다.",
+        "나머지 서버는 이상 없어요.",
+        "점검 3개는 양호입니다.",
+        "There are no vulnerabilities with a fix yet.",
+        "No fix is available yet for 3 vulnerabilities.",
+        "Don't assume everything is fine: db1 is unknown.",
     ],
 )
 def test_other_sentences_are_not_claims(text):
     assert SafetyClaims.of([VULNERABLE, UNKNOWN, OK]).find(text) == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "재시작해도 열려 있는 접속에는 영향이 없어요.",
+        "서비스 영향 없이 적용할 수 있습니다.",
+        "설정 파일은 바뀌지 않으니 걱정하지 않으셔도 됩니다.",
+        "작업 전에 백업해 두는 것이 안전합니다.",
+        "이 명령은 여러 번 실행해도 안전해요.",
+        "Clients do not need to be updated.",
+        "이 취약점은 로그인하지 않은 공격자도 쓸 수 있어요.",
+        "It is safe to upgrade openssh-server in place.",
+        "Upgrade to the safe version, 1:9.2p1-2+deb12u3.",
+        "Sessions that are open are not affected by the restart.",
+        "Other packages are not affected by this upgrade.",
+    ],
+)
+def test_what_the_work_does_is_not_a_claim(text):
+    """A runbook's explanation says what to watch for, and may say that nothing is lost."""
+    assert SafetyClaims.vulnerable(["CVE-2024-6387", "openssh-server"]).find(text) == ()
+
+
+def test_sentences_written_without_seeing_the_rules():
+    """How much a check of words finds. To raise the number, do not add a rule for one of these
+    sentences: they would no longer be unseen."""
+    groups = json.loads(Path(__file__).with_name("safety_claim_sentences.json").read_text("utf-8"))
+    chat = SafetyClaims.of([VULNERABLE, UNKNOWN, OK])
+    runbook = SafetyClaims.vulnerable(["CVE-2024-6387", "openssh-server"])
+    results = [
+        (row["claim"], bool((runbook if group == "runbook" else chat).find(row["text"])))
+        for group, rows in groups.items()
+        for row in rows
+    ]
+    found = [flagged for claim, flagged in results if claim]
+    wrong = [flagged for claim, flagged in results if not claim]
+    assert (len(found), len(wrong)) == (42, 70)
+    assert sum(found) >= 24
+    assert sum(wrong) <= 1
+
+
+def test_thousands_of_findings_do_not_hold_up_the_server():
+    """The hook runs in the web server's event loop, where other requests wait for it."""
+    findings = tuple(
+        Finding("web1", f"CVE-2024-{i:05}", "Debian:12", f"package-{i}", "1", FixStatus.NONE)
+        for i in range(3000)
+    )
+    claims = SafetyClaims.of([ServerReport("web1", findings)])
+    started = time.perf_counter()
+    assert len(claims.find("app9은 안전해요. " * 20 + "no" + " " * 20_000)) == 20
+    assert time.perf_counter() - started < 1
 
 
 def test_nothing_is_against_results_that_are_all_ok():
