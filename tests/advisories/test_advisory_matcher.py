@@ -488,7 +488,9 @@ def test_a_jar_whose_artifact_the_data_does_not_have_adds_nothing(matcher):
 
 
 def test_a_malicious_jar_known_by_its_name_is_found(osv, matcher):
-    load(osv, matcher, "Maven", osv.record("MAL-2026-5", "Maven", "io.evil:evil-logging"))
+    record = osv.record("MAL-2026-5", "Maven", "io.evil:evil-logging")
+    record["affected"][0]["versions"] = ["0.0.1"]
+    load(osv, matcher, "Maven", record)
     found = report(
         matcher,
         Package(
@@ -498,6 +500,37 @@ def test_a_malicious_jar_known_by_its_name_is_found(osv, matcher):
     assert [(f.advisory_id, f.package, f.malicious) for f in found.findings] == [
         ("MAL-2026-5", "io.evil:evil-logging", True)
     ]
+    # The record covers every version, but another library of the name is not called malicious.
+    found = report(matcher, Package("Maven", "evil-logging", "8.3.3"))
+    assert found.findings == ()
+    assert [unknown.subject for unknown in found.unknowns] == ["Maven evil-logging 8.3.3"]
+
+
+def test_a_company_jar_is_not_taken_for_a_package_of_the_same_name(osv, matcher):
+    """common-0.0.1-SNAPSHOT.jar is no release of the one package the data has as `common`. It may
+    still be it, so it is unknown where that package would be vulnerable, once for each version
+    (CHK-04, decided 2026-12-22)."""
+    record = osv.record("GHSA-1", "Maven", "io.dataease:common", "2.10.1")
+    record["affected"][0]["versions"] = ["2.9.0", "2.10.0"]
+    load(osv, matcher, "Maven", record)
+    places = [f"/srv/app{n}.jar!/BOOT-INF/lib/common-0.0.1-SNAPSHOT.jar" for n in range(2)]
+    own = [Package("Maven", "common", "0.0.1-SNAPSHOT", place) for place in places]
+    found = report(matcher, *own, Package("Maven", "common", "3.0-SNAPSHOT"))
+    assert found.findings == ()
+    assert found.unknowns == (
+        Unknown(
+            "Maven common 0.0.1-SNAPSHOT",
+            UnknownReason.INCOMPLETE,
+            "its groupId is not known: it may be io.dataease:common, which is vulnerable in this"
+            " version, or another library of the same name, as the data does not list this version"
+            f" as a release; found in {places[0]}, {places[1]}",
+        ),
+    )
+    # A listed release is the library, and a jar that tells its groupId needs no list.
+    assert report(matcher, Package("Maven", "common", "2.10.0")).unknowns == ()
+    for name, version in (("common", "2.10.0"), ("io.dataease:common", "0.0.1-SNAPSHOT")):
+        [finding] = report(matcher, Package("Maven", name, version)).findings
+        assert (finding.package, finding.version) == ("io.dataease:common", version)
 
 
 def test_maven_without_data_is_unknown_for_jars_known_by_name_too(osv, tmp_path):

@@ -40,8 +40,11 @@ class AdvisoryMatcher:
 
         A Maven package named by its artifactId alone is matched as the one package of the data
         with that artifactId. If several have it, it is unknown, and the unknown names them and
-        where the jar is; if none has, nothing is known against it (decided 2026-12-22). This is
-        the one place the matcher knows an ecosystem by name: only Maven's collector finds
+        where the jar is; if none has, nothing is known against it (decided 2026-12-22). A company's
+        own common-1.0-SNAPSHOT.jar must not be reported as someone else's vulnerable library, so
+        such a jar is a finding only if the data lists its version as a release of that package.
+        If it does not and the version would be affected, it is unknown (2026-12-22). This is the
+        one place the matcher knows an ecosystem by name: only Maven's collector finds
         packages whose full name the server does not tell, and the lookup needs the store.
         """
         findings: list[Finding] = []
@@ -53,6 +56,8 @@ class AdvisoryMatcher:
         artifacts: dict[str, list[str]] | None = None
         # Jars whose artifactId several packages have: their candidates and places.
         ambiguous: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
+        # Jars that may be a vulnerable package, or only share its artifactId, and their places.
+        doubtful: dict[tuple[str, str], list[str]] = defaultdict(list)
         for package in sorted(set(inventory.packages), key=_package_order):
             name = package.ecosystem
             if name not in missing and (absent := self._absent(name)):
@@ -66,7 +71,8 @@ class AdvisoryMatcher:
                 unknowns.append(Unknown(subject, UnknownReason.INCOMPLETE, detail))
                 continue
             ecosystem = get_ecosystem(name)
-            if name == _MAVEN and ":" not in package.name:
+            by_file_name = name == _MAVEN and ":" not in package.name
+            if by_file_name:
                 if artifacts is None:
                     artifacts = _by_artifact(self.store.package_names(_MAVEN))
                 candidates = artifacts.get(package.name, [])
@@ -81,14 +87,24 @@ class AdvisoryMatcher:
                 package = replace(package, name=candidates[0])
             advisories = self.store.find(name, ecosystem.normalize(package.name))
             try:
-                findings += _findings(server, package, ecosystem, advisories)
+                found = _findings(server, package, ecosystem, advisories)
             except ValueError:
                 subject = f"{name} {package.name} {package.version}"
                 detail = "the version cannot be compared"
                 unknowns.append(Unknown(subject, UnknownReason.INCOMPLETE, detail))
+                continue
+            if found and by_file_name and not _released(package.version, advisories):
+                places = doubtful[package.name, package.version]
+                if package.location:
+                    places.append(package.location)
+                continue
+            findings += found
         unknowns += [
             _ambiguous(artifact, version, candidates, places)
             for (artifact, version), (candidates, places) in ambiguous.items()
+        ]
+        unknowns += [
+            _doubtful(package, version, places) for (package, version), places in doubtful.items()
         ]
         unknowns += [
             Unknown(f"{name} packages", UnknownReason.NO_ADVISORY_DATA, detail)
@@ -168,6 +184,26 @@ def _ambiguous(artifact: str, version: str, candidates: list[str], places: list[
     )
     if places:
         detail += f"; found in {_shortened(places, _PLACES)}"
+    return Unknown(f"{_MAVEN} {artifact} {version}", UnknownReason.INCOMPLETE, detail)
+
+
+def _released(version: str, advisories: list[Advisory]) -> bool:
+    """Whether a record lists the version, letter for letter, as a release of its package."""
+    return any(
+        version in advisory.releases or version in advisory.versions for advisory in advisories
+    )
+
+
+def _doubtful(package: str, version: str, places: list[str]) -> Unknown:
+    """A jar with the artifactId of a vulnerable package, in a version the data does not list as a
+    release of it. One unknown for each version, which names where the jar was found."""
+    detail = (
+        f"its groupId is not known: it may be {package}, which is vulnerable in this version, or"
+        " another library of the same name, as the data does not list this version as a release"
+    )
+    if places:
+        detail += f"; found in {_shortened(places, _PLACES)}"
+    artifact = package.partition(":")[2]
     return Unknown(f"{_MAVEN} {artifact} {version}", UnknownReason.INCOMPLETE, detail)
 
 

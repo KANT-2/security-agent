@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from agent.advisories import Advisory, AdvisoryError, AffectedRange, OsvClient
+from agent.advisories import Advisory, AdvisoryError, AdvisoryStore, AffectedRange, OsvClient
 
 
 async def collect(iterator):
@@ -69,6 +69,18 @@ def test_versions_are_kept_only_without_comparable_ranges(osv):
     osv.add("PyPI", record)
     [advisory] = asyncio.run(collect(OsvClient(osv.transport).fetch_all("PyPI")))
     assert (advisory.ranges, advisory.versions) == ((), ("1.0", "1.1"))
+
+
+@pytest.mark.parametrize(("ecosystem", "kept"), [("Maven", ("1.0", "1.1")), ("PyPI", ())])
+def test_releases_are_kept_beside_the_ranges_for_maven_alone(osv, tmp_path, ecosystem, kept):
+    """They tell a library from a jar that only shares its name (VUL-04)."""
+    record = osv.record("GHSA-1", ecosystem, "pkg", "2.0")
+    record["affected"][0]["versions"] = ["1.0", "1.1"]
+    osv.add(ecosystem, record)
+    client, store = OsvClient(osv.transport), AdvisoryStore(tmp_path / "advisories.db")
+    asyncio.run(store.replace(ecosystem, client.fetch_all(ecosystem), datetime.now(UTC)))
+    [advisory] = store.find(ecosystem, "pkg")
+    assert (len(advisory.ranges), advisory.versions, advisory.releases) == (1, (), kept)
 
 
 def test_second_fix_does_not_reopen_a_range(osv):

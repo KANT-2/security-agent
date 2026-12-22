@@ -22,6 +22,9 @@ READ_BATCH = 500
 TIMEOUT = httpx.Timeout(60.0, connect=30.0)
 # Ranges of these types compare versions; GIT ranges name commits instead.
 _VERSION_RANGES = frozenset({"ECOSYSTEM", "SEMVER"})
+# Ecosystems whose affected releases are kept beside the ranges: only a jar can be known by its file
+# name alone, and they tell whether it is the library (Advisory.releases). They take much room.
+_RELEASES_KEPT = frozenset({"Maven"})
 
 
 class OsvClient:
@@ -166,17 +169,19 @@ def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
             if affected_range.get("type") in _VERSION_RANGES
             for interval in _intervals(affected_range.get("events", ()))
         )
+        listed = tuple(affected.get("versions", ()))
         yield Advisory(
             record_id,
             package["ecosystem"],
             package["name"],
             ranges,
-            () if ranges else tuple(affected.get("versions", ())),
+            () if ranges else listed,
             aliases,
             record.get("summary", ""),
             record_id.startswith("MAL-"),
             bool(record.get("withdrawn")),
             published_at(record.get("published")),
+            listed if package["ecosystem"] in _RELEASES_KEPT else (),
         )
 
 

@@ -256,7 +256,16 @@ def test_scan_reports_the_vulnerable_packages_of_a_server(app, run, capsys, lab,
     )
     osv.add("NuGet", osv.record("GHSA-5crp-9r3c-p9vr", "NuGet", "Newtonsoft.Json", "13.0.1"))
     log4j = "org.apache.logging.log4j:log4j-core"
-    osv.add("Maven", osv.record("GHSA-jfh8-c2jp-5v3q", "Maven", log4j, "2.15.0", "2.13.0"))
+    log4shell = osv.record("GHSA-jfh8-c2jp-5v3q", "Maven", log4j, "2.15.0", "2.13.0")
+    log4shell["affected"][0]["versions"] = [
+        "2.13.0",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+    ]
+    osv.add("Maven", log4shell)
     app.scanner.updater.client = OsvClient(osv.transport)
     with lab.serving() as server:
         app.register(server)

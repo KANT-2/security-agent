@@ -247,6 +247,8 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
         "malicious": advisory.malicious,
         "published": advisory.published.isoformat() if advisory.published else None,
     }
+    if advisory.releases:
+        data["releases"] = list(advisory.releases)
     package = get_ecosystem(advisory.ecosystem).normalize(advisory.package)
     return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
 
@@ -263,6 +265,7 @@ def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advis
         fields["summary"],
         fields["malicious"],
         published=_published(fields.get("published")),
+        releases=tuple(fields.get("releases", ())),
     )
 
 

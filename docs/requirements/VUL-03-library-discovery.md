@@ -52,7 +52,7 @@ Python, npm 등 언어별 패키지 관리자로 설치한 라이브러리를 �
 ## 미정 사항
 
 - 탐색 시간 제한의 값. Python과 npm 탐색 각각 5분으로 정했다 (2026-12-17). Java 탐색도 5분으로 정했다 (2026-12-22). Ruby, PHP, .NET 탐색도 각각 5분으로 두었다 (제안). Go와 Rust는 한 번에 찾고 5분이다 (2026-12-22).
-- `pom.properties`가 없는 바깥 jar(Gradle로 빌드한 jar 등)를 파일 이름으로 읽을지. 지금은 읽는다 (제안). `main-1.0.jar`처럼 흔한 낱말인 회사 안 모듈이 남의 패키지(`org.openrefine:main`)로 잘못 대조될 수 있어서, `-SNAPSHOT` 버전이나 한 낱말 artifactId를 빼거나 `확인 불가`로 보일지도 정해야 한다 ([설계](../design/advisories.md#java)). 파일 이름에서 버전을 가르는 규칙과 플랫폼 꼬리(`-linux-x86_64`), JDK 꼬리(`-jdk15`)를 떼는 규칙도 제안이다.
+- `pom.properties`가 없는 바깥 jar(Gradle로 빌드한 jar 등)를 파일 이름으로 읽을지. 지금은 읽는다 (제안, [설계](../design/advisories.md#java)). 파일 이름에서 버전을 가르는 규칙과 플랫폼 꼬리(`-linux-x86_64`), JDK 꼬리(`-jdk15`)를 떼는 규칙도 제안이다.
 - groupId가 적혀 있지 않은 안쪽 jar(Gradle이나 Ant로 빌드했거나, Maven에서 그 파일을 빼고 빌드한 것)의 artifactId를 OSV 자료의 groupId 여럿이 쓸 때 어떻게 판정할지. 지금은 `확인 불가`다 ([설계](../design/advisories.md#정하지-않은-것)).
 - 상한들 (제안): 한 압축에서 보는 안쪽 jar와 `pom.properties` 1,000개, `pom.properties` 64KiB, 값 200자, 안쪽 이름 1,000자, 안쪽 jar마다 출력하는 groupId 10개, 그것을 찾는 `grep`의 메모리 256MiB, 모호한 `확인 불가`가 보이는 후보 5개와 위치 3개.
 - JDK 자체의 버전을 무엇으로 대조할지. 지금은 `/usr/lib/jvm`을 빼고 대조하지 않는다.
