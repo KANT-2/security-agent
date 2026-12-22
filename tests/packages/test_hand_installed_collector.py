@@ -9,6 +9,7 @@ import pytest
 from agent.access import CommandResult, OperatingSystem, RootReader, SshSession, Target
 from agent.packages import COLLECTORS, PROGRAM, OutsidePackage
 from agent.results import Unknown, UnknownError, UnknownReason
+from agent.servers import Server
 
 DEBIAN = OperatingSystem("debian", "12", "Debian 12", "6.1.0-21-amd64")
 LABEL = "Programs installed by hand"
@@ -89,6 +90,21 @@ def test_what_states_no_comparable_version_is_not_covered(openssh, tmp_path):
     assert inventory.unknowns == (Unknown(UNVERSIONED, UnknownReason.NOT_COVERED, listed),)
 
 
+def test_a_program_of_a_package_behind_a_link_is_left_out(openssh, tmp_path):
+    """dpkg-query knows it only by the path in the package, below the link /opt (#238)."""
+    program(tmp_path / "disk/gitlab/embedded/nginx", "nginx/1.24.0")
+    mine = program(tmp_path / "disk/mine/nginx", "nginx/1.25.1")
+    root = tmp_path / "opt"
+    root.symlink_to("disk")
+    (openssh.bin / "dpkg-query").write_text(
+        f'#!/bin/sh\n[ "$2" = {root}/gitlab/embedded/nginx ]\n', encoding="utf-8"
+    )
+    (openssh.bin / "dpkg-query").chmod(0o755)
+    inventory = collect(openssh, root)
+    assert inventory.outside == (OutsidePackage(PROGRAM, "nginx", "1.25.1", str(mine)),)
+    assert inventory.unknowns == ()
+
+
 def test_a_program_the_account_may_not_read_is_unknown(openssh, tmp_path):
     path = program(tmp_path / "opt/nginx", "nginx/1.24.0")
     path.chmod(0o311)
@@ -101,9 +117,10 @@ def test_a_program_the_account_may_not_read_is_unknown(openssh, tmp_path):
 def test_a_failed_search_is_unknown():
     session = create_autospec(SshSession, instance=True)
     session.run.return_value = CommandResult(127, "", "")
-    server = create_autospec(Target, instance=True)
-    server.session = session
-    server.server.library_roots = ("/opt",)
+    server = Server(
+        "web1", "web1.internal", "scan", "/keys/scan", "ssh-ed25519 AAAA", 22, ("/opt",)
+    )
+    target = Target(server, session, create_autospec(RootReader, instance=True))
     with pytest.raises(UnknownError) as raised:
-        asyncio.run(COLLECTORS["hand_installed"].collect(server, DEBIAN))
+        asyncio.run(COLLECTORS["hand_installed"].collect(target, DEBIAN))
     assert raised.value.unknown.reason is UnknownReason.COLLECTION_FAILED

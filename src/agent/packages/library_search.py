@@ -85,7 +85,7 @@ class LibrarySearch:
                     unusable.add(path)
         return cls(
             tuple(found),
-            tuple(files),
+            tuple(dict.fromkeys(files)),
             frozenset(searched),
             tuple(sorted(set(denied))),
             tuple(failed),

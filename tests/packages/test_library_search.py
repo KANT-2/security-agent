@@ -38,6 +38,13 @@ def test_paths_longer_than_linux_allows_are_skipped(path):
     assert (search.found, search.files, search.skipped) == ((), (), 2)
 
 
+def test_a_file_of_two_roots_that_lead_to_one_folder_is_kept_once():
+    printed = "\x1e/srv/www/app\ngo-unlisted\n\x1e\n"
+    search = LibrarySearch.parse(f"{printed}{DONE}{printed}#searched\t/var/www\n")
+    assert search.files == (("/srv/www/app", b"go-unlisted\n"),)
+    assert search.searched == {"/srv", "/var/www"}
+
+
 def test_names_in_any_language_are_kept():
     """A name that is not UTF-8 arrives with U+FFFD in it, and is one all the same."""
     paths = ("/srv/내 앱/x", "/srv/\ufffd\ufffd/y")
