@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었고, NVD 발견을 새 취약점 분류(AGT-05)에 넣었다. 3단계와 SSH 서버 시험은 #199, #201로 넘겼다 |
+| 상태 | 2026-12-21에 "정한 것"을 정했다. 1단계(받기와 저장)와 2단계(배포판 밖 deb, rpm의 대조)를 만들었고, NVD 발견을 새 취약점 분류(AGT-05)에 넣었다. 3단계는 #199로 넘겼다. 시험용 SSH 서버의 시험은 #201에서 더했다 (2026-12-22) |
 | 관련 이슈 | #108, #13 |
 | 관련 요구사항 | [VUL-01](../requirements/VUL-01-vulnerability-data.md), [CHK-07](../requirements/CHK-07-uncovered-software.md), [CHK-04](../requirements/CHK-04-unknown-results.md), [AGT-03](../requirements/AGT-03-deterministic-verdicts.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md) |
 
@@ -88,7 +88,7 @@ NVD는 설정을 노드로 적는다. 노드 안의 CPE는 OR이나 AND로 묶�
 ## 단계
 
 1. NVD 파일을 받아 저장한다. 시험은 인터넷 없이 가짜 응답으로 한다.
-2. 배포판 밖 저장소의 deb, rpm을 대응표로 대조한다. 시험용 SSH 서버에 nginx.org 패키지를 둔 시험을 더한다.
+2. 배포판 밖 저장소의 deb, rpm을 대응표로 대조한다. 시험용 SSH 서버에 nginx.org 저장소의 패키지를 둔 시험을 더한다 (#201).
 3. (선택) `/opt`의 경로 이름에서 버전을 읽어 대조한다. #199로 넘겼다.
 
 ## 정한 것 (2026-12-21, #108)
@@ -230,8 +230,17 @@ CVE의 설정 하나라도 성립하면 취약이다. 설정 안의 노드와 CP
 
 #108을 닫으며 남은 것을 다른 이슈로 넘겼다 (2026-12-21).
 
-- 시험용 SSH 서버에 nginx.org 패키지를 두는 시험: #201. 테스트는 인터넷 없이 돌아야 해서, 저장소 판정은 `apt-cache policy` 출력으로 시험했다.
 - `/opt`의 경로 이름에서 버전을 읽는 3단계: #199.
+
+### 시험용 SSH 서버의 시험 (#201)
+
+`tests/advisories/test_nvd_over_ssh.py`가 수집부터 보고서까지 이어서 본다. 테스트는 인터넷 없이 돌아야 해서 nginx.org 저장소를 받지 않는다.
+
+- 시험 폴더에 apt update와 설치가 남기는 것을 만든다: dpkg의 상태 파일, 저장소 세 곳의 Release 파일(`Origin: Debian`, `nginx`, `Docker`)과 Packages 파일, sources.list.
+- 시험용 SSH 서버의 `bin`에 둔 `dpkg-query`와 `apt-cache`는 이 컴퓨터의 진짜 프로그램을 `DPKG_ADMINDIR`과 `APT_CONFIG`로 시험 폴더를 읽게 해서 실행한다. 수집기의 명령은 그대로다.
+- `apt-cache policy`는 받은 상태 파일의 경로를 저장소 목록에 적는다. 수집기는 서버의 `/var/lib/dpkg/status`만 저장소가 아니라고 보므로, 대역이 이 경로를 서버의 것으로 바꿔 적는다. 바꾸지 않으면 nginx가 "an unnamed repository"에서 온 것이 된다.
+- nginx는 NVD로 대조되어 발견이 나오고 "Not checked"에서 빠진다. 대응표에 없는 Docker 저장소의 tini는 남는다.
+- Debian 계열 Linux에서만 돈다. `dpkg-query`나 `apt-cache`가 없으면 실패한다.
 
 ## 분류에 넣기 (AGT-05)
 
