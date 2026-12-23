@@ -12,7 +12,7 @@ export interface TerminalHandlers {
   onOver: (reason: string, error?: Error) => void
 }
 
-const THEME = { background: '#2a1f25', foreground: '#fbf4ee', cursor: '#f8bad5', selectionBackground: '#7d2b60' }
+const THEME = { background: '#2a1f25', foreground: '#fbf4ee', cursor: '#f8bad5', selectionBackground: '#6b3a2a' }
 
 /**
  * A shell on `server` shown in `host` (REM-02). Returns what closes it.
