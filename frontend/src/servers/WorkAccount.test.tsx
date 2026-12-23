@@ -51,6 +51,9 @@ it('registers a work account and shows only its public key (REM-01)', async () =
   await user.click(screen.getByRole('button', { name: '작업 계정 등록' }))
   expect(await screen.findByText(LINE)).toBeInTheDocument()
   expect(screen.getByText(/^sudo -H -u fixer sh -c/)).toBeInTheDocument()
+  // An approved command cannot type a password, so the page says how to allow sudo without one.
+  expect(screen.getByText(/^sudo sh -c .*"fixer ALL=\(ALL:ALL\) NOPASSWD: ALL"/)).toBeInTheDocument()
+  expect(screen.getByText(/root와 같은 권한을 줍니다/)).toBeInTheDocument()
   const [, sent] = fetch.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(String(sent?.body))).toEqual({ user: 'fixer', passphrase: PASSPHRASE })
   expect(document.body.innerHTML).not.toContain(PASSPHRASE)

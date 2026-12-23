@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { deleteJson, postJson, type WorkAccountSummary } from '../api/client'
 import { authorizeCommand } from './authorizeCommand'
+import { sudoRuleCommand } from './sudoRuleCommand'
 import { CopyText } from './CopyText'
 import { useWorkConversation } from './useWorkConversation'
 import { workAccountPath, workAccountQuery } from './workAccountQuery'
@@ -74,6 +75,7 @@ export function WorkAccount({ server }: { server: string }) {
 function Registered({ user, line }: { user: string; line: string | null }) {
   const { t } = useTranslation()
   const command = line && authorizeCommand(user, line)
+  const sudo = sudoRuleCommand(user)
   return (
     <dl className="server-key-values">
       <dt>{t('servers.work.user')}</dt>
@@ -98,7 +100,16 @@ function Registered({ user, line }: { user: string; line: string | null }) {
           </dd>
         </>
       )}
-      <dd className="server-key-note">{t('servers.work.sudoHint')}</dd>
+      <dt>{t('servers.work.sudo')}</dt>
+      {sudo && (
+        <dd>
+          <code>{sudo}</code>
+          <CopyText text={sudo} label={t('servers.work.copySudo')} />
+        </dd>
+      )}
+      <dd className="server-key-note">
+        {t('servers.work.sudoHint')} {t('servers.work.sudoRisk')}
+      </dd>
     </dl>
   )
 }

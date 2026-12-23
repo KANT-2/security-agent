@@ -4,9 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { getJson, postEmpty, type WorkOutputText } from '../api/client'
 import { Problem } from '../common/Problem'
 import { asError } from '../common/asError'
+import { SudoNotice } from './SudoNotice'
 
 interface Props {
   command: number
+  /** The work account it ran as. */
+  account: string
   running: boolean
   /** Whether the conversation went on: nothing can be sent for this command any more. */
   settled: boolean
@@ -25,7 +28,7 @@ interface Props {
  * It goes through the administrators' API, never in the answer the conversation goes on with.
  * The text is a server's: it is only ever shown as text (SEC-06).
  */
-export function CommandOutput({ command, running, settled, alone = false, onDone, onNothing }: Props) {
+export function CommandOutput({ command, account, running, settled, alone = false, onDone, onNothing }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const path = `/api/commands/${command}`
@@ -50,12 +53,15 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
     if (nothing && !running && !settled) onNothing()
   }, [nothing, running, settled, onNothing])
 
+  const sudo = printed && <SudoNotice printed={printed.text} account={account} />
+
   if (settled) {
     return (
       <details className="command-output" onToggle={(event) => setOpened(event.currentTarget.open)}>
         <summary>{t('command.output.show')}</summary>
         {output.isError && <Problem title={t('command.output.unread')} error={output.error} onRetry={() => output.refetch()} retrying={output.isFetching} />}
         {printed && <Printed printed={printed} />}
+        {sudo}
       </details>
     )
   }
@@ -72,6 +78,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
       <div className="command-output">
         {output.isError && <Problem title={t('command.output.unread')} error={output.error} onRetry={() => output.refetch()} retrying={output.isFetching} />}
         {printed && <Printed printed={printed} />}
+        {sudo}
       </div>
     )
   }
@@ -117,6 +124,7 @@ export function CommandOutput({ command, running, settled, alone = false, onDone
           {tooLong && <Problem title={t('command.output.tooLong', { most: printed.most_sent.toLocaleString() })} />}
         </>
       )}
+      {sudo}
       <div className="command-output-actions">
         {printed && !nothing && (
           <button

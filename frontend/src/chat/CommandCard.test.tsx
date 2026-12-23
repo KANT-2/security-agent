@@ -171,3 +171,16 @@ it('shows what the model wrote as text (SEC-06)', async () => {
   expect(screen.getByText(/\*\*bold\*\* <img src=x>/)).toBeInTheDocument()
   expect(document.querySelector('article b, article img')).toBeNull()
 })
+
+it('says how to allow sudo when it refused the work account, and nothing of it otherwise (REM-01)', async () => {
+  const failed: WorkCommandSummary = { ...COMMAND, state: 'finished', exit_code: 1 }
+  show(failed, { output: 'sudo: a password is required' })
+  expect(await screen.findByText(/작업 계정 fixer에 비밀번호 없는 sudo 권한이 없어/)).toBeInTheDocument()
+  expect(screen.getByText(/^sudo sh -c .*visudo -cf/)).toBeInTheDocument()
+})
+
+it('does not blame sudo for another failure', async () => {
+  show({ ...COMMAND, state: 'finished', exit_code: 100 }, { output: 'E: Unable to locate package openssl' })
+  expect(await screen.findByLabelText('모델에 보낼 출력')).toBeInTheDocument()
+  expect(screen.queryByText(/sudo 권한이 없어/)).toBeNull()
+})
