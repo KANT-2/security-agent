@@ -4391,3 +4391,31 @@ p.classification-controls {
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
+
+/* sudo refused the work account: what to do on the server. */
+.sudo-notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  background: var(--alarm-tint);
+  font-size: var(--step--1);
+}
+
+.sudo-notice p {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.sudo-notice svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+.sudo-command {
+  display: flex;
+  gap: 0.35rem;
+  align-items: flex-start;
+}

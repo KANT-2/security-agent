@@ -149,6 +149,7 @@ export function CommandCard({ request, settled, canDecide = true, onSettled, alo
       {ran && (
         <CommandOutput
           command={command.id}
+          account={command.account}
           running={command.state === 'running'}
           settled={settled}
           alone={alone}
