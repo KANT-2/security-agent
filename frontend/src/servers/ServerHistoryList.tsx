@@ -1,10 +1,12 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { History } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type HistoryScan, type HistorySuppression, type ServerHistory } from '../api/client'
 import { Fold } from '../chat/Fold'
 import { formatTime } from '../chat/resultText'
 import { HistoryScanItem } from './HistoryScanItem'
 import { historyEntries } from './historyEntries'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 /**
@@ -27,7 +29,11 @@ export function ServerHistoryList({ server }: { server: string }) {
       <h2 id="history-past">{t('history.past')}</h2>
       <p className="page-note">{t('history.lead')}</p>
       {history.isPending && <p className="page-note">{t('history.loading')}</p>}
-      {history.isSuccess && entries.length === 0 && <p className="page-note">{t('history.empty')}</p>}
+      {history.isSuccess && entries.length === 0 && (
+        <Empty icon={History} title={t('history.empty')}>
+          {t('history.emptyNext')}
+        </Empty>
+      )}
       <ol className="history-list">
         {entries.map((entry) =>
           entry.kind === 'scan' ? (

@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { CircleHelp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type CollectedView } from '../api/client'
 import { formatTime } from '../chat/resultText'
 import { factValue } from '../checks/factValue'
 import { withHiddenShown } from '../checks/withHiddenShown'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 /**
@@ -28,7 +30,11 @@ export function CollectedValues({ server }: { server: string }) {
       {collected.isError && (
         <Problem title={t('collected.failed')} error={collected.error} onRetry={() => collected.refetch()} retrying={collected.isFetching} />
       )}
-      {view && !view.collected_at && <p className="page-note">{t('collected.never')}</p>}
+      {view && !view.collected_at && (
+        <Empty unknown icon={CircleHelp} title={t('collected.never')}>
+          {t('collected.neverNext')}
+        </Empty>
+      )}
       {view?.collected_at && (
         <>
           <p className="page-note">

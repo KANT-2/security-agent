@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, CircleCheck } from 'lucide-react'
+import { ChevronRight, CircleCheck, ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ClassificationSummary, getJson } from '../api/client'
 import type { Notice } from './ClassificationControls'
 import { ClassificationRow } from './ClassificationRow'
 import { TRIAGES } from './labels'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 /** How many vulnerabilities are listed before there is a box to look for one. */
@@ -73,7 +74,11 @@ export function ClassificationsPage() {
         {rows.isError && (
           <Problem title={t('classifications.loadFailed')} error={rows.error} onRetry={() => rows.refetch()} retrying={rows.isFetching} />
         )}
-        {rows.isSuccess && rows.data.length === 0 && <p className="page-note">{t('classifications.empty')}</p>}
+        {rows.isSuccess && rows.data.length === 0 && (
+          <Empty icon={ListChecks} title={t('classifications.empty')}>
+            {t('classifications.emptyNext')}
+          </Empty>
+        )}
         {rows.isSuccess && rows.data.length > 0 && (
           <>
             {rows.data.length > SEARCHED && (

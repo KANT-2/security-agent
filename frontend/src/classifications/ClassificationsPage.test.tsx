@@ -494,7 +494,8 @@ it('says why the list cannot be read (AGT-05)', async () => {
 it('says when there is nothing to show yet (AGT-05)', async () => {
   serve([])
   show(<ClassificationsPage />)
-  expect(await screen.findByText(/보일 취약점이 없습니다/)).toHaveTextContent('아직 분류를 돌리지 않았거나')
+  expect(await screen.findByText('검토할 새 취약점이 없습니다.')).toBeInTheDocument()
+  expect(screen.getByText(/아직 분류를 돌리지 않았거나/)).toBeInTheDocument()
   expect(document.querySelector('.server-list')).toBeNull()
 })
 

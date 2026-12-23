@@ -4232,3 +4232,51 @@ p.classification-controls {
 .page-head-tabs + .classification-notice:empty + section > h2:first-child {
   margin-top: 0;
 }
+
+/* A list with nothing in it. Dashed, so it is not taken for an item. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0.75rem 0 0;
+  padding: 1.75rem 1.25rem;
+  border: 1px dashed var(--rule);
+  border-radius: 1rem;
+  text-align: center;
+}
+
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 0.25rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--form) 10%, transparent);
+  color: var(--form);
+}
+
+.empty-unknown .empty-icon {
+  background: color-mix(in srgb, var(--unsure) 14%, transparent);
+  color: var(--unsure);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.empty-title {
+  font-weight: 600;
+}
+
+.empty-text {
+  max-width: 32rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  word-break: keep-all;
+}
+
+.empty .button {
+  margin-top: 0.6rem;
+}

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { CircleCheck, CircleHelp } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type PackageFix, type ServerFixes, type ServerReport, type StoredResults } from '../api/client'
@@ -10,6 +11,7 @@ import { Notice } from '../checks/Notice'
 import { type Level, levelOf } from '../common/level'
 import { LevelChips } from '../common/LevelChips'
 import { Pager } from '../common/Pager'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 import { SearchBox } from '../common/SearchBox'
 import { usePaged } from '../common/usePaged'
@@ -56,6 +58,8 @@ export function ServerResults({ server, advisory = null, onShell }: Props) {
   const report = stored.data?.report
   const failed = report ? splitSuppressed(report).shown.check_results.filter((result) => result.status === 'vulnerable') : []
   const never = stored.isSuccess && !report
+  // Nothing to fix among what was read is not the same as nothing to fix (CHK-04).
+  const partial = never || Boolean(fixes.data?.unsettled) || Boolean(report?.unknowns.length)
   return (
     <>
       <Notice text={said} />
@@ -70,7 +74,15 @@ export function ServerResults({ server, advisory = null, onShell }: Props) {
             {t('runbook.unsettled', { reason: t(`unknownReasons.${fixes.data.unsettled as 'incomplete'}`) })}
           </p>
         )}
-        {fixes.isSuccess && all.length === 0 && failed.length === 0 && <p className="page-note">{t(never ? 'history.neverJudged' : 'fix.none')}</p>}
+        {fixes.isSuccess && stored.isSuccess && all.length === 0 && (
+          <Empty
+            unknown={partial}
+            icon={partial ? CircleHelp : CircleCheck}
+            title={t(never ? 'history.neverJudged' : failed.length > 0 ? 'fix.noPackages' : 'fix.none')}
+          >
+            {never ? t('history.neverJudgedNext') : partial && t('fix.nonePartial')}
+          </Empty>
+        )}
         {advisory && fixes.isSuccess && !led && (
           <p role="status" className="runbook-unsettled">
             {t('runbook.notListed', { advisory })}
