@@ -1,4 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+import { ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { InUseSummary } from '../api/client'
 import { CHECK_PAGE } from './checkLists'
@@ -6,6 +7,7 @@ import { InUseRow } from './InUseRow'
 import { Notice } from './Notice'
 import { Pager } from '../common/Pager'
 import { usePaged } from '../common/usePaged'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 interface Props {
@@ -33,7 +35,20 @@ export function InUseList({ query, checks, filter, notice, onDecided }: Props) {
       {query.isError && (
         <Problem title={t('inUse.loadFailed')} error={query.error} onRetry={() => query.refetch()} retrying={query.isFetching} />
       )}
-      {query.isSuccess && checks.length === 0 && <p className="page-note">{t(query.data.length ? 'list.noMatch' : 'inUse.empty')}</p>}
+      {query.isSuccess && query.data.length === 0 && (
+        <Empty
+          icon={ShieldCheck}
+          title={t('inUse.empty')}
+          action={
+            <a className="button" href="#/new">
+              {t('inUse.ask')}
+            </a>
+          }
+        >
+          {t('inUse.emptyNext')}
+        </Empty>
+      )}
+      {query.isSuccess && query.data.length > 0 && checks.length === 0 && <p className="page-note">{t('list.noMatch')}</p>}
       {shown.length > 0 && (
         <ul className="server-list">
           {shown.map((check) => (

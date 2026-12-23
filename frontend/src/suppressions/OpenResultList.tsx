@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { ListChecks } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type OpenResultSummary } from '../api/client'
 import { Notice } from '../checks/Notice'
 import { OpenResultRow } from './OpenResultRow'
 import { OPEN_RESULTS } from './suppressionLists'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 /** How many results are shown at first, and added by the button: a server can have hundreds. */
@@ -38,7 +40,11 @@ export function OpenResultList({ notice, onDecided }: Props) {
       {results.isError && (
         <Problem title={t('suppressions.open.loadFailed')} error={results.error} onRetry={() => results.refetch()} retrying={results.isFetching} />
       )}
-      {results.isSuccess && results.data.length === 0 && <p className="page-note">{t('suppressions.open.empty')}</p>}
+      {results.isSuccess && results.data.length === 0 && (
+        <Empty icon={ListChecks} title={t('suppressions.open.empty')}>
+          {t('suppressions.open.emptyNext')}
+        </Empty>
+      )}
       {results.isSuccess && results.data.length > 0 && (
         <>
           <div className="field suppression-search">

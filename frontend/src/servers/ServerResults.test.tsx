@@ -248,6 +248,7 @@ it('tells what failed and what is not known apart from what to update (CHK-04)',
   expect(within(unknown).getAllByRole('link', { name: '권한 정하기' })).toHaveLength(1)
   expect(within(unknown).getByRole('link', { name: '권한 정하기' })).toHaveAttribute('href', '#/servers/web1/settings')
   expect(screen.queryByText(/지금 고칠 것이 없습니다/)).toBeNull()
+  expect(screen.getByText('업데이트할 패키지가 없습니다.')).toBeInTheDocument()
 })
 
 it('narrows a long list down by severity and by a CVE number', async () => {
@@ -274,4 +275,17 @@ it('says when a server is not registered any more', async () => {
   )
   expect(await screen.findByText(/old1 서버는 등록되어 있지 않습니다/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '지금 점검' })).toBeNull()
+})
+
+it('says that nothing is left to fix as a good thing only when all was read (CHK-04)', async () => {
+  const empty = { packages: [], unsettled: null }
+  show(empty)
+  const clear = await screen.findByText('지금 고칠 것이 없습니다.')
+  expect(clear.parentElement).not.toHaveClass('empty-unknown')
+  cleanup()
+
+  show(empty, { report: { ...REPORT, unknowns: [{ subject: 'curl', reason: 'timed out', detail: '' }] } })
+  const partial = await screen.findByText('지금 고칠 것이 없습니다.')
+  expect(partial.parentElement).toHaveClass('empty-unknown')
+  expect(partial.parentElement).toHaveTextContent('안전하다는 뜻은 아닙니다')
 })

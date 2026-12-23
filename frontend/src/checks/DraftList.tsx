@@ -1,4 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+import { FileCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DraftSummary } from '../api/client'
 import { CHECK_PAGE } from './checkLists'
@@ -6,6 +7,7 @@ import { DraftRow } from './DraftRow'
 import { Notice } from './Notice'
 import { Pager } from '../common/Pager'
 import { usePaged } from '../common/usePaged'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 interface Props {
@@ -38,7 +40,12 @@ export function DraftList({ query, drafts, filter, notice, onDecided }: Props) {
       {query.isError && (
         <Problem title={t('drafts.loadFailed')} error={query.error} onRetry={() => query.refetch()} retrying={query.isFetching} />
       )}
-      {query.isSuccess && drafts.length === 0 && <p className="page-note">{t(query.data.length ? 'list.noMatch' : 'drafts.empty')}</p>}
+      {query.isSuccess && query.data.length === 0 && (
+        <Empty icon={FileCheck} title={t('drafts.empty')}>
+          {t('drafts.emptyNext')}
+        </Empty>
+      )}
+      {query.isSuccess && query.data.length > 0 && drafts.length === 0 && <p className="page-note">{t('list.noMatch')}</p>}
       {shown.length > 0 && (
         <ul className="server-list">
           {shown.map((draft) => (

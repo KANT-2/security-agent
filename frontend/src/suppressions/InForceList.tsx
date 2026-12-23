@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { BellOff } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getJson, type ServerSummary, type SuppressionSummary } from '../api/client'
@@ -10,6 +11,7 @@ import { Chips } from '../common/Chips'
 import { Pager } from '../common/Pager'
 import { SearchBox } from '../common/SearchBox'
 import { usePaged } from '../common/usePaged'
+import { Empty } from '../common/Empty'
 import { Problem } from '../common/Problem'
 
 /** How many days ahead a decision is told to end soon. */
@@ -49,7 +51,11 @@ export function InForceList({ notice, onDecided }: Props) {
       {hidden.isError && (
         <Problem title={t('suppressions.inForce.loadFailed')} error={hidden.error} onRetry={() => hidden.refetch()} retrying={hidden.isFetching} />
       )}
-      {hidden.isSuccess && hidden.data.length === 0 && <p className="page-note">{t('suppressions.inForce.empty')}</p>}
+      {hidden.isSuccess && hidden.data.length === 0 && (
+        <Empty icon={BellOff} title={t('suppressions.inForce.empty')}>
+          {t('suppressions.inForce.emptyNext')}
+        </Empty>
+      )}
       {hidden.isSuccess && hidden.data.length > 0 && (
         <>
           <div className="list-tools">

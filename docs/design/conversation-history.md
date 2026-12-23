@@ -32,7 +32,7 @@ async with application.database.checkpointer() as checkpointer:
   - 라이브러리 마이그레이션 0~9를 마친 모양을 그대로 적는다. 라이브러리가 바뀌어도 이 마이그레이션은 바뀌지 않는다.
   - `checkpoint_migrations`에 0~9를 적는다. 그래서 라이브러리의 `setup()`은 할 일이 없다.
   - 앱은 `setup()`을 부르지 않는다. 앱 역할은 테이블을 만들 수 없다.
-- 라이브러리 판을 올려 마이그레이션이 늘면 `tests/storage/test_checkpointer.py`가 실패한다. 그때 새 마이그레이션을 더한다. 이 테스트는 라이브러리가 따로 만든 테이블과 열, 인덱스를 견준다.
+- 라이브러리 판을 올려 마이그레이션이 늘면 `tests/storage/test_checkpointer.py`가 실패한다. 그때 새 마이그레이션을 더한다. 이 테스트는 라이브러리가 따로 만든 테이블과 열, 인덱스를 비교한다.
 - 대화는 상태 테이블이다. 앱 역할에 읽기, 추가, 고치기, 지우기를 준다.
   - 사용자가 대화를 지우면(`ConversationHistory.delete`) 그 행이 지워진다.
   - 그 대화의 턴이 돌고 있으면 지우지 않는다(웹은 409). 턴의 다음 체크포인트가 대화를 다시 만들기 때문이다. 지우는 동안에는 그 대화의 턴도 시작하지 않는다 (`Conversations.held`).
