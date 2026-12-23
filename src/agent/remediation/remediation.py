@@ -1,7 +1,6 @@
 from dataclasses import replace
 
-from agent.advisories import AdvisoryStore
-from agent.ecosystems import get_ecosystem
+from agent.advisories import VulnerabilityText, VulnerabilityTexts
 from agent.remediation.fix_list import format_fixes, package_fixes
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
@@ -12,6 +11,9 @@ from agent.remediation.runbook import Runbook
 from agent.remediation.runbook_writer import RunbookWriter
 from agent.results import Unknown
 from agent.servers import ServerStore
+
+# The most of a vulnerability's description a model is given.
+MOST_SUMMARY = 4_000
 
 
 class Remediation:
@@ -32,13 +34,13 @@ class Remediation:
         servers: ServerStore,
         impacts: ImpactAnalyzer,
         runbooks: RunbookWriter,
-        advisories: AdvisoryStore | None = None,
         stored_runbooks: RunbookWriter | None = None,
+        texts: VulnerabilityTexts | None = None,
     ) -> None:
         self.servers = servers
         self.impacts = impacts
         self.runbooks = runbooks
-        self.advisories = advisories
+        self.texts = texts
         self.stored_runbooks = stored_runbooks or runbooks
 
     def impact(self, advisory_id: str) -> Impact:
@@ -120,16 +122,12 @@ class Remediation:
             )
         return writer.write_for(impact, name)
 
+    def about(self, advisory_id: str) -> VulnerabilityText:
+        """Why it is vulnerable, as the vulnerability data says."""
+        if self.texts is None:
+            return VulnerabilityText(advisory_id)
+        return self.texts.about(advisory_id)
+
     def summary(self, runbook: Runbook) -> str:
-        """The summary of the vulnerability from its OSV record, to explain a runbook with."""
-        if self.advisories is None:
-            return ""
-        for step in runbook.steps:
-            try:
-                package = get_ecosystem(step.ecosystem).normalize(step.package)
-            except ValueError:
-                continue
-            for advisory in self.advisories.find(step.ecosystem, package):
-                if runbook.advisory_id in (advisory.id, *advisory.aliases) and advisory.summary:
-                    return advisory.summary
-        return ""
+        """What the vulnerability data says of it, short enough to explain a runbook with."""
+        return self.about(runbook.advisory_id).plain[:MOST_SUMMARY]

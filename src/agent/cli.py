@@ -169,6 +169,8 @@ async def scan(app: Application, args: argparse.Namespace) -> None:
 async def show_impact(app: Application, args: argparse.Namespace) -> None:
     """The servers a vulnerability affects and what each needs (#59, #62)."""
     print(_shown_lines(format_impact(app.remediation.impact(args.advisory))))
+    if why := app.remediation.about(args.advisory).plain:
+        print(f"\nWhy, in the words of the vulnerability data:\n{_shown_lines(why)}")
 
 
 async def show_runbook(app: Application, args: argparse.Namespace) -> None:

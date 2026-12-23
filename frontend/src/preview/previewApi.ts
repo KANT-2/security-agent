@@ -3,7 +3,7 @@
  * model. Nothing here is built into the app: main.tsx loads it only in the development server.
  */
 
-import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary } from '../api/client'
+import type { AttemptSummary, ClassificationDetail, ClassificationSummary, DecisionSummary, VulnerabilityText } from '../api/client'
 import type { ToolOutcome } from '../api/events'
 import { answerChecks, SOURCE } from './previewChecks'
 import { answerOverview, FLEET } from './previewOverview'
@@ -330,6 +330,7 @@ export function installPreviewApi() {
     if (!url.pathname.startsWith('/api/')) return real(input, init)
     await wait(150)
     const body = init?.body ? JSON.parse(String(init.body)) : {}
+    if (url.pathname === '/api/vulnerabilities') return json(url.searchParams.getAll('id').map(why))
     return answer(url.pathname, init?.method ?? 'GET', body)
   }
 }
@@ -791,4 +792,17 @@ function json(data: unknown, status = 200): Response {
 
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Why a vulnerability is one, as the vulnerability data says it. */
+function why(id: string, n = 0): VulnerabilityText {
+  const none = { id, title: '', details: '', source: '', markdown: false, covers: [], left_out: 0 }
+  if (n === 2) return none
+  if (id.startsWith('DSA')) return { ...none, title: 'openssl - security update', source: 'OSV', covers: [why('CVE-2024-13176')] }
+  return {
+    ...none,
+    source: 'OSV',
+    details:
+      "A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd). There is a race condition which can lead sshd to handle some signals in an unsafe manner. An unauthenticated, remote attacker may be able to trigger it by failing to authenticate within a set time period.",
+  }
 }

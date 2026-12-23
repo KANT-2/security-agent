@@ -12,6 +12,7 @@ from langgraph.types import interrupt
 from agent.assistant.check_drafter import CheckDrafter
 from agent.assistant.guide_book import GuideBook
 from agent.assistant.task_context import CURRENT_TASK, TaskContext
+from agent.assistant.visible_text import visible_text
 from agent.checks import (
     Activation,
     ActivationState,
@@ -39,6 +40,8 @@ from agent.servers import ServerError, ServerStore
 from agent.users import PREFERENCE_CHOICES, PreferenceStore, UserError
 
 # What the values of an entry mean, by its probe and key, where a name alone may mislead.
+# The most of a vulnerability's description the model is given.
+MOST_DESCRIBED = 4_000
 MEANINGS = {
     "kernel": KERNEL_MEANINGS,
     "samba": SAMBA_MEANINGS,
@@ -306,17 +309,20 @@ def remediation_tools(remediation: Remediation) -> list[BaseTool]:
 
     @tool
     async def explain_impact(advisory_id: str) -> str:
-        """Show which registered servers a vulnerability affects and what each needs: package,
-        versions, fix status, restart or reboot, and what could not be told, with the servers it
-        is not known for.
+        """Show why something is vulnerable, in the vulnerability data's words, and which registered
+        servers it affects and what each needs: package, versions, fix status, restart or reboot,
+        and what could not be told, with the servers it is not known for.
 
         Takes a CVE or an OSV id. This reads stored results and changes nothing.
         """
         try:
             # In a thread: the web server answers everybody else meanwhile.
-            return format_impact(await asyncio.to_thread(remediation.impact, advisory_id))
+            impact = await asyncio.to_thread(remediation.impact, advisory_id)
+            why = (await asyncio.to_thread(remediation.about, advisory_id)).plain
         except RemediationError as error:
             raise ToolException(f"Rejected: {error}") from None
+        said = visible_text(why[:MOST_DESCRIBED]) or "nothing: do not make up a reason"
+        return f"{format_impact(impact)}\n\nWhat the vulnerability data says of it:\n{said}"
 
     @tool
     async def get_runbook(advisory_id: str, server: str) -> str:

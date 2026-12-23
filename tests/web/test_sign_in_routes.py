@@ -320,7 +320,14 @@ def test_ordinary_users_have_conversations_and_results_but_no_administrator_apis
     ]
     for method, path in refused:
         assert kim.request(method, path, json={}).status_code == 403, path
-    for path in ("/api/chat", "/api/chat/main", "/api/settings", "/api/models", "/api/checks"):
+    for path in (
+        "/api/chat",
+        "/api/chat/main",
+        "/api/settings",
+        "/api/models",
+        "/api/checks",
+        "/api/vulnerabilities?id=CVE-2026-1",
+    ):
         assert kim.get(path).status_code == 200, path
     assert kim.get("/api/auth").json()["user"] == {"login": "kim", "admin": False}
 

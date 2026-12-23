@@ -114,6 +114,7 @@ function serve(rows: ClassificationSummary[] = ROWS, route: Route = () => undefi
     }
     if (path === '/api/models' || path === '/api/chat' || path === '/api/servers') return json([])
     if (path === '/api/chat/main') return json({ detail: 'There is no administrator yet' }, 404)
+    if (path.startsWith('/api/vulnerabilities?')) return json([])
     throw new Error(`Unexpected request ${method} ${path}`)
   })
   vi.stubGlobal('fetch', fetch)

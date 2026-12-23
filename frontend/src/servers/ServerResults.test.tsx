@@ -47,6 +47,7 @@ function show(list: ServerFixes = LIST, { book = BOOK, advisory, explanation, re
     if (path === '/api/servers/web1/work-account') return json({ user: 'fixer', authorized_key: null, unlocked: true })
     if (path === '/api/servers') return json([{ name: 'web1', user: 'scan', address: '192.0.2.10', port: 22 }])
     if (path === '/api/servers/web1/scan') return json(null)
+    if (path.startsWith('/api/vulnerabilities?')) return json([])
     if (path === '/api/servers/web1/fixes') return json(list)
     if (path === '/api/servers/web1/results') return json({ judged_at: report && '2026-12-22T01:00:00Z', report })
     if (path === '/api/suppressions/together') return json({ count: 2, expires_at: '2027-01-21T01:00:00Z' })

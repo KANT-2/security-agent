@@ -10,6 +10,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import application as application_module
+from agent.advisories import VulnerabilityText
 from agent.application import Application
 from agent.assistant import fix_list_tool, remediation_tools
 from agent.assistant.system_prompt import ROLE
@@ -124,6 +125,22 @@ def test_impact_names_servers_without_their_address(tools):
     assert ADDRESS not in text
 
 
+def test_impact_says_that_the_data_gives_no_reason_rather_than_leaving_one_to_be_made_up(tools):
+    text = _call(tools["explain_impact"], advisory_id="CVE-2024-6387")
+    assert text.endswith(
+        "What the vulnerability data says of it:\nnothing: do not make up a reason"
+    )
+
+
+def test_impact_tells_why_in_the_words_of_the_data(tools, monkeypatch):
+    said = VulnerabilityText("CVE-2024-6387", details="A race in sshd.\u202e" + "x" * 9000)
+    monkeypatch.setattr(Remediation, "about", lambda *_: said)
+    text = _call(tools["explain_impact"], advisory_id="CVE-2024-6387")
+    assert "A race in sshd." in text
+    # Hidden characters and endless text of others do not reach the model as they are (SEC-06).
+    assert "\u202e" not in text and len(text) < 6000
+
+
 def test_runbook_comes_as_code_wrote_it(tools):
     text = _call(tools["get_runbook"], advisory_id="CVE-2024-6387", server="web1")
     assert text.startswith("# CVE-2024-6387 on web1\n")
@@ -193,6 +210,7 @@ def test_working_out_a_fix_holds_up_nobody_else(name):
 
     remediation = create_autospec(Remediation, instance=True)
     remediation.impact.side_effect = lambda _: slow_impact(on_loop)
+    remediation.about.return_value = VulnerabilityText("CVE-1")
     remediation.runbooks_for.side_effect = slow
     remediation.fixes_of.side_effect = slow
     tools = [*remediation_tools(remediation), fix_list_tool(remediation, "web1")]

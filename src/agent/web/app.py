@@ -38,6 +38,7 @@ from agent.web.settings_routes import settings_router
 from agent.web.suppression_routes import suppression_router
 from agent.web.terminal_routes import terminal_router
 from agent.web.user_routes import user_router
+from agent.web.vulnerability_routes import vulnerability_router
 from agent.web.work_routes import work_router
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
@@ -126,6 +127,7 @@ def create_app(
     app.include_router(overview_router(application), dependencies=admin)
     app.include_router(server_router(application, access, scan_channels), dependencies=admin)
     app.include_router(model_router(availability), dependencies=signed_in)
+    app.include_router(vulnerability_router(application), dependencies=signed_in)
     app.include_router(user_router(application, access), dependencies=admin)
     app.include_router(classification_router(application, access), dependencies=admin)
     app.include_router(suppression_router(application, access), dependencies=admin)

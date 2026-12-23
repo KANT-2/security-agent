@@ -1,7 +1,8 @@
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ServerReport } from '../api/client'
+import { WhyVulnerable } from '../common/WhyVulnerable'
 import { ExposureTag } from './ExposureTag'
 import { byUrgency, exposureCounts, type FixableGroup, fixableGroups, kindCounts } from './findingCounts'
 import { Fold } from './Fold'
@@ -62,6 +63,7 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
                 {finding.ecosystem}/{finding.package} {finding.version}
               </code>{' '}
               {finding.location && <span className="result-where">{finding.location} </span>}(<Advisory finding={finding} fixes={fixes} />)
+              <Why id={finding.advisory_id} />
             </li>
           ))}
         </List>
@@ -106,6 +108,7 @@ export function ReportView({ report, fixes = false }: { report: ServerReport; fi
               </>
             )}{' '}
             · {fix(finding, t)}
+            <Why id={finding.advisory_id} />
           </li>
         )}
       </LongList>
@@ -200,6 +203,21 @@ function ExposureCounts({ findings }: { findings: ServerReport['findings'] }) {
     <>
       <p className="result-counts">{parts.join(' · ')}</p>
       {counts[2] > 0 && <p className="result-note">{t('exposure.note')}</p>}
+    </>
+  )
+}
+
+/** Why it is vulnerable, read once someone asks. */
+function Why({ id }: { id: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      {' '}
+      <button type="button" className="why-open" aria-expanded={open} aria-label={t('why.of', { id })} onClick={() => setOpen(!open)}>
+        {t('why.title')}
+      </button>
+      {open && <WhyVulnerable ids={[id]} />}
     </>
   )
 }
