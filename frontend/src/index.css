@@ -629,14 +629,6 @@ textarea {
   font-size: 0.9rem;
 }
 
-.sidebar-note {
-  margin-top: 0.4rem;
-  padding: 0 0.8rem;
-  font-size: 0.75rem;
-  line-height: 1.55;
-  color: var(--ink-soft);
-}
-
 .sidebar-backdrop {
   display: none;
 }
