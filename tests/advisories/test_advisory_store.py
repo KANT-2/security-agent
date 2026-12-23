@@ -155,6 +155,28 @@ def test_records_are_found_by_their_id_or_an_alias_in_any_release(store):
     assert [each for each in known + unknown if store.names(each)] == known
 
 
+def test_records_are_told_by_the_one_cve_they_are_about(store):
+    """A record of several CVEs is a vulnerability of its own, as is one that names none."""
+    asyncio.run(
+        store.replace(
+            "Debian:12",
+            stream(
+                advisory("DSA-1", aliases=("CVE-1",)), advisory("DSA-2", aliases=("CVE-1", "CVE-2"))
+            ),
+            UPDATED,
+        )
+    )
+    pypi = [
+        advisory("GHSA-1", "PyPI", "jinja2", aliases=("CVE-3", "PYSEC-1")),
+        advisory("PYSEC-1", "PyPI", "jinja2", aliases=("CVE-3", "GHSA-1")),
+        advisory("PYSEC-2", "PyPI", "jinja2", aliases=("GHSA-2",)),
+    ]
+    asyncio.run(store.replace("PyPI", stream(*pypi), UPDATED))
+    asked = ["PYSEC-1", "GHSA-1", "GHSA-1", "PYSEC-2", "DSA-1", "DSA-2", "nobody", "%", ""]
+    assert store.cves(asked) == {"DSA-1": "CVE-1", "GHSA-1": "CVE-3", "PYSEC-1": "CVE-3"}
+    assert store.cves([]) == {}
+
+
 def test_package_names_of_an_ecosystem_are_listed_once_each(store):
     """The Maven groupId lookup (#13) reads them once a match, from the package index alone."""
     records = [

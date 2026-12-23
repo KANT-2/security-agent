@@ -158,6 +158,19 @@ class AdvisoryStore:
             ).fetchone()
         return None if row is None else (*row[:3], tuple(json.loads(row[3])))
 
+    def cves(self, records: Iterable[str]) -> dict[str, str]:
+        """The CVE each of these records is about, of those that are about exactly one.
+
+        One query over the ids alone, so it is quick for hundreds of them.
+        """
+        with self._read() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT id, cve FROM texts WHERE cve IS NOT NULL"
+                " AND id IN (SELECT value FROM json_each(?)) ORDER BY id, cve DESC",
+                (json.dumps(sorted(set(records))),),
+            ).fetchall()
+        return dict(rows)
+
     def described(self, advisory: Advisory) -> Advisory:
         """The advisory with its details for a summary, if it has none of its own.
 

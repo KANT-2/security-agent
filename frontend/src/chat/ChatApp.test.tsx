@@ -682,6 +682,33 @@ it('opens the servers from the sidebar and keeps them in the address', async () 
   expect(window.location.hash).toBe('#/new')
 })
 
+it('starts every page at its top, and leaves the same page where it is', async () => {
+  serve(() => undefined)
+  const user = userEvent.setup()
+  window.history.replaceState(null, '', '/#/servers')
+  show()
+  await screen.findByRole('link', { name: 'web1' })
+  const box = document.querySelector('.scroll')!
+  box.scrollTop = 300
+  // Closing and opening the sidebar draws the same page again.
+  await user.click(screen.getByRole('button', { name: '사이드바 닫기' }))
+  await user.click(screen.getByRole('button', { name: '사이드바 열기' }))
+  expect(box.scrollTop).toBe(300)
+
+  await user.click(screen.getByRole('button', { name: '점검 규칙' }))
+  expect(document.querySelector('.scroll')).toBe(box)
+  expect(box.scrollTop).toBe(0)
+
+  box.scrollTop = 300
+  act(() => {
+    window.location.hash = '#/servers/web1/settings'
+  })
+  await waitFor(() => expect(box.scrollTop).toBe(0))
+  box.scrollTop = 300
+  await user.click(screen.getByRole('button', { name: '새 대화' }))
+  expect(box.scrollTop).toBe(0)
+})
+
 it('points to the servers when none is registered', async () => {
   serve((path) => (path === '/api/servers' ? json([]) : undefined))
   show()

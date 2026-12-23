@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from agent.remediation.each_place import each_place
 from agent.remediation.impact import Impact
 from agent.remediation.server_impact import ServerImpact
 from agent.results import Unknown
@@ -18,7 +19,7 @@ def format_impact(impact: Impact) -> str:
     ]
     if len(impact.records) > 1 or impact.records[:1] not in ((), (impact.advisory_id,)):
         lines.append(f"Found by: {', '.join(impact.records)}")
-    lines += [_server(server) for server in impact.servers]
+    lines += [_server(server) for server in each_place(impact.servers)]
     if impact.not_known:
         lines.append(format_not_known(impact.not_known))
     return "\n".join(lines)

@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from agent.packages import CONTAINER
 from agent.remediation.change_kind import ChangeKind
+from agent.remediation.each_place import each_place
 from agent.remediation.impact import Impact
 from agent.remediation.package_manager import PackageManager
 from agent.remediation.package_spec import is_safe_package
@@ -141,7 +142,7 @@ class RunbookWriter:
 
         Raises RemediationError if the vulnerability does not affect it.
         """
-        found = [s for s in impact.servers if s.server == server]
+        found = each_place(s for s in impact.servers if s.server == server)
         if not found:
             raise RemediationError(f"{impact.advisory_id} does not affect {server}")
         advisory = impact.advisory_id if _NAME.fullmatch(impact.advisory_id) else "the advisory"

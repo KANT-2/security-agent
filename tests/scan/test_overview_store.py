@@ -138,6 +138,51 @@ def test_kernels_are_one_and_a_language_package_is_apart_from_the_distributions(
     assert overview.places("samba", "") == []
 
 
+def test_the_records_of_one_cve_are_one_vulnerability(database, overview, suppressions, admin):
+    """Records whose ids do not say which CVE they are of are told by the vulnerability data."""
+    pypi = {"ecosystem": "PyPI"}
+    save(
+        database,
+        "web1",
+        finding("web1", "GHSA-1", "jinja2", HIGH, **pypi),
+        finding("web1", "PYSEC-1", "jinja2", **pypi),
+        finding("web1", "GHSA-2", "jinja2", LOW, **pypi),
+        finding("web1", "GHSA-several", "jinja2", LOW, **pypi),
+        finding("web1", "DEBIAN-CVE-2024-6387", "openssh", HIGH),
+        finding("web1", "DSA-5724-1", "openssh"),
+    )
+    cves = {
+        "GHSA-1": "CVE-2019-10906",
+        "PYSEC-1": "CVE-2019-10906",
+        "GHSA-2": "CVE-2024-22195",
+        "DSA-5724-1": "CVE-2024-6387",
+    }
+    asked = []
+
+    def told(records):
+        asked.append(sorted(records))
+        return {record: cves[record] for record in records if record in cves}
+
+    by_cve = overview.by_cve(told)
+    counted = {p.package: p.vulnerabilities for p in by_cve.packages()}
+    assert counted == {"jinja2": 3, "openssh": 1}
+    # A record whose id has the CVE is not asked about: a kernel has thousands of them.
+    assert asked == [["DSA-5724-1", "GHSA-1", "GHSA-2", "GHSA-several", "PYSEC-1"]]
+    [place] = by_cve.places("jinja2", "PyPI")
+    assert (place.vulnerabilities, place.advisory_id) == (3, "GHSA-1")
+    # The list of exploited vulnerabilities names CVEs, so a GHSA is found in it by its CVE.
+    exploited = {p.package for p in by_cve.packages({"CVE-2024-22195"}) if p.exploited}
+    assert exploited == {"jinja2"}
+    # One of two records suppressed: the vulnerability is still open (AGT-04).
+    suppressions.suppress(SuppressionTarget.ADVISORY, "GHSA-1", "why", LATER, ["web1"], actor=admin)
+    assert {p.package: p.vulnerabilities for p in by_cve.packages()} == counted
+    # Without the data every record counts, as nothing says they are the same.
+    assert {p.package: p.vulnerabilities for p in overview.packages()} == {
+        "jinja2": 3,
+        "openssh": 2,
+    }
+
+
 def test_decisions_of_administrators_count(database, overview, suppressions, admin):
     """AGT-04: what is suppressed is left out there, and a lowered severity counts as lowered."""
     for name in ("db1", "web1"):

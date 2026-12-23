@@ -3801,6 +3801,11 @@ p.classification-controls {
     height: 2.75rem;
   }
 
+  /* It has its name beside its icon. */
+  .topbar-open {
+    width: auto;
+  }
+
   .button,
   .model-button,
   .page-back,

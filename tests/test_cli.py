@@ -863,6 +863,34 @@ def test_web_interface_listens_only_on_this_computer(app, run, monkeypatch):
     assert client.get("/api/models", headers=proxied).status_code == 401
 
 
+def test_web_interface_stops_while_a_page_is_open(app, run, monkeypatch):
+    """WEB-01: an open page listens for messages for as long as it is shown."""
+    monkeypatch.setenv("VULN_AGENT_PRODUCTION", "false")
+    monkeypatch.setattr(cli, "STOP_SECONDS", 0.2)
+    app.users.create_admin("admin")
+    really_serve = cli.uvicorn.Server.serve
+    answers = []
+
+    async def serve(server):
+        serving = asyncio.create_task(really_serve(server))
+        async with asyncio.timeout(20):
+            while not server.started:
+                await asyncio.sleep(0.01)
+            port = server.servers[0].sockets[0].getsockname()[1]
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b"GET /api/chat/main/events HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            writer.write(b"X-Vuln-Agent: 1\r\n\r\n")
+            answers.append(await reader.readuntil(b"\r\n\r\n"))
+            server.should_exit = True
+            await serving
+            writer.close()
+
+    monkeypatch.setattr(cli.uvicorn.Server, "serve", serve)
+    assert run("web", "--port", "0") == 0
+    [answer] = answers
+    assert answer.startswith(b"HTTP/1.1 200") and b"text/event-stream" in answer
+
+
 @pytest.mark.parametrize("production", ["", "true", "false"])
 def test_web_interface_needs_signing_in_unless_in_development(
     app, run, monkeypatch, capsys, production

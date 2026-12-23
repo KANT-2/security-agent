@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from agent.remediation import Impact, Restart, ServerImpact
-from agent.remediation.fix_list import MOST_LISTED, format_fixes
+from agent.remediation.fix_list import MOST_LISTED, format_fixes, package_fixes
 from agent.results import FixStatus, Severity, Unknown, UnknownReason
 
 
@@ -74,3 +74,30 @@ def test_a_malicious_package_comes_first_and_the_rest_are_counted():
     lines = format_fixes("web1", [*many, bad], None).splitlines()
     assert "a malicious package, to remove: MAL-1" in lines[1]
     assert lines[-1] == "- and 5 more packages: search by name"
+
+
+def test_a_vulnerability_with_two_records_is_counted_once():
+    """A GHSA and a PYSEC of one CVE both find the package: it is still one vulnerability."""
+    ghsa = ServerImpact(
+        "web1",
+        "PyPI",
+        "jinja2",
+        "2.10",
+        FixStatus.AVAILABLE,
+        "2.10.1",
+        "/srv/shop",
+        Restart.APPLICATION,
+        advisory_id="GHSA-1",
+        severity=Severity.HIGH,
+    )
+    pysec = replace(ghsa, advisory_id="PYSEC-1", severity=None)
+    newer = replace(ghsa, advisory_id="GHSA-2", fixed_version="3.1.6", severity=Severity.LOW)
+    impacts = [Impact("CVE-1", (ghsa, pysec)), Impact("CVE-2", (newer,))]
+    [fix] = package_fixes("web1", impacts)
+    assert (fix.advisories, fix.fixable, fix.severity) == (("CVE-1", "CVE-2"), 2, Severity.HIGH)
+    # Suppressing the package still covers every record of it, or the other would alert (AGT-04).
+    assert [found.advisory_id for _, found in fix.found] == ["GHSA-1", "PYSEC-1", "GHSA-2"]
+    assert format_fixes("web1", impacts, None).splitlines()[1] == (
+        "- jinja2 2.10 in /srv/shop: 2 vulnerabilities, worst high; 2 fixed by 3.1.6,"
+        " runbook CVE-2; afterwards: application"
+    )

@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from functools import cmp_to_key
 
-from agent.ecosystems import get_ecosystem
 from agent.packages import is_kernel
+from agent.remediation.each_place import compare_fixes
 from agent.remediation.impact import Impact
 from agent.remediation.package_fix import PackageFix
 from agent.remediation.server_impact import ServerImpact
@@ -30,8 +30,8 @@ def package_fixes(server: str, impacts: Sequence[Impact]) -> list[PackageFix]:
                 place = (found.ecosystem, found.package, found.version, found.location)
                 groups[place].append((impact, found))
     fixes = [
-        PackageFix(is_kernel(package), tuple(group), _first(ecosystem, group))
-        for (ecosystem, package, _, _), group in groups.items()
+        PackageFix(is_kernel(package), tuple(group), _first(group))
+        for (_, package, _, _), group in groups.items()
     ]
     return sorted(fixes, key=_urgency)
 
@@ -86,20 +86,21 @@ def _urgency(fix: PackageFix) -> tuple[bool, bool, int, int, str]:
     )
 
 
-def _first(ecosystem: str, group: list[_Found]) -> _Found:
+def _first(group: list[_Found]) -> _Found:
     if malicious := [each for each in group if each[0].malicious]:
         return malicious[0]
     fixable = [each for each in group if each[1].fix is FixStatus.AVAILABLE]
     if not fixable:
         return group[0]
-    return max(fixable, key=lambda each: _version_key(ecosystem, each[1]))
+    newest = cmp_to_key(compare_fixes)
+    return max(fixable, key=lambda each: newest(each[1]))
 
 
 def _line(fix: PackageFix) -> str:
     impact, first = fix.first
     kernel = " (the kernel)" if fix.kernel else ""
     place = f" in {first.location}" if first.location else ""
-    count = f"{len(fix.found)} vulnerabilities, worst {fix.severity or 'not rated'}"
+    count = f"{len(fix.advisories)} vulnerabilities, worst {fix.severity or 'not rated'}"
     text = f"{first.package}{kernel} {first.version}{place}: {count}"
     if fix.malicious:
         return f"{text}; a malicious package, to remove: {impact.advisory_id}"
@@ -109,11 +110,3 @@ def _line(fix: PackageFix) -> str:
         f"{text}; {fix.fixable} fixed by {first.fixed_version}, runbook {impact.advisory_id};"
         f" afterwards: {first.restart}"
     )
-
-
-def _version_key(ecosystem: str, found: ServerImpact) -> object:
-    try:
-        compare = get_ecosystem(ecosystem).compare
-    except ValueError:  # NVD's have no order of their own here: the first is named.
-        return 0
-    return cmp_to_key(compare)(found.fixed_version or "0")
