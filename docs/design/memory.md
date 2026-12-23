@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-16에 정했다. 대화(`chat`)에 넣었다. 웹 화면에는 로그인(#29)이 생기면 연결한다 |
+| 상태 | 2026-12-16에 정했다. 대화(`chat`)에 넣었다. 웹 화면에서는 로그인한 사용자마다 따로 두고, **설정**에서 본다 |
 | 관련 이슈 | #37, #47, #38, #48, #50, #29 |
 | 관련 요구사항 | [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md), [AGT-04](../requirements/AGT-04-model-check-limits.md) |
 
