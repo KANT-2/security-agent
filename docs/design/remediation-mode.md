@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | 2026-12-22에 정했고, 만드는 순서의 네 가지를 모두 만들었다 |
+| 상태 | 2026-12-22에 정했고, 만드는 순서의 네 가지를 모두 만들었다. 2026-12-23에 비밀번호 없는 sudo를 주는 안내를 더했다 |
 | 관련 이슈 | #209 |
 | 관련 요구사항 | [REM-01](../requirements/REM-01-approved-commands.md), [SEC-01](../requirements/SEC-01-read-only.md), [AGT-02](../requirements/AGT-02-explain-results.md), [SRV-01](../requirements/SRV-01-server-registration.md), [SRV-03](../requirements/SRV-03-ssh-key-restriction.md), [SEC-04](../requirements/SEC-04-model-data-minimization.md), [SEC-06](../requirements/SEC-06-untrusted-input.md) |
 

@@ -330,7 +330,7 @@ export function installPreviewApi() {
     if (!url.pathname.startsWith('/api/')) return real(input, init)
     await wait(150)
     const body = init?.body ? JSON.parse(String(init.body)) : {}
-    if (url.pathname === '/api/vulnerabilities') return json(url.searchParams.getAll('id').map(why))
+    if (url.pathname === '/api/vulnerabilities') return json(url.searchParams.getAll('id').map((id) => why(id)))
     return answer(url.pathname, init?.method ?? 'GET', body)
   }
 }
@@ -794,15 +794,18 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** Why a vulnerability is one, as the vulnerability data says it. */
-function why(id: string, n = 0): VulnerabilityText {
-  const none = { id, title: '', details: '', source: '', markdown: false, covers: [], left_out: 0 }
-  if (n === 2) return none
-  if (id.startsWith('DSA')) return { ...none, title: 'openssl - security update', source: 'OSV', covers: [why('CVE-2024-13176')] }
-  return {
-    ...none,
-    source: 'OSV',
-    details:
-      "A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd). There is a race condition which can lead sshd to handle some signals in an unsafe manner. An unauthenticated, remote attacker may be able to trigger it by failing to authenticate within a set time period.",
-  }
+/** What the public vulnerability data says of the vulnerabilities the preview shows. */
+const WHY: Record<string, string> = {
+  'CVE-2024-6387':
+    "A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd). There is a race condition which can lead sshd to handle some signals in an unsafe manner. An unauthenticated, remote attacker may be able to trigger it by failing to authenticate within a set time period.",
+  'CVE-2024-13176':
+    'Issue summary: A timing side-channel which could potentially allow recovering the private key exists in the ECDSA signature computation. Impact summary: A timing side-channel in ECDSA signature computations could allow recovering the private key by an attacker.',
+  'CVE-2024-9143':
+    'Issue summary: Use of the low-level GF(2^m) elliptic curve APIs with untrusted explicit values for the field polynomial can lead to out-of-bounds memory reads or writes. Impact summary: Out of bound memory writes can lead to an application crash or even a possibility of a remote code execution.',
+}
+
+/** Why a vulnerability is one. Of the others the data has no words, as with some distributions. */
+function why(id: string): VulnerabilityText {
+  const details = WHY[id] ?? ''
+  return { id, title: '', details, source: details && 'OSV', markdown: false, covers: [], left_out: 0 }
 }
