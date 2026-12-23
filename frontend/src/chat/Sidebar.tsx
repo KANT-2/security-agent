@@ -187,7 +187,6 @@ export function Sidebar(props: Props) {
             </button>
           </div>
         )}
-        <p className="sidebar-note">{t('sidebar.note')}</p>
       </div>
     </aside>
   )
