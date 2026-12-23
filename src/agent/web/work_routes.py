@@ -20,6 +20,7 @@ from agent.remediation import (
     SimulationOutcome,
     WorkCommand,
     WorkCommandState,
+    each_place,
     has_long_gap,
     runbook_commands,
     unusual_characters,
@@ -198,8 +199,8 @@ def work_router(application: Application, access: PageAccess | None = None) -> A
     @router.get("/servers/{name}/runbook")
     def read_runbook(name: str, advisory_id: str, admin: Actor) -> RunbookView:
         impact, book = application.remediation.fix(advisory_id, name)
-        # The writer makes a step of each of the server's impacts, in their order.
-        found = [each for each in impact.servers if each.server == book.server]
+        # The writer makes a step of each place on the server, in their order.
+        found = each_place(each for each in impact.servers if each.server == book.server)
         past = runner.of_server(book.server)
         views: dict[int | None, list[RunbookCommandView]] = {}
         for position, command in enumerate(runbook_commands(book)):
@@ -366,6 +367,6 @@ def _package(fix: PackageFix) -> PackageFixView:
         fixed_version=first.fixed_version,
         restart=first.restart,
         runbook=impact.advisory_id,
-        advisories=[each.advisory_id for each, _ in fix.found],
+        advisories=list(fix.advisories),
         records=sorted({found.advisory_id for _, found in fix.found}),
     )

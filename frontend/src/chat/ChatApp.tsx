@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PanelLeft, SquarePen } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type ConversationSummary, getJson, type ModelSummary, type PageUser } from '../api/client'
 import { ChecksPage } from '../checks/ChecksPage'
@@ -64,6 +64,13 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
         : asked
   const current = route.page === 'chat' ? route.conversation : null
   const open = (id: string | null) => go({ page: 'chat', conversation: id })
+  // Every page is shown in the same scrolled box, so a new one starts at its top. A conversation
+  // starts at its end instead (useStickToBottom).
+  const scroll = useRef<HTMLDivElement>(null)
+  const address = JSON.stringify(route)
+  useLayoutEffect(() => {
+    if (!current && scroll.current) scroll.current.scrollTop = 0
+  }, [address, current])
   const models = useQuery({
     queryKey: ['models'],
     queryFn: () => getJson<ModelSummary[]>('/api/models'),
@@ -223,7 +230,7 @@ export function ChatApp({ user = null, admin = true, onSignOut }: Props) {
           {/* Outside the scroll, so it stays in view while the conversation opens at its end. */}
           {route.page === 'chat' && isMain && main && <MainActivity activity={main.activity} />}
           {thread?.workServer && !thread.missing && <WorkBar key={thread.id} server={thread.workServer} onShell={(server) => void openShell(server)} />}
-          <div className="scroll">
+          <div className="scroll" ref={scroll}>
             {route.page === 'overview' ? (
               <OverviewPage find={route.find} waiting={waiting} activity={main?.activity ?? null}>
                 <AskBox models={models.data} choice={choice} onChoice={choose} onStart={async (text) => open(await chat.start(text))} />

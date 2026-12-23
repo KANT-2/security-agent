@@ -1,5 +1,6 @@
+import copy
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from agent.ecosystems import DistroEcosystem, get_ecosystem
@@ -18,6 +19,11 @@ KERNEL = "kernel"
 # Why a server could not be read at all.
 _NOT_CONNECTED = [UnknownReason.CONNECTION_FAILED, UnknownReason.HOST_KEY_MISMATCH]
 
+# The records found open whose ids do not say which CVE they are of, such as a GHSA or a DSA.
+_UNNAMED = """
+    SELECT DISTINCT advisory_id FROM findings
+    WHERE resolved_at IS NULL AND advisory_id NOT LIKE '%CVE-%'
+"""
 # The open findings by server and package. The database counts them: a kernel alone has more than a
 # thousand on each server, and every one of hundreds of servers is counted.
 _PACKAGES = """
@@ -42,16 +48,36 @@ _PACKAGES = """
             ON l.id = f.advisory_id AND l.server = f.server AND l.rated = r.level
         WHERE f.resolved_at IS NULL AND h.id IS NULL
         GROUP BY f.server, f.ecosystem, f.package, f.advisory_id
-    ), exploited AS MATERIALIZED (
-        SELECT advisory_id FROM (SELECT DISTINCT advisory_id FROM found) known
-        WHERE substring(advisory_id FROM 'CVE-[0-9]+-[0-9]+') = ANY(%(kev)s)
+    ), named AS (
+        SELECT * FROM unnest(%(named_ids)s::text[], %(named_cves)s::text[]) AS n (id, cve)
+    ), known AS MATERIALIZED (
+        SELECT advisory_id, coalesce(cve, advisory_id) AS vulnerability,
+            coalesce(cve = ANY(%(kev)s), false) AS exploited
+        FROM (
+            SELECT advisory_id,
+                coalesce(n.cve, substring(advisory_id FROM 'CVE-[0-9]+-[0-9]+')) AS cve
+            FROM (SELECT DISTINCT advisory_id FROM found) each_record
+            LEFT JOIN named n ON n.id = advisory_id
+        ) with_cve
+    ), repeated AS (
+        -- How many more records than vulnerabilities a package has. Only of the packages with a
+        -- record whose CVE had to be told: counting every finding apart takes twice as long.
+        SELECT server, ecosystem, package, count(*) - count(DISTINCT vulnerability) AS more
+        FROM found JOIN known USING (advisory_id)
+        WHERE (server, ecosystem, package) IN (
+            SELECT server, ecosystem, package FROM found JOIN named ON id = advisory_id
+        )
+        GROUP BY server, ecosystem, package
     )
     SELECT server, ecosystem, package, bool_or(malicious), max(level), bool_or(fixable),
-        coalesce(bool_or(running), false), bool_or(e.advisory_id IS NOT NULL), count(*),
+        coalesce(bool_or(running), false), bool_or(exploited),
+        count(*) - coalesce(max(more), 0),
         substring(min(
             CASE WHEN fixable THEN '0' ELSE '1' END || (4 - coalesce(level, 0)) || advisory_id
         ) FROM 3)
-    FROM found LEFT JOIN exploited e USING (advisory_id) GROUP BY server, ecosystem, package
+    FROM found JOIN known USING (advisory_id)
+    LEFT JOIN repeated USING (server, ecosystem, package)
+    GROUP BY server, ecosystem, package
 """
 _SERVERS = """
     SELECT v.name, j.last_judged, count(u.subject),
@@ -94,6 +120,18 @@ class OverviewStore:
         self.database = database
         self.reports = reports
         self.suppressions = suppressions
+        self._cves: Callable[[Iterable[str]], Mapping[str, str]] = lambda records: {}
+
+    def by_cve(self, cves: Callable[[Iterable[str]], Mapping[str, str]]) -> "OverviewStore":
+        """The same, with the records of one CVE counted as one vulnerability.
+
+        `cves` tells the CVE of each record that is about exactly one, as AdvisoryStore.cves()
+        does: a GHSA and a PYSEC of one CVE both find a package, and their ids do not say so. The
+        list of exploited vulnerabilities names CVEs too.
+        """
+        named = copy.copy(self)
+        named._cves = cves
+        return named
 
     def read(
         self, exploited: Iterable[str] = ()
@@ -174,6 +212,10 @@ class OverviewStore:
             "kev": sorted(exploited),
         }
         levels = list(Severity)
+        with self.database.transaction() as connection:
+            unnamed = [record for (record,) in connection.execute(_UNNAMED)]
+        named = self._cves(unnamed)
+        parameters |= {"named_ids": list(named), "named_cves": list(named.values())}
         with self.database.transaction() as connection:
             rows = connection.execute(_PACKAGES, parameters).fetchall()
         return [

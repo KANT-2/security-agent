@@ -9,8 +9,10 @@ from agent.results import FixStatus, Severity, exposure_rank, highest_severity
 class PackageFix:
     """One package to fix on one server, with all its open vulnerabilities there (REM-01).
 
-    `found` are they and how each is on the server. `first` is the one to open the runbook of:
-    when there are fixes, the one with the newest, as upgrading to it takes the others too.
+    `found` are they and how each is on the server: one is there again for every record of it
+    that found the package, such as a GHSA and a PYSEC, so counts go by the vulnerability.
+    `first` is the one to open the runbook of: when there are fixes, the one with the newest, as
+    upgrading to it takes the others too.
     """
 
     kernel: bool
@@ -22,9 +24,14 @@ class PackageFix:
         return any(impact.malicious for impact, _ in self.found)
 
     @property
+    def advisories(self) -> tuple[str, ...]:
+        """The vulnerabilities by their ids, each once."""
+        return tuple(dict.fromkeys(impact.advisory_id for impact, _ in self.found))
+
+    @property
     def fixable(self) -> int:
         """How many of them have a fix to install."""
-        return sum(found.fix is FixStatus.AVAILABLE for _, found in self.found)
+        return len({i.advisory_id for i, found in self.found if found.fix is FixStatus.AVAILABLE})
 
     @property
     def severity(self) -> Severity | None:

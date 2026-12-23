@@ -10,6 +10,7 @@ from agent.remediation.change_kind import ChangeKind
 from agent.remediation.command_text import check_command, has_long_gap, unusual_characters
 from agent.remediation.container_runtime import ContainerRuntime
 from agent.remediation.container_upgrade_tester import ContainerUpgradeTester
+from agent.remediation.each_place import each_place
 from agent.remediation.held_back import HeldBack
 from agent.remediation.impact import Impact
 from agent.remediation.impact_analyzer import ImpactAnalyzer
@@ -83,6 +84,7 @@ __all__ = [
     "WorkRunner",
     "WorkTerminals",
     "check_command",
+    "each_place",
     "format_impact",
     "has_long_gap",
     "is_safe_package",

@@ -45,6 +45,11 @@ from agent.web import LOCAL_HOSTS, create_app
 # The built React app, when the agent runs from its repository.
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
+# How long the web server waits for open requests once it is told to stop. An open page keeps one
+# open for as long as it is shown, so without a limit it would never stop (WEB-01). Docker kills a
+# container after 10 seconds.
+STOP_SECONDS = 5
+
 
 async def add_server(app: Application, args: argparse.Namespace) -> None:
     key_path = args.key.expanduser().resolve()
@@ -269,7 +274,10 @@ async def serve_web(app: Application, args: argparse.Namespace) -> None:
             print(
                 "There is no administrator yet. Make one with: vuln-agent user create-admin LOGIN"
             )
-        server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=args.port))
+        config = uvicorn.Config(
+            web, host="127.0.0.1", port=args.port, timeout_graceful_shutdown=STOP_SECONDS
+        )
+        server = uvicorn.Server(config)
         # Results go to every approved user's main conversation, but those who stopped them.
         receivers = len(app.result_recipients())
         tells = [

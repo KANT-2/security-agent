@@ -1,11 +1,13 @@
 """WEB-01: the administrator's first page, and the packages of one server to fix."""
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from agent.advisories import Advisory, AffectedRange
 from agent.application import Application
 from agent.results import CheckResult, Finding, FixStatus, ServerReport, Severity, Status
 from agent.servers import Server
@@ -80,6 +82,48 @@ def test_a_servers_fixes_are_by_package_with_the_runbook_that_takes_all(client):
         "unsettled": "not collected",
     }
     assert client.get("/api/servers/nope/fixes").status_code == 400
+
+
+def test_a_cve_with_two_records_is_one_vulnerability_on_every_page(client, application):
+    """PyPI's CVEs have a GHSA and a PYSEC: the pages count the CVE, and ignoring takes both."""
+
+    async def records():
+        for cve, fixed in (("CVE-2019-10906", "2.10.1"), ("CVE-2024-22195", "3.1.3")):
+            for record in (f"GHSA-{cve[-5:]}", f"PYSEC-{cve[-5:]}"):
+                vulnerable = (AffectedRange("0", fixed),)
+                yield Advisory(record, "PyPI", "jinja2", vulnerable, aliases=(cve,))
+
+    asyncio.run(application.advisories.replace("PyPI", records(), AT))
+    ids = {"GHSA-10906": "2.10.1", "PYSEC-10906": "2.10.1"}
+    ids |= {"GHSA-22195": "3.1.3", "PYSEC-22195": "3.1.3"}
+    findings = [
+        Finding("db1", record, "PyPI", "jinja2", "2.10", FixStatus.AVAILABLE, fixed, "/srv/shop")
+        for record, fixed in ids.items()
+    ]
+    application.reports.save(ServerReport("db1", findings, (), (), AT))
+
+    [jinja2] = [p for p in client.get("/api/overview").json()["packages"] if p["family"] == "PyPI"]
+    assert jinja2["vulnerabilities"] == 2
+    asked = {"package": "jinja2", "family": "PyPI"}
+    [place] = client.get("/api/overview/places", params=asked).json()
+    assert place["vulnerabilities"] == 2
+
+    [fix] = client.get("/api/servers/db1/fixes").json()["packages"]
+    assert sorted(fix["advisories"]) == ["CVE-2019-10906", "CVE-2024-22195"]
+    assert (fix["fixable"], fix["fixed_version"], fix["runbook"]) == (2, "3.1.3", "CVE-2024-22195")
+    assert fix["records"] == sorted(ids)
+
+    # The link of either record, as an alert has it, opens the one runbook with one step.
+    for advisory in ("CVE-2024-22195", "PYSEC-22195"):
+        asked = {"advisory_id": advisory}
+        runbook = client.get("/api/servers/db1/runbook", params=asked).json()
+        assert [step["package"] for step in runbook["steps"]] == ["jinja2"]
+
+    ignored = {"kind": "advisory", "targets": fix["records"], "server": "db1", "days": 7}
+    assert client.post(TOGETHER, json=ignored | {"reason": "Replaced soon"}).status_code == 201
+    assert client.get("/api/servers/db1/fixes").json()["packages"] == []
+    packages = client.get("/api/overview").json()["packages"]
+    assert "jinja2" not in [each["package"] for each in packages]
 
 
 def test_a_package_is_ignored_on_its_server_by_one_decision_and_back(client, application):

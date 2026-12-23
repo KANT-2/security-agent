@@ -80,6 +80,7 @@ from agent.remediation import (
     WorkCommandStore,
     WorkRunner,
     WorkTerminals,
+    each_place,
     upgrade_tester,
 )
 from agent.scan import (
@@ -212,7 +213,8 @@ class Application:
         self.classification_runs = ClassificationRunLog(database)
         self.reports = ReportStore(database)
         # Where all servers stand and what to fix first, for the first page (WEB-01).
-        self.overview = OverviewStore(database, self.reports, self.suppressions)
+        overview = OverviewStore(database, self.reports, self.suppressions)
+        self.overview = overview.by_cve(advisories.cves)
         # Every user's conversation with the agent, where scheduled scans post results (WEB-02).
         self.main_conversations = MainConversations(self.conversation_records)
         self.result_deliveries = ResultDeliveryStore(database)
@@ -511,7 +513,7 @@ class Application:
         """
         impact, runbook = await asyncio.to_thread(self.remediation.fix, advisory_id, server)
         summary = await asyncio.to_thread(self.remediation.summary, runbook)
-        found = [each for each in impact.servers if each.server == runbook.server]
+        found = each_place(each for each in impact.servers if each.server == runbook.server)
         explainer = RunbookExplainer(task_model(), ModelCallLog(self.database))
         return await explainer.explain(runbook, summary, found, korean=True)
 
