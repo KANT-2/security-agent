@@ -1,20 +1,20 @@
 /*
- * Tokens. Colour carries meaning: alarm red only for "vulnerable" and for errors, form plum (the
- * brand, deepened from the logo's pink petals) for requests, choices and focus. The logo's pink, and
- * the apricot of the logo image, appear only as pale tints (sidebar, hover, the user's bubble), never
- * as a status.
+ * Tokens. Colour carries meaning: alarm red only for "vulnerable" and for errors, form chestnut
+ * for requests, choices and focus. It is a dark, reddish brown, so that it is told apart from the
+ * amber of "unknown", which is a yellowish one. The apricot of the logo image and the chestnut
+ * appear as pale tints (sidebar, hover, the user's bubble), never as a status.
  */
 :root {
   --paper: #fbf4ee;
   --side: #fdeee4;
-  --hover: #f7e3ef;
-  --bubble: #f8e6f0;
+  --hover: #f3e1d6;
+  --bubble: #f6e8de;
   --surface: #fffcfa;
   --ink: #2a1f25;
   --ink-soft: #6b5960;
   --rule: #e7dbd5;
-  --form: #7d2b60;
-  --form-tint: #f5e9f2;
+  --form: #6b3a2a;
+  --form-tint: #f5ece6;
   --alarm: #bf2f2a;
   --alarm-tint: #fde2dc;
   --sound: #2d7650;
@@ -71,6 +71,55 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* Scrollbars: a slim bar with nothing behind it. The browser's own paints a white strip over the
+   sidebar's colour. Phones, whose bars lie over the page and fade, and high contrast modes keep
+   theirs. */
+@media (forced-colors: none) and (hover: hover) {
+  :root {
+    --bar: color-mix(in srgb, var(--form) 38%, transparent);
+    --bar-held: color-mix(in srgb, var(--form) 65%, transparent);
+  }
+
+  /* Chrome ignores the rules below where these two are set, so they are for the others. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--bar) transparent;
+    }
+  }
+
+  ::-webkit-scrollbar {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* The clear border keeps the bar off the edge and leaves more to take hold of than is seen. */
+  ::-webkit-scrollbar-thumb {
+    min-height: 2.5rem;
+    border: 1px solid transparent;
+    border-radius: 1rem;
+    background: var(--bar) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--bar-held);
+  }
+
+  .scroll::-webkit-scrollbar {
+    width: 0.75rem;
+  }
+
+  .scroll::-webkit-scrollbar-thumb {
+    border-width: 2px;
+  }
 }
 
 :focus-visible {
@@ -136,7 +185,7 @@ textarea {
 }
 
 .button-primary:hover:not(:disabled) {
-  background: #65224f;
+  background: #552c1f;
 }
 
 .button-quiet {
@@ -524,6 +573,16 @@ textarea {
   flex: 1;
   overflow-y: auto;
   padding: 0.25rem 0.5rem 1rem;
+}
+
+/* The bar takes the place of the padding, so the list keeps its width when it gets one. */
+@supports selector(::-webkit-scrollbar) {
+  @media (forced-colors: none) and (hover: hover) {
+    .conversations {
+      padding-right: 0;
+      scrollbar-gutter: stable;
+    }
+  }
 }
 
 .conversations > .new-chat-primary {
@@ -3396,7 +3455,7 @@ textarea {
   margin-bottom: 0.6rem;
 }
 
-/* A row as a card. The left edge is plum when an administrator decided, amber when a person should look. */
+/* A row as a card. The left edge is chestnut when an administrator decided, amber when a person should look. */
 .classification-row {
   --accent: transparent;
   padding: 0.8rem 0.95rem 0.65rem 1.1rem;
@@ -3407,7 +3466,7 @@ textarea {
   --accent: var(--form);
 }
 
-/* Same specificity, later: amber wins over plum on a decided row whose data changed. */
+/* Same specificity, later: amber wins over chestnut on a decided row whose data changed. */
 .classification-row[data-attention] {
   --accent: var(--unsure);
 }
@@ -3471,7 +3530,7 @@ textarea {
   color: var(--ink-soft);
 }
 
-/* Plum: an administrator's choice. */
+/* Chestnut: an administrator's choice. */
 .classification-status-decided {
   background: var(--form-tint);
   color: var(--form);
@@ -4219,7 +4278,7 @@ p.classification-controls {
   }
 }
 
-/* A link in a page is plum, as everything one can act on. */
+/* A link in a page is chestnut, as everything one can act on. */
 .page a:not(.button, .page-back, .tabs a, .server-bar-key a) {
   color: var(--form);
   text-underline-offset: 0.2em;
