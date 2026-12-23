@@ -96,6 +96,7 @@ class AdvisoryEvent:
             fresh = is_new(advisory)
             if not fresh and not in_kev(advisory):
                 continue
+            advisory = store.described(advisory)
             if advisory.malicious:
                 malicious.append(advisory)
             elif fresh:

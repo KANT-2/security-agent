@@ -6,6 +6,7 @@ import { type AttemptSummary, type ClassificationDetail, type ClassificationSumm
 import { formatTime } from '../chat/resultText'
 import { ClassificationControls, type Notice } from './ClassificationControls'
 import { Problem } from '../common/Problem'
+import { WhyVulnerable } from '../common/WhyVulnerable'
 
 /**
  * The details of one vulnerability, fetched only when opened: the answer an administrator set and
@@ -22,6 +23,7 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
   })
   const decisionTitle = useId()
   const attemptsTitle = useId()
+  const whyTitle = useId()
 
   const decision = detail.data?.decision
   const attempts = detail.data?.attempts ?? []
@@ -33,6 +35,14 @@ export function ClassificationDetails({ row, onNotice }: { row: ClassificationSu
         {t('classifications.details')}
       </summary>
       <div className="classification-panel">
+        {open && (
+          <section aria-labelledby={whyTitle}>
+            <h3 id={whyTitle} className="classification-subtitle">
+              {t('why.title')}
+            </h3>
+            <WhyVulnerable ids={[id]} />
+          </section>
+        )}
         {detail.isSuccess ? (
           <>
             {decision && (

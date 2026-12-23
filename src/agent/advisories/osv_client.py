@@ -24,6 +24,7 @@ READ_BATCH = 500
 TIMEOUT = httpx.Timeout(60.0, connect=30.0)
 # The most bytes read of one record, and kept of an all.zip, so that data gone wrong fills neither
 # the memory nor the disk (SEC-06). The largest are far below.
+MOST_DETAILS = 8_000
 MOST_RECORD_BYTES = 64 * 1024**2
 MOST_ARCHIVE_BYTES = 8 * 1024**3
 # Ranges of these types compare versions; GIT ranges name commits instead.
@@ -177,6 +178,7 @@ def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
     """One Advisory for each package a record affects."""
     record_id = record["id"]
     aliases = tuple(dict.fromkeys([*record.get("aliases", ()), *record.get("upstream", ())]))
+    details = shortened(str(record.get("details") or "").strip())
     for affected in record.get("affected", ()):
         package = affected.get("package") or {}
         if not package.get("ecosystem") or not package.get("name"):
@@ -201,7 +203,13 @@ def _advisories(record: dict[str, Any]) -> Iterator[Advisory]:
             published_at(record.get("published")),
             listed if package["ecosystem"] in _RELEASES_KEPT else (),
             osv_severity(record, affected),
+            details,
         )
+
+
+def shortened(text: str) -> str:
+    """A description short enough to keep for each of hundreds of thousands of records."""
+    return text if len(text) <= MOST_DETAILS else f"{text[: MOST_DETAILS - 1]}…"
 
 
 def published_at(value: object) -> datetime | None:

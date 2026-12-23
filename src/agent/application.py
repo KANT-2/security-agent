@@ -22,6 +22,7 @@ from agent.advisories import (
     NvdStore,
     NvdUpdater,
     OsvClient,
+    VulnerabilityTexts,
 )
 from agent.assistant import (
     CLASSIFY_LOCK,
@@ -175,6 +176,8 @@ class Application:
         # them takes minutes, and scans write the OSV data meanwhile. A scan downloads them only
         # when a server has a package the reviewed table maps.
         self.nvd = NvdStore(data / "nvd.db")
+        # Why each is vulnerable, in the data's words (AGT-02).
+        self.vulnerability_texts = VulnerabilityTexts(advisories, self.nvd)
         self.nvd_updater = NvdUpdater(NvdClient(), self.nvd)
         # Which source files the kernel's CVEs are in, to tell whether their module runs (#99).
         kernel = KernelCveStore(data / "kernel-cves.json")
@@ -241,11 +244,11 @@ class Application:
             self.servers,
             ImpactAnalyzer(self.reports, self.snapshots, self.facts, self.suppressions, advisories),
             RunbookWriter(UpgradeAnalyzer(tester, tests)),
-            advisories,
             # The agent reads kept simulations only, and starts no container (#137).
             stored_runbooks=RunbookWriter(
                 UpgradeAnalyzer(NoUpgradeTester(NOT_IN_CONVERSATION), tests)
             ),
+            texts=self.vulnerability_texts,
         )
         # Commands administrators approve, run with a work account of their own (REM-01). Only the
         # administrators' API uses these: they are given to no tool, scan or automatic job.

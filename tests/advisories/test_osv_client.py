@@ -163,3 +163,16 @@ def test_data_larger_than_it_can_be_is_not_read(osv, monkeypatch, limit):
     if limit == "MOST_RECORD_BYTES":
         with pytest.raises(AdvisoryError, match="larger than"):
             asyncio.run(collect(client.fetch("Debian", ["X"])))
+
+
+def test_why_a_record_is_vulnerable_is_read_and_kept_short(osv):
+    """Debian, Ubuntu and Alpine write only details, and no summary (AGT-02)."""
+    record = osv.record("DEBIAN-CVE-1", "Debian:12", "openssh", "1:2", upstream=["CVE-1"])
+    record["details"] = "  A race in sshd.\n"
+    long = osv.record("DEBIAN-CVE-2", "Debian:12", "openssh", "1:2")
+    long["details"] = "x" * 100_000
+    osv.add("Debian", record)
+    osv.add("Debian", long)
+    first, second = asyncio.run(collect(OsvClient(osv.transport).fetch_all("Debian")))
+    assert (first.summary, first.details) == ("", "A race in sshd.")
+    assert len(second.details) == 8_000 and second.details.endswith("…")

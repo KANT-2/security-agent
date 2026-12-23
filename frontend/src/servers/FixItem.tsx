@@ -2,9 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PackageFix } from '../api/client'
 import { ExposureTag } from '../chat/ExposureTag'
-import { Fold } from '../chat/Fold'
 import { WorkBar } from '../chat/WorkBar'
 import { SeverityBadge } from '../common/SeverityBadge'
+import { WhyVulnerable } from '../common/WhyVulnerable'
 import { IgnoreForm } from './IgnoreForm'
 import { RunbookDetails } from './RunbookDetails'
 
@@ -34,6 +34,8 @@ export function FixItem({ server, fix, advisory, open, onOpen, onIgnored, onShel
   useEffect(() => {
     if (advisory) row.current?.scrollIntoView?.({ block: 'start' })
   }, [advisory])
+  // The one a link led to comes first, unless it is a record's id and not in the list itself.
+  const lead = advisory && advisories.includes(advisory) ? advisory : fix.runbook
   const about = [
     fixable && fixed_version && !malicious ? `${version} → ${fixed_version}` : version,
     t('overview.vulnerabilities', { n: advisories.length }),
@@ -86,9 +88,10 @@ export function FixItem({ server, fix, advisory, open, onOpen, onIgnored, onShel
         {open && (
           <div className="fix-body">
             <WorkBar server={server} runbook onShell={onShell} />
-            <Fold label={t('fix.advisories', { n: advisories.length })}>
-              {() => <p className="fix-advisories">{advisories.join(', ')}</p>}
-            </Fold>
+            <section aria-labelledby={`${body}-why`}>
+              <h3 id={`${body}-why`}>{t('why.title')}</h3>
+              <WhyVulnerable ids={[lead, ...advisories.filter((id) => id !== lead)]} />
+            </section>
             <RunbookDetails server={server} advisory={advisory ?? fix.runbook} />
           </div>
         )}

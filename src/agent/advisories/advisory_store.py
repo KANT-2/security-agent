@@ -1,8 +1,9 @@
 import asyncio
 import json
 import sqlite3
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Iterable
 from contextlib import closing
+from dataclasses import replace as changed
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
@@ -19,10 +20,12 @@ INSERT_BATCH = 1000
 LOCK_TIMEOUT_SECONDS = 120.0
 LOCK_RETRY_SECONDS = 0.2
 # What the records of a release hold. 1: their publication date (AGT-05, 2026-12-20). 2: their severity
-# (#39, 2026-12-22). A release
+# (#39, 2026-12-22). 3: why they are vulnerable (2026-12-23). A release
 # downloaded in full before it is downloaded in full again: changes alone would leave the
 # records that did not change without a date.
-FORMAT = 2
+FORMAT = 3
+# The most of a description given to a model that asks for a summary.
+MOST_SUMMARY = 2_000
 
 _SCHEMA = (
     (
@@ -36,6 +39,15 @@ _SCHEMA = (
     ),
     "CREATE INDEX IF NOT EXISTS advisories_package ON advisories (ecosystem, package)",
     "CREATE INDEX IF NOT EXISTS advisories_id ON advisories (ecosystem, id)",
+    # Once a record, however many packages it names: a kernel's of Ubuntu names a hundred.
+    # `cve` is the only one it is about, if there is one, and `cves` all of them as JSON.
+    (
+        "CREATE TABLE IF NOT EXISTS texts (ecosystem TEXT NOT NULL, id TEXT NOT NULL, cve TEXT,"
+        " cves TEXT NOT NULL, title TEXT NOT NULL, details TEXT NOT NULL,"
+        " PRIMARY KEY (ecosystem, id)) WITHOUT ROWID"
+    ),
+    "CREATE INDEX IF NOT EXISTS texts_id ON texts (id)",
+    "CREATE INDEX IF NOT EXISTS texts_cve ON texts (cve)",
 )
 
 
@@ -130,6 +142,33 @@ class AdvisoryStore:
             _advisory(record, osv_ecosystem, package, data) for record, osv_ecosystem, data in rows
         ]
 
+    def text(self, record: str) -> tuple[str, str, str, tuple[str, ...]] | None:
+        """The id, title and details of a record, by its id or by the CVE that is its only one, and
+        the CVEs it names. None if no release has it.
+
+        Of several, the one that says why comes first, then the one with that id, then the
+        distribution's own record of the CVE, such as DEBIAN-CVE-2024-6387.
+        """
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT id, title, details, cves FROM texts WHERE id = ? OR cve = ?"
+                " ORDER BY details = '', id <> ?, substr(id, -length(?)) <> ?, title = '',"
+                " id, ecosystem LIMIT 1",
+                (record,) * 5,
+            ).fetchone()
+        return None if row is None else (*row[:3], tuple(json.loads(row[3])))
+
+    def described(self, advisory: Advisory) -> Advisory:
+        """The advisory with its details for a summary, if it has none of its own.
+
+        What asks a model about it uses this: a Debian CVE would otherwise be asked about without
+        a word on what it is.
+        """
+        if advisory.summary:
+            return advisory
+        kept = self.text(advisory.id)
+        return advisory if kept is None else changed(advisory, summary=kept[2][:MOST_SUMMARY])
+
     def package_names(self, ecosystem: str) -> list[str]:
         """The names of every package an ecosystem has records of, in order, each once.
 
@@ -175,26 +214,32 @@ class AdvisoryStore:
         try:
             await _begin(connection)
             if replace:
-                connection.executemany(
-                    "DELETE FROM advisories WHERE ecosystem = ?", [(r,) for r in releases]
-                )
+                for table in ("advisories", "texts"):
+                    connection.executemany(
+                        f"DELETE FROM {table} WHERE ecosystem = ?", [(r,) for r in releases]
+                    )
             seen: set[str] = set()
             rows: list[tuple[str, str, str, str, str]] = []
+            # A record names a package after another: its text is written once.
+            texts: dict[tuple[str, str], tuple[str | None, ...]] = {}
             while advisory is not None:
                 if not replace and advisory.id not in seen:
                     seen.add(advisory.id)
-                    connection.executemany(
-                        "DELETE FROM advisories WHERE ecosystem = ? AND id = ?",
-                        [(release, advisory.id) for release in releases],
-                    )
+                    for table in ("advisories", "texts"):
+                        connection.executemany(
+                            f"DELETE FROM {table} WHERE ecosystem = ? AND id = ?",
+                            [(release, advisory.id) for release in releases],
+                        )
                 release = _release(advisory)
                 if release in releases and not advisory.withdrawn:
                     rows.append(_row(release, advisory))
+                    texts[release, advisory.id] = _text(release, advisory)
                     if len(rows) >= INSERT_BATCH:
-                        _insert(connection, rows)
+                        _insert(connection, rows, texts.values())
                         rows.clear()
+                        texts.clear()
                 advisory = await anext(iterator, None)
-            _insert(connection, rows)
+            _insert(connection, rows, texts.values())
             # Changes keep the format the release was downloaded in full with.
             format = FORMAT if replace else 0
             connection.executemany(
@@ -260,6 +305,18 @@ def _row(release: str, advisory: Advisory) -> tuple[str, str, str, str, str]:
     return release, advisory.id, advisory.ecosystem, package, json.dumps(data)
 
 
+def _text(release: str, advisory: Advisory) -> tuple[str | None, ...]:
+    cves = [each for each in (advisory.id, *advisory.aliases) if each.startswith("CVE-")]
+    only = cves[0] if len(set(cves)) == 1 else None
+    title, details = _storable(advisory.summary), _storable(advisory.details)
+    return release, advisory.id, only and _storable(only), json.dumps(cves), title, details
+
+
+def _storable(text: str) -> str:
+    """The text without lone surrogates: SQLite takes none, and one would stop the whole update."""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def _advisory(record: str, osv_ecosystem: str, package: str, data: str) -> Advisory:
     fields = json.loads(data)
     return Advisory(
@@ -300,7 +357,16 @@ async def _begin(connection: sqlite3.Connection) -> None:
     connection.execute(f"PRAGMA busy_timeout = {int(LOCK_TIMEOUT_SECONDS * 1000)}")
 
 
-def _insert(connection: sqlite3.Connection, rows: list[tuple[str, str, str, str, str]]) -> None:
+def _insert(
+    connection: sqlite3.Connection,
+    rows: list[tuple[str, str, str, str, str]],
+    texts: Iterable[tuple[str | None, ...]],
+) -> None:
+    connection.executemany(
+        "INSERT OR REPLACE INTO texts (ecosystem, id, cve, cves, title, details)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        texts,
+    )
     connection.executemany(
         "INSERT INTO advisories (ecosystem, id, osv_ecosystem, package, data)"
         " VALUES (?, ?, ?, ?, ?)",

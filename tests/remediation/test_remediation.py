@@ -5,7 +5,7 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from agent.advisories import Advisory, AdvisoryStore
+from agent.advisories import VulnerabilityText, VulnerabilityTexts
 from agent.remediation import (
     Impact,
     ImpactAnalyzer,
@@ -58,27 +58,21 @@ def servers():
 
 
 @pytest.fixture
-def advisories():
-    store = create_autospec(AdvisoryStore, instance=True)
-    store.find.return_value = [
-        Advisory(
-            "DEBIAN-CVE-2024-6387",
-            "Debian:12",
-            "openssh",
-            aliases=("CVE-2024-6387",),
-            summary="Remote code execution in sshd",
-        )
-    ]
+def texts():
+    store = create_autospec(VulnerabilityTexts, instance=True)
+    store.about.return_value = VulnerabilityText(
+        "CVE-2024-6387", details="Remote code execution in sshd", source="OSV"
+    )
     return store
 
 
 @pytest.fixture
-def remediation(servers, advisories):
+def remediation(servers, texts):
     impacts = create_autospec(ImpactAnalyzer, instance=True)
     impacts.analyze.return_value = [IMPACT]
     impacts.not_settled.return_value = []
     writer = RunbookWriter(UpgradeAnalyzer(NoUpgradeTester()))
-    return Remediation(servers, impacts, writer, advisories)
+    return Remediation(servers, impacts, writer, texts=texts)
 
 
 @pytest.mark.parametrize("advisory", ["CVE-2024-6387", "DEBIAN-CVE-2024-6387", " CVE-2024-6387 "])

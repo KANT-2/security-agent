@@ -885,6 +885,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vulnerabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Texts
+         * @description What the data says of each, in the order asked.
+         */
+        get: operations["read_texts_api_vulnerabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -3545,6 +3565,28 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
+         * VulnerabilityTextView
+         * @description Why something is vulnerable, in the words of the vulnerability data (AGT-02).
+         *
+         *     `title` and `details` come from outside: the page shows them as text, never as HTML (SEC-06).
+         */
+        VulnerabilityTextView: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Details */
+            details: string;
+            /** Source */
+            source: string;
+            /** Markdown */
+            markdown: boolean;
+            /** Covers */
+            covers: components["schemas"]["VulnerabilityTextView"][];
+            /** Left Out */
+            left_out: number;
+        };
+        /**
          * WorkAccountForm
          * @description The work account of a server, and the passphrase to lock its new key with (REM-01).
          */
@@ -5025,6 +5067,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelSummary"][];
+                };
+            };
+        };
+    };
+    read_texts_api_vulnerabilities_get: {
+        parameters: {
+            query: {
+                id: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VulnerabilityTextView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

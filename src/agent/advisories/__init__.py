@@ -30,6 +30,8 @@ from agent.advisories.nvd_record import NvdRecord
 from agent.advisories.nvd_store import NvdStore
 from agent.advisories.nvd_updater import NvdUpdater
 from agent.advisories.osv_client import OsvClient
+from agent.advisories.vulnerability_text import VulnerabilityText
+from agent.advisories.vulnerability_texts import VulnerabilityTexts
 
 __all__ = [
     "NVD",
@@ -57,6 +59,8 @@ __all__ = [
     "NvdStore",
     "NvdUpdater",
     "OsvClient",
+    "VulnerabilityText",
+    "VulnerabilityTexts",
     "modules_of",
     "nvd_advisory",
     "nvd_product",

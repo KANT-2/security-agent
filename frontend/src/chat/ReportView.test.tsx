@@ -1,6 +1,7 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { ServerReport } from '../api/client'
 import { ReportView } from './ReportView'
 
@@ -37,7 +38,11 @@ function show(report: Partial<ServerReport>, fixes?: boolean) {
     suppressed: [],
     ...report,
   } as ServerReport
-  return render(<ReportView report={full} fixes={fixes} />)
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ReportView report={full} fixes={fixes} />
+    </QueryClientProvider>,
+  )
 }
 
 /** The first scheduled scan of 2026-12-22, in small. */
@@ -46,6 +51,9 @@ const FIRST_SCAN = [
   ...many(293, (n) => finding(10_000 + n, 'linux', 'available', '6.12.122-1')),
   ...many(5, (n) => finding(20_000 + n, 'sudo', 'available', '1.9.16p2-3+deb13u1')),
 ]
+
+/** The buttons that open a folded list, besides those that say why something is vulnerable. */
+const folds = () => screen.queryAllByRole('button').filter((each) => each.textContent !== '왜 취약한가')
 
 it('sums up a long result with counts and packages, and folds the list', async () => {
   show({ findings: FIRST_SCAN })
@@ -70,11 +78,11 @@ it('sums up a long result with counts and packages, and folds the list', async (
 
 it('shows a short list as it is, without summing it up again', () => {
   show({ findings: [finding(1, 'openssl', 'available', '3.0.2'), finding(2, 'bash', 'available')] })
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(folds()).toEqual([])
   expect(screen.queryByText('고칠 수 있는 것 (패키지와 고친 버전별)')).not.toBeInTheDocument()
   expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-    'Debian:13/bash 1 CVE-2 · 고쳐졌지만 고친 버전이 적혀 있지 않음',
-    'Debian:13/openssl 1 CVE-1 · 3.0.2에서 고쳐짐',
+    'Debian:13/bash 1 CVE-2 · 고쳐졌지만 고친 버전이 적혀 있지 않음 왜 취약한가',
+    'Debian:13/openssl 1 CVE-1 · 3.0.2에서 고쳐짐 왜 취약한가',
   ])
 })
 
@@ -90,7 +98,7 @@ it('never folds malicious packages and checks', () => {
   }))
   show({ findings: malicious, check_results: checks as ServerReport['check_results'] })
   expect(screen.getByText('악성 8 · 고칠 수 있음 0 · 점검 8')).toBeInTheDocument()
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(folds()).toEqual([])
   expect(screen.getAllByRole('listitem')).toHaveLength(16)
 })
 
@@ -112,7 +120,7 @@ it('lists what an administrator suppressed apart, and keeps the verdict (AGT-04)
   expect(screen.getByText('악성 0 · 고칠 수 있음 0 · 고친 버전 없음 1 · 점검 1 · 무시됨 2')).toBeInTheDocument()
   expect(screen.getByRole('heading')).toHaveTextContent('web1 취약')
   const items = screen.getAllByRole('listitem').map((item) => item.textContent)
-  expect(items.slice(0, 2)).toEqual(['Debian:13/zlib 1 CVE-2 · 아직 고친 버전 없음', 'root@1 양호'])
+  expect(items.slice(0, 2)).toEqual(['Debian:13/zlib 1 CVE-2 · 아직 고친 버전 없음 왜 취약한가', 'root@1 양호'])
   expect(items).toHaveLength(4)
   expect(items[2]).toContain('CVE-1 취약점 · Debian:13/openssh 12027년 1월 10일')
   expect(items[2]).toContain(`무시한 사람 jina사유: ${reason}`)
@@ -168,8 +176,19 @@ it('puts the more severe first and says what an administrator lowered (#39)', ()
     ],
   })
   expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-    'Debian:13/bbb 1 CVE-2 · 매우 높음 · 아직 고친 버전 없음',
-    'Debian:13/ccc 1 CVE-3 · 아직 고친 버전 없음',
-    'Debian:13/aaa 1 CVE-1 · 낮음 (관리자가 높음에서 낮춤) · 아직 고친 버전 없음',
+    'Debian:13/bbb 1 CVE-2 · 매우 높음 · 아직 고친 버전 없음 왜 취약한가',
+    'Debian:13/ccc 1 CVE-3 · 아직 고친 버전 없음 왜 취약한가',
+    'Debian:13/aaa 1 CVE-1 · 낮음 (관리자가 높음에서 낮춤) · 아직 고친 버전 없음 왜 취약한가',
   ])
+})
+
+it('says why something is vulnerable only once asked (AGT-02)', async () => {
+  const fetch = vi.fn(async () => new Response(JSON.stringify([{ id: 'CVE-1', title: '', details: 'A race in sshd', source: 'OSV', markdown: false, covers: [], left_out: 0 }])))
+  vi.stubGlobal('fetch', fetch)
+  show({ findings: [finding(1, 'openssh', 'none')] })
+  expect(fetch).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'CVE-1가 왜 취약한지 보기' }))
+  expect(await screen.findByText('A race in sshd')).toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledWith('/api/vulnerabilities?id=CVE-1')
+  vi.unstubAllGlobals()
 })

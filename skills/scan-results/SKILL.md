@@ -67,7 +67,8 @@ users do not see the page.
 
 1. **현황** in the sidebar shows what to fix first over all servers. Press **고치기** on a package and
    choose a server. On a server, press **고치기** under **고칠 것**. The number of a vulnerability in a
-   result or in **이력** opens the same place.
+   result or in **이력** opens the same place. **왜 취약한가** shows what the vulnerability data says
+   of each, in its own words, mostly English. Not every distribution's data has such a text.
 2. Read what the fix touches on the server: **바뀌는 정도**, **함께 바뀌는 패키지** and
    **멈추거나 다시 시작하는 것**. What could not be read says **확인 불가** and why. **다른 서버**
    lists the other servers that have it, and those nobody knows of.

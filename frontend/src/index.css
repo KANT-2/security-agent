@@ -4280,3 +4280,58 @@ p.classification-controls {
 .empty .button {
   margin-top: 0.6rem;
 }
+
+/* Why something is vulnerable: the data's own words. */
+.why-list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.why-list .why-list {
+  margin-top: 0.6rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--rule);
+}
+
+.why-title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+
+.why-text {
+  max-width: 44rem;
+  font-size: 0.93rem;
+  overflow-wrap: anywhere;
+}
+
+.why-text > p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.why-text h1,
+.why-text h2,
+.why-text h3 {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 1rem;
+}
+
+.why-source {
+  margin: 0.25rem 0 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.why-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--form);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}

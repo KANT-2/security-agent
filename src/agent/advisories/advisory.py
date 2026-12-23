@@ -17,6 +17,8 @@ class Advisory:
     CVE ids. `published` is when OSV says the record was published, in UTC, or None if it does
     not say: a vulnerability is new if it was published after the date the administrator set
     (AGT-05, 2026-12-20). `severity` is how the record rates it for this package, or None (#39).
+    `details` say why it is vulnerable. Debian, Ubuntu and Alpine write only them, and no summary. The
+    store keeps them apart, once a record: `find` leaves them out, and `text` reads them.
     """
 
     id: str
@@ -31,3 +33,4 @@ class Advisory:
     published: datetime | None = None
     releases: tuple[str, ...] = ()
     severity: Severity | None = None
+    details: str = ""
